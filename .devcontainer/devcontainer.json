@@ -8,7 +8,15 @@
 		"ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
 			"moby": false
 		},
-		"ghcr.io/devcontainers/features/node:2": {}
+		"ghcr.io/devcontainers/features/node:2": {},
+		"ghcr.io/devcontainers/features/python:1": {}
+	},
+	"customizations": {
+		"vscode": {
+			"extensions": [
+				"MadCatPX.explorer-exclude-manager"
+			]
+		}
 	}
 
 	// Features to add to the dev container. More info: https://containers.dev/features.
