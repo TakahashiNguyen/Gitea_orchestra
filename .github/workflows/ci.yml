@@ -1,0 +1,305 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  PYTHON_VERSION: "3.12"
+  POETRY_VERSION: "1.8.2"
+
+jobs:
+  lint-and-type-check:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff mypy pytest pytest-asyncio pytest-cov
+
+      - name: Run Ruff (linting)
+        run: |
+          ruff check src/ tests/
+          ruff format --check src/ tests/
+
+      - name: Run MyPy (type checking)
+        run: |
+          mypy src/
+
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-cov httpx
+
+      - name: Run unit tests
+        env:
+          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
+          OPENAI_API_KEY: sk-test-key
+          OPENAI_MODEL: gpt-4o
+          LOG_LEVEL: DEBUG
+          SANDBOX_RUNTIME: runsc
+          SANDBOX_WORKSPACE: /tmp/workspace
+          SANDBOX_TIMEOUT: 300
+          SANDBOX_MEMORY: 512M
+          SANDBOX_CPUS: 1.0
+          SANDBOX_KEEP_ON_FAILURE: false
+          LOG_FORMAT: json
+          OTEL_ENABLED: false
+          OTEL_CONSOLE_EXPORT: false
+          REDIS_URL: redis://localhost:6379/0
+          GITEA_URL: http://localhost:3000
+          GITEA_TOKEN: test-token
+          RUNNER_HOST: 0.0.0.0
+          RUNNER_PORT: 8080
+          WORKSPACE_ROOT: /workspace
+          SKILLS_DIR: /app/skills
+        run: |
+          pytest tests/ -v --tb=short --cov=src --cov-report=term-missing --cov-report=xml
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio pytest-cov httpx
+
+      - name: Run integration tests
+        env:
+          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
+          OPENAI_API_KEY: sk-test-key
+          OPENAI_MODEL: gpt-4o
+          LOG_LEVEL: DEBUG
+          SANDBOX_RUNTIME: runsc
+          SANDBOX_WORKSPACE: /tmp/workspace
+          SANDBOX_TIMEOUT: 300
+          SANDBOX_MEMORY: 512M
+          SANDBOX_CPUS: 1.0
+          SANDBOX_KEEP_ON_FAILURE: false
+          LOG_FORMAT: json
+          OTEL_ENABLED: false
+          OTEL_CONSOLE_EXPORT: false
+          REDIS_URL: redis://localhost:6379/0
+          GITEA_URL: http://localhost:3000
+          GITEA_TOKEN: test-token
+          RUNNER_HOST: 0.0.0.0
+          RUNNER_PORT: 8080
+          WORKSPACE_ROOT: /workspace
+          SKILLS_DIR: /app/skills
+        run: |
+          pytest tests/ -v --tb=short -k "not unit" --cov=src --cov-report=term-missing
+
+  docker-build:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build runner image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: ai-orchestra-runner:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Test runner image
+        run: |
+          docker run --rm ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
+
+  docker-compose:
+    name: Docker Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+
+      - name: Check required env vars in .env.example
+        run: |
+          required_vars=(
+            "GITEA_DOMAIN"
+            "GITEA_ROOT_URL"
+            "GITEA_SECRET_KEY"
+            "GITEA_INTERNAL_TOKEN"
+            "GITEA_RUNNER_TOKEN"
+            "GITEA_WEBHOOK_SECRET"
+            "OPENAI_API_KEY"
+            "OPENAI_MODEL"
+            "LOG_LEVEL"
+            "SANDBOX_RUNTIME"
+            "SANDBOX_WORKSPACE"
+            "SANDBOX_TIMEOUT"
+            "SANDBOX_MEMORY"
+            "SANDBOX_CPUS"
+            "SANDBOX_KEEP_ON_FAILURE"
+            "LOG_FORMAT"
+            "OTEL_ENABLED"
+            "OTEL_CONSOLE_EXPORT"
+            "REDIS_URL"
+          )
+          for var in "${required_vars[@]}"; do
+            if ! grep -q "^${var}=" .env.example; then
+              echo "Missing required variable: $var"
+              exit 1
+            fi
+          done
+          echo "All required variables present in .env.example"
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install bandit safety
+
+      - name: Run Bandit (security linting)
+        run: |
+          bandit -r src/ -f json -o bandit-report.json || true
+          bandit -r src/ -ll
+
+      - name: Run Safety (dependency vulnerability scan)
+        run: |
+          safety check --json --output safety-report.json || true
+          safety check
+
+  docs:
+    name: Documentation Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check docs structure
+        run: |
+          required_dirs=(
+            "docs/architecture"
+            "docs/diagrams"
+            "docs/public"
+            "docs/use-cases"
+          )
+          for dir in "${required_dirs[@]}"; do
+            if [ ! -d "$dir" ]; then
+              echo "Missing required docs directory: $dir"
+              exit 1
+            fi
+          done
+          echo "All required docs directories exist"
+
+      - name: Check for PlantUML files
+        run: |
+          if [ -d "docs/diagrams" ]; then
+            puml_count=$(find docs/diagrams -name "*.puml" | wc -l)
+            if [ "$puml_count" -eq 0 ]; then
+              echo "Warning: No PlantUML files found in docs/diagrams"
+            else
+              echo "Found $puml_count PlantUML files"
+            fi
+          fi
+
+      - name: Validate markdown files
+        run: |
+          if command -v markdownlint &> /dev/null; then
+            markdownlint docs/ --ignore node_modules || true
+          else
+            echo "markdownlint not installed, skipping markdown validation"
+          fi
+
+  notify:
+    name: Notify on Failure
+    runs-on: ubuntu-latest
+    needs:
+      - lint-and-type-check
+      - unit-tests
+      - integration-tests
+      - docker-build
+      - docker-compose
+      - security-scan
+      - docs
+    if: failure()
+    steps:
+      - name: Send failure notification
+        run: |
+          echo "CI pipeline failed. Check GitHub Actions for details."
+          # Add your notification logic here (Slack, email, etc.)

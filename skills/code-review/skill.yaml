@@ -1,0 +1,57 @@
+name: code-review
+version: 1.0.0
+description: Comprehensive code review skill with automated checks for common issues
+author: AI Orchestra Team
+category: code-quality
+tags:
+  - code-review
+  - static-analysis
+  - best-practices
+  - security
+  - performance
+compatible_agents:
+  - reviewer
+  - security
+  - architect
+triggers:
+  - "/review"
+  - "@reviewer"
+  - "code review"
+  - "review code"
+dependencies: []
+config_schema:
+  linters:
+    type: object
+    properties:
+      python:
+        type: array
+        items:
+          type: string
+        default: ["ruff", "mypy", "bandit"]
+      javascript:
+        type: array
+        items:
+          type: string
+        default: ["eslint", "prettier"]
+      typescript:
+        type: array
+        items:
+          type: string
+        default: ["eslint", "tsc", "prettier"]
+      go:
+        type: array
+        items:
+          type: string
+        default: ["golangci-lint"]
+      rust:
+        type: array
+        items:
+          type: string
+        default: ["clippy", "rustfmt"]
+  severity_threshold:
+    type: string
+    enum: ["info", "warning", "error"]
+    default: "warning"
+  max_issues_per_category:
+    type: integer
+    default: 50
