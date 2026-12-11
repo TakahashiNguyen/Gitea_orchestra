@@ -7,10 +7,13 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src.config import settings
 from src.observability.logging import get_logger
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = get_logger(__name__)
 

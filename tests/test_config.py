@@ -14,14 +14,18 @@ class TestConfig:
 
     def test_settings_loads_from_env(self):
         """Test that settings load from environment variables."""
-        with patch.dict(os.environ, {
-            "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
-            "OPENAI_API_KEY": "sk-test-key",
-            "LOG_LEVEL": "DEBUG",
-        }):
+        with patch.dict(
+            os.environ,
+            {
+                "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
+                "OPENAI_API_KEY": "sk-test-key",
+                "LOG_LEVEL": "DEBUG",
+            },
+        ):
             # Re-import to pick up new env vars
             import importlib
             import src.config
+
             importlib.reload(src.config)
             from src.config import settings
 
@@ -31,12 +35,17 @@ class TestConfig:
 
     def test_settings_defaults(self):
         """Test default values for optional settings."""
-        with patch.dict(os.environ, {
-            "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
-            "OPENAI_API_KEY": "sk-test-key",
-        }, clear=True):
+        with patch.dict(
+            os.environ,
+            {
+                "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
+                "OPENAI_API_KEY": "sk-test-key",
+            },
+            clear=True,
+        ):
             import importlib
             import src.config
+
             importlib.reload(src.config)
             from src.config import settings
 
@@ -52,13 +61,18 @@ class TestConfig:
 
     def test_settings_validation_alias(self):
         """Test that GITEA_TOKEN can be set via GITEA_RUNNER_TOKEN."""
-        with patch.dict(os.environ, {
-            "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
-            "OPENAI_API_KEY": "sk-test-key",
-            "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
-        }, clear=True):
+        with patch.dict(
+            os.environ,
+            {
+                "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
+                "OPENAI_API_KEY": "sk-test-key",
+                "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
+            },
+            clear=True,
+        ):
             import importlib
             import src.config
+
             importlib.reload(src.config)
             from src.config import settings
 
@@ -69,26 +83,27 @@ class TestConfig:
         # Create a temporary empty .env file for testing
         import tempfile
         import os
-        
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.env', delete=False) as f:
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".env", delete=False) as f:
             temp_env = f.name
-        
+
         try:
             # Patch the env_file to use our empty temp file
             with patch.dict(os.environ, {}, clear=True):
                 import importlib
                 import src.config
+
                 importlib.reload(src.config)
                 from src.config import Settings, get_settings
-                
+
                 # Clear the lru_cache
                 get_settings.cache_clear()
-                
+
                 # Override the model_config to use our empty env file
                 original_config = Settings.model_config
                 Settings.model_config = Settings.model_config.copy()
-                Settings.model_config['env_file'] = temp_env
-                
+                Settings.model_config["env_file"] = temp_env
+
                 # GITEA_WEBHOOK_SECRET and OPENAI_API_KEY are required (no defaults)
                 # GITEA_RUNNER_TOKEN is also required
                 with pytest.raises(ValidationError):

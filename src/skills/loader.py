@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 from pydantic import BaseModel, Field
@@ -17,7 +17,15 @@ from pydantic import BaseModel, Field
 from src.config import settings
 from src.observability.logging import get_logger
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from types import ModuleType
+
 logger = get_logger(__name__)
+
+# Constants
+_MIN_FRONTMATTER_PARTS: int = 3
+_MSG_TOOL_NOT_FOUND: str = "Tool not found in skill: "
 
 
 class SkillMetadata(BaseModel):
@@ -120,7 +128,7 @@ class SkillLoader:
                     self._skills[skill.metadata.name] = skill
                     logger.info("Loaded skill", name=skill.metadata.name, path=str(skill_dir))
             except Exception as e:
-                logger.error("Failed to load skill", path=str(skill_dir), error=str(e))
+                logger.exception("Failed to load skill", path=str(skill_dir), error=str(e))
 
         self._loaded = True
         logger.info("Skill loading complete", count=len(self._skills))
@@ -174,7 +182,7 @@ class SkillLoader:
         yaml_path = skill_dir / "skill.yaml"
 
         if yaml_path.exists():
-            with open(yaml_path, encoding="utf-8") as f:
+            with yaml_path.open(encoding="utf-8") as f:
                 data = yaml.safe_load(f) or {}
             return SkillMetadata(**data)
 
@@ -199,23 +207,23 @@ class SkillLoader:
             # Check for YAML frontmatter
             if content.startswith("---"):
                 parts = content.split("---", 2)
-                if len(parts) >= 3:
+                if len(parts) >= _MIN_FRONTMATTER_PARTS:
                     frontmatter: dict[str, Any] = yaml.safe_load(parts[1]) or {}
                     description = frontmatter.get("description", "")
                     return str(description) if description else ""
 
             # Get first non-header paragraph
             lines = content.split("\n")
-            for line in lines:
-                line = line.strip()
-                if line and not line.startswith("#"):
-                    return line[:200]
+            for raw_line in lines:
+                stripped = raw_line.strip()
+                if stripped and not stripped.startswith("#"):
+                    return stripped[:200]
         except Exception:
             pass
 
         return ""
 
-    def _load_tools(self, skill_dir: Path) -> Any:
+    def _load_tools(self, skill_dir: Path) -> ModuleType | None:
         """Load tools.py module if it exists.
 
         Args:
@@ -256,7 +264,7 @@ class SkillLoader:
             return {}
 
         try:
-            with open(config_path, encoding="utf-8") as f:
+            with config_path.open(encoding="utf-8") as f:
                 return yaml.safe_load(f) or {}
         except Exception as e:
             logger.warning("Failed to load skill config", path=str(config_path), error=str(e))
@@ -280,7 +288,7 @@ class SkillLoader:
         agent_role: str,
         categories: list[str],
         trigger: str | None = None,
-        payload: Any = None,
+        _payload: object | None = None,
     ) -> list[str]:
         """Get relevant skill names for an agent based on role, categories, and trigger.
 
@@ -288,7 +296,7 @@ class SkillLoader:
             agent_role: Agent role name.
             categories: List of relevant categories.
             trigger: Optional trigger keyword.
-            payload: Optional payload for context.
+            _payload: Optional payload for context (unused).
 
         Returns:
             List of skill names that should be loaded for this agent/task.
@@ -306,10 +314,12 @@ class SkillLoader:
                 continue
 
             # Check category match
-            if categories and metadata.category not in categories:
-                # Also check tags
-                if not any(cat in metadata.tags for cat in categories):
-                    continue
+            if (
+                categories
+                and metadata.category not in categories
+                and not any(cat in metadata.tags for cat in categories)
+            ):
+                continue
 
             # Check trigger match
             if trigger and metadata.triggers:
@@ -361,7 +371,7 @@ class SkillLoader:
 
         return "\n".join(parts)
 
-    def get_tool(self, skill_name: str, tool_name: str) -> Any:
+    def get_tool(self, skill_name: str, tool_name: str) -> Callable[..., Any] | None:
         """Get a specific tool function from a skill.
 
         Args:
@@ -377,7 +387,7 @@ class SkillLoader:
 
         return getattr(skill.tools_module, tool_name, None)
 
-    def execute_tool(self, skill_name: str, tool_name: str, **kwargs: Any) -> Any:
+    def execute_tool(self, skill_name: str, tool_name: str, **kwargs: dict[str, Any]) -> object:
         """Execute a tool from a skill.
 
         Args:
@@ -393,7 +403,7 @@ class SkillLoader:
         """
         tool = self.get_tool(skill_name, tool_name)
         if not tool:
-            raise ValueError(f"Tool {tool_name} not found in skill {skill_name}")
+            raise ValueError(_MSG_TOOL_NOT_FOUND + f"{tool_name} in skill {skill_name}")
 
         return tool(**kwargs)
 
@@ -428,7 +438,7 @@ def get_skill_loader() -> SkillLoader:
     Returns:
         Global SkillLoader instance.
     """
-    global _skill_loader
+    global _skill_loader  # noqa: PLW0603
     if _skill_loader is None:
         _skill_loader = SkillLoader()
     return _skill_loader

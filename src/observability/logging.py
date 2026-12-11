@@ -8,21 +8,23 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import Any
+from typing import TYPE_CHECKING
 
 import structlog
-from structlog.stdlib import BoundLogger
-from structlog.types import EventDict, Processor
 
 from src.config import settings
 
+if TYPE_CHECKING:
+    from structlog.stdlib import BoundLogger
+    from structlog.types import EventDict, Processor
 
-def add_service_name(logger: Any, method_name: str, event_dict: EventDict) -> EventDict:
+
+def add_service_name(_logger: BoundLogger, _method_name: str, event_dict: EventDict) -> EventDict:
     """Add service name to all log entries.
 
     Args:
-        logger: The logger instance.
-        method_name: The logging method name.
+        _logger: The logger instance (unused).
+        _method_name: The logging method name (unused).
         event_dict: The event dictionary to modify.
 
     Returns:
@@ -32,11 +34,11 @@ def add_service_name(logger: Any, method_name: str, event_dict: EventDict) -> Ev
     return event_dict
 
 
-def add_log_level(logger: Any, method_name: str, event_dict: EventDict) -> EventDict:
+def add_log_level(_logger: BoundLogger, method_name: str, event_dict: EventDict) -> EventDict:
     """Add log level to event dict.
 
     Args:
-        logger: The logger instance.
+        _logger: The logger instance (unused).
         method_name: The logging method name.
         event_dict: The event dictionary to modify.
 
@@ -47,12 +49,14 @@ def add_log_level(logger: Any, method_name: str, event_dict: EventDict) -> Event
     return event_dict
 
 
-def drop_color_message_key(logger: Any, method_name: str, event_dict: EventDict) -> EventDict:
+def drop_color_message_key(
+    _logger: BoundLogger, _method_name: str, event_dict: EventDict
+) -> EventDict:
     """Remove color_message key if present.
 
     Args:
-        logger: The logger instance.
-        method_name: The logging method name.
+        _logger: The logger instance (unused).
+        _method_name: The logging method name (unused).
         event_dict: The event dictionary to modify.
 
     Returns:

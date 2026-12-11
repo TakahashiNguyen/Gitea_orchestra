@@ -19,6 +19,7 @@ from src.orchestra.state.trigger_type import TriggerType
 from src.webhook.models import IssuesPayload, Issue, Repository, User, Label
 from datetime import datetime
 
+
 class TestBaseAgent:
     """Tests for base agent functionality."""
 
@@ -155,7 +156,7 @@ class TestBaseAgent:
     async def test_agent_run_with_mock_llm(self, mock_skill_loader, sample_state):
         """Test agent run with mocked LLM."""
         agent = ArchitectAgent(mock_skill_loader)
-        
+
         # Mock the llm property by patching the _llm attribute
         mock_llm = AsyncMock()
         mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content="Test analysis response"))
@@ -177,7 +178,13 @@ class TestBaseAgent:
         agent.load_skills(sample_state.trigger_command, sample_state.payload)
 
         assert "architecture-patterns" in agent._loaded_skills
-        mock_skill_loader.get_skills_for_agent.assert_called_with("architect", mock_skill_loader.get_skills_for_agent.call_args[0][1], sample_state.trigger_command, sample_state.payload)
+        mock_skill_loader.get_skills_for_agent.assert_called_with(
+            "architect",
+            mock_skill_loader.get_skills_for_agent.call_args[0][1],
+            sample_state.trigger_command,
+            sample_state.payload,
+        )
+
 
 class TestAgentRoleEnum:
     """Tests for AgentRole enum."""
@@ -202,6 +209,7 @@ class TestAgentRoleEnum:
         """Test invalid role raises ValueError."""
         with pytest.raises(ValueError):
             AgentRole("invalid")
+
 
 class TestAgentOutput:
     """Tests for AgentOutput model."""

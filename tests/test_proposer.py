@@ -15,6 +15,7 @@ from src.orchestra.state.solution_proposal import SolutionProposal
 from src.orchestra.state.trigger_type import TriggerType
 from src.webhook.models import Issue, IssuesPayload, Repository, User
 
+
 class TestSolutionProposer:
     """Tests for SolutionProposer."""
 
@@ -29,14 +30,14 @@ class TestSolutionProposer:
         # Create minimal payload with all required fields
         now = datetime.now()
         user = User(
-            id=1, 
-            login="testuser", 
-            avatar_url="", 
+            id=1,
+            login="testuser",
+            avatar_url="",
             html_url="http://localhost:3000/testuser",
             full_name="Test User",
             email="test@example.com",
             type="User",
-            site_admin=False
+            site_admin=False,
         )
         repo = Repository(
             id=1,
@@ -85,7 +86,7 @@ class TestSolutionProposer:
             trigger_command="/orchestra",
             delivery_id="test-delivery-123",
         )
-        
+
         # Add agent outputs
         state.agent_outputs[AgentRole.ARCHITECT] = AgentOutput(
             role=AgentRole.ARCHITECT,
@@ -108,7 +109,7 @@ class TestSolutionProposer:
             recommendations=["Add JWT", "Rate limiting"],
             risks=["Token theft"],
         )
-        
+
         return state
 
     def test_proposer_initialization(self, proposer):
@@ -240,7 +241,7 @@ class TestSolutionProposer:
     def test_create_fallback_proposal(self, proposer, sample_state):
         """Test fallback proposal creation."""
         fallback = proposer._create_fallback_proposal(sample_state)
-        
+
         assert isinstance(fallback, SolutionProposal)
         assert fallback.title == "Conservative Implementation"
         assert fallback.confidence == 0.6
@@ -264,9 +265,9 @@ class TestSolutionProposer:
                 confidence=0.65,
             )
         ]
-        
+
         alternatives = proposer._create_alternative_proposals(sample_state, existing)
-        
+
         # Should create innovative and refactor proposals
         assert len(alternatives) >= 1
         titles = [a.title for a in alternatives]

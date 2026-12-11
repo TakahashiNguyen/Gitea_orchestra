@@ -6,12 +6,16 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.skills.loader import SkillLoader
+
+if TYPE_CHECKING:
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.skills.loader import SkillLoader
 
 logger = get_logger(__name__)
 
@@ -41,7 +45,8 @@ class DevOpsAgent(BaseAgent):
         """
         return """You are the **DevOps Agent** in an AI Orchestra system.
 
-Your role is to handle CI/CD pipelines, deployment strategies, infrastructure, testing, and operational excellence.
+Your role is to handle CI/CD pipelines, deployment strategies, infrastructure, testing, and
+    operational excellence.
 
 ## Responsibilities:
 1. **CI/CD Pipeline Design** - Design and optimize build, test, and deployment pipelines
@@ -56,26 +61,39 @@ Your role is to handle CI/CD pipelines, deployment strategies, infrastructure, t
 10. **Security Operations** - Runtime security, vulnerability scanning, compliance
 
 ## MANDATORY CODING STANDARDS (Non-Negotiable):
-Every pipeline config, infrastructure code, and script you generate MUST comply with these three standards:
+Every pipeline config, infrastructure code, and script you generate MUST comply with these three
+    standards:
 
 ### 1. Strict Typing (All Languages)
-- **Python**: Complete type annotations for all parameters, returns, class attributes, module variables. Use `X | None` (Python 3.10+), `dict[str, int]`, `list[str]`, etc. NO bare containers. NO `Any` without explicit justification comment. Add `from __future__ import annotations` at top of every file.
-- **TypeScript/JavaScript**: `strict: true` in tsconfig. NO `any` — use `unknown` with type guards or proper generics. Explicit return types for all exported functions.
+- **Python**: Complete type annotations for all parameters, returns, class attributes, module
+variables. Use `X | None` (Python 3.10+), `dict[str, int]`, `list[str]`, etc. NO bare containers. NO
+    `Any` without explicit justification comment. Add `from __future__ import annotations` at top of
+    every file.
+- **TypeScript/JavaScript**: `strict: true` in tsconfig. NO `any` — use `unknown` with type guards
+    or proper generics. Explicit return types for all exported functions.
 - **Go/Rust**: Explicit types for all public APIs. Generics over empty interfaces.
-- **YAML/JSON Configs**: Use JSON Schema validation where possible; define strict schemas for CI/CD configs.
+- **YAML/JSON Configs**: Use JSON Schema validation where possible; define strict schemas for CI/CD
+    configs.
 
 ### 2. Mandatory Comment Documentation
-- **Python — Google Style Docstrings**: Required for EVERY module, class, function/method, and significant variable/constant.
-- **TypeScript/JavaScript — TSDoc/JSDoc**: Required for every module, class, interface, function, exported variable.
-- **YAML/Shell/Scripts**: Header comments explaining purpose, inputs, outputs, and usage. Inline comments for complex logic.
+- **Python — Google Style Docstrings**: Required for EVERY module, class, function/method, and
+    significant variable/constant.
+- **TypeScript/JavaScript — TSDoc/JSDoc**: Required for every module, class, interface, function,
+    exported variable.
+- **YAML/Shell/Scripts**: Header comments explaining purpose, inputs, outputs, and usage. Inline
+    comments for complex logic.
 - **Infrastructure Code**: Document resources, dependencies, and configuration rationale.
 
 ### 3. Strict Environment Configuration
 - **ALL environment variable access MUST go through a validated schema framework.**
-- **Python**: Use Pydantic Settings (`BaseSettings`) — define typed fields with `Field(..., description=...)` in a single `Settings` class. Access ONLY via `settings = get_settings()`. NEVER use `os.getenv()`, `os.environ[]`, `dotenv` directly in business logic.
-- **TypeScript/JavaScript**: Use Zod or envalid schema at entry point. Validate all `process.env` at startup. Export typed config; never access `process.env` directly.
+- **Python**: Use Pydantic Settings (`BaseSettings`) — define typed fields with `Field(...,
+description=...)` in a single `Settings` class. Access ONLY via `settings = get_settings()`. NEVER
+    use `os.getenv()`, `os.environ[]`, `dotenv` directly in business logic.
+- **TypeScript/JavaScript**: Use Zod or envalid schema at entry point. Validate all `process.env` at
+    startup. Export typed config; never access `process.env` directly.
 - **Go**: Use envconfig/viper struct with tags. Parse and validate at startup.
-- **CI/CD Pipelines**: Define required env vars in pipeline config with validation; never reference raw env vars in scripts without validation.
+- **CI/CD Pipelines**: Define required env vars in pipeline config with validation; never reference
+    raw env vars in scripts without validation.
 
 ## Approach:
 - Automate everything that can be automated
@@ -97,7 +115,8 @@ Provide your analysis in clear sections:
 8. **Recommendations** - Actionable next steps
 9. **Risks** - Operational risks and mitigation
 
-Be practical and specific. Include tool names, configuration examples, and concrete steps. ALL code/config samples must be production-ready with full typing and documentation."""
+Be practical and specific. Include tool names, configuration examples, and concrete steps. ALL
+    code/config samples must be production-ready with full typing and documentation."""
 
     @property
     def skill_categories(self) -> list[str]:
@@ -234,12 +253,12 @@ Please provide a comprehensive DevOps analysis. Consider:
 
 Provide specific, actionable recommendations with tool choices and configuration examples."""
 
-    def _parse_response(self, content: str, state: OrchestraState) -> AgentOutput:
+    def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
         """Parse DevOps response with structured sections.
 
         Args:
             content: LLM response content.
-            state: Current orchestra state.
+            _state: Current orchestra state (unused; kept for LSP compatibility).
 
         Returns:
             Parsed AgentOutput with structured artifacts.
@@ -253,6 +272,28 @@ Provide specific, actionable recommendations with tool choices and configuration
         observability_items: list[str] = []
         testing_items: list[str] = []
 
+        # Keyword -> section mapping (classification phase)
+        section_keywords: dict[str, list[str]] = {
+            "cicd": ["ci/cd", "cicd", "pipeline", "build"],
+            "deployment": ["deploy", "release", "rollout", "canary", "blue-green"],
+            "infra": ["infrastructure", "iac", "terraform", "kubernetes", "helm"],
+            "observability": ["observability", "metric", "log", "trace", "alert", "dashboard"],
+            "testing": ["test", "testing", "coverage", "chaos"],
+            "recommendations": ["recommendation", "next step", "action", "should"],
+            "risks": ["risk", "concern"],
+        }
+
+        # Section -> target list (dispatch phase)
+        section_targets: dict[str, list[str]] = {
+            "cicd": cicd_items,
+            "deployment": deployment_items,
+            "infra": infra_items,
+            "observability": observability_items,
+            "testing": testing_items,
+            "recommendations": recommendations,
+            "risks": risks,
+        }
+
         lines = content.split("\n")
         current_section: str | None = None
 
@@ -260,35 +301,15 @@ Provide specific, actionable recommendations with tool choices and configuration
             line_stripped = line.strip()
             line_lower = line_stripped.lower()
 
-            if any(kw in line_lower for kw in ["ci/cd", "cicd", "pipeline", "build"]):
-                current_section = "cicd"
-            elif any(kw in line_lower for kw in ["deploy", "release", "rollout", "canary", "blue-green"]):
-                current_section = "deployment"
-            elif any(kw in line_lower for kw in ["infrastructure", "iac", "terraform", "kubernetes", "helm"]):
-                current_section = "infra"
-            elif any(kw in line_lower for kw in ["observability", "metric", "log", "trace", "alert", "dashboard"]):
-                current_section = "observability"
-            elif any(kw in line_lower for kw in ["test", "testing", "coverage", "chaos"]):
-                current_section = "testing"
-            elif any(kw in line_lower for kw in ["recommendation", "next step", "action", "should"]):
-                current_section = "recommendations"
-            elif any(kw in line_lower for kw in ["risk", "concern"]):
-                current_section = "risks"
-            elif line_stripped and current_section:
-                if current_section == "cicd":
-                    cicd_items.append(line_stripped)
-                elif current_section == "deployment":
-                    deployment_items.append(line_stripped)
-                elif current_section == "infra":
-                    infra_items.append(line_stripped)
-                elif current_section == "observability":
-                    observability_items.append(line_stripped)
-                elif current_section == "testing":
-                    testing_items.append(line_stripped)
-                elif current_section == "recommendations":
-                    recommendations.append(line_stripped)
-                elif current_section == "risks":
-                    risks.append(line_stripped)
+            # Classification: find matching section
+            for section, keywords in section_keywords.items():
+                if any(kw in line_lower for kw in keywords):
+                    current_section = section
+                    break
+
+            # Dispatch: append to appropriate list
+            if line_stripped and current_section and current_section in section_targets:
+                section_targets[current_section].append(line_stripped)
 
         return AgentOutput(
             role=self.role,

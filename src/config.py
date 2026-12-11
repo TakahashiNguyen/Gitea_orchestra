@@ -20,6 +20,58 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+class SettingsValidationError(ValueError):
+    """Raised when a Settings field fails validation.
+
+    Attributes:
+        message: Human-readable validation failure description.
+    """
+
+
+# Named error message constants (TRY003: long messages must not be inline).
+_MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
+_MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
+_MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
+_MSG_OPENAI_KEY: str = "OPENAI_API_KEY must start with 'sk-'"
+_MSG_REDIS_URL: str = "REDIS_URL must start with redis:// or rediss://"
+_MSG_RUNNER_PORT: str = "RUNNER_PORT must be between 1 and 65535"
+_MSG_SBX_TIMEOUT: str = "SANDBOX_TIMEOUT must be between 1 and 3600 seconds"
+_MSG_SBX_CPUS: str = "SANDBOX_CPUS must be between 0.1 and 16.0"
+_MSG_WEBHOOK_PATH: str = "WEBHOOK_PATH must start with '/'"
+_MSG_MAX_JOBS: str = "MAX_CONCURRENT_JOBS must be between 1 and 100"
+_MSG_JOB_TIMEOUT: str = "JOB_TIMEOUT_SECONDS must be between 1 and 86400 seconds"
+_MSG_MAX_RETRIES: str = "MAX_RETRIES must be between 0 and 10"
+_MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 seconds"
+_MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
+_MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
+_MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
+
+
+# Named constants for configuration validation.
+_URL_PREFIXES: tuple[str, str] = ("http://", "https://")
+_MIN_WEBHOOK_SECRET_LENGTH: int = 32
+_MIN_RUNNER_TOKEN_LENGTH: int = 16
+_OPENAI_KEY_PREFIX: str = "sk-"
+_REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
+_MIN_PORT: int = 1
+_MAX_PORT: int = 65535
+_VALID_LOG_LEVELS: frozenset[str] = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
+_VALID_SANDBOX_RUNTIMES: frozenset[str] = frozenset({"runsc", "runc"})
+_MIN_SANDBOX_TIMEOUT: int = 1
+_MAX_SANDBOX_TIMEOUT: int = 3600
+_MIN_SANDBOX_CPUS: float = 0.1
+_MAX_SANDBOX_CPUS: float = 16.0
+_MIN_CONCURRENT_JOBS: int = 1
+_MAX_CONCURRENT_JOBS: int = 100
+_MIN_JOB_TIMEOUT: int = 1
+_MAX_JOB_TIMEOUT: int = 86400
+_MIN_RETRIES: int = 0
+_MAX_RETRIES: int = 10
+_MIN_RETRY_DELAY: float = 0.1
+_MAX_RETRY_DELAY: float = 60.0
+_VALID_LOG_FORMATS: frozenset[str] = frozenset({"json", "console"})
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables.
 
@@ -69,19 +121,32 @@ class Settings(BaseSettings):
     # Gitea Configuration
     GITEA_URL: Annotated[
         str,
-        Field(default="http://gitea:3000", description="Gitea base URL (must be valid HTTP/HTTPS URL)"),
+        Field(
+            default="http://gitea:3000",
+            description="Gitea base URL (must be valid HTTP/HTTPS URL)",
+        ),
     ]
     GITEA_TOKEN: Annotated[
         str,
-        Field(default="", description="Gitea Personal Access Token for API access", validation_alias="GITEA_RUNNER_TOKEN"),
+        Field(
+            default="",
+            description="Gitea Personal Access Token for API access",
+            validation_alias="GITEA_RUNNER_TOKEN",
+        ),
     ]
     GITEA_WEBHOOK_SECRET: Annotated[
         str,
-        Field(default="", description="Webhook secret for HMAC verification (minimum 32 characters)"),
+        Field(
+            default="",
+            description="Webhook secret for HMAC verification (minimum 32 characters)",
+        ),
     ]
     GITEA_RUNNER_TOKEN: Annotated[
         str,
-        Field(default="", description="Runner token for Gitea API (minimum 16 characters)"),
+        Field(
+            default="",
+            description="Runner token for Gitea API (minimum 16 characters)",
+        ),
     ]
     GITEA_DOMAIN: Annotated[
         str,
@@ -121,7 +186,10 @@ class Settings(BaseSettings):
     # Redis Configuration
     REDIS_URL: Annotated[
         str,
-        Field(default="redis://redis:6379/0", description="Redis connection URL (must be valid Redis URL)"),
+        Field(
+            default="redis://redis:6379/0",
+            description="Redis connection URL (must be valid Redis URL)",
+        ),
     ]
 
     # Runner Configuration
@@ -229,83 +297,85 @@ class Settings(BaseSettings):
     @classmethod
     def validate_gitea_url(cls, v: str) -> str:
         """Validate Gitea URL is a valid HTTP/HTTPS URL."""
-        if not v.startswith(("http://", "https://")):
-            raise ValueError("GITEA_URL must start with http:// or https://")
+        if not v.startswith(_URL_PREFIXES):
+            raise SettingsValidationError(_MSG_GITEA_URL)
         return v
 
     @field_validator("GITEA_WEBHOOK_SECRET")
     @classmethod
     def validate_webhook_secret(cls, v: str) -> str:
         """Validate webhook secret has minimum length."""
-        if len(v) < 32:
-            raise ValueError("GITEA_WEBHOOK_SECRET must be at least 32 characters")
+        if len(v) < _MIN_WEBHOOK_SECRET_LENGTH:
+            raise SettingsValidationError(_MSG_WEBHOOK_SECRET)
         return v
 
     @field_validator("GITEA_RUNNER_TOKEN")
     @classmethod
     def validate_runner_token(cls, v: str) -> str:
         """Validate runner token has minimum length."""
-        if len(v) < 16:
-            raise ValueError("GITEA_RUNNER_TOKEN must be at least 16 characters")
+        if len(v) < _MIN_RUNNER_TOKEN_LENGTH:
+            raise SettingsValidationError(_MSG_RUNNER_TOKEN)
         return v
 
     @field_validator("OPENAI_API_KEY")
     @classmethod
     def validate_openai_key(cls, v: str) -> str:
         """Validate OpenAI API key format."""
-        if not v.startswith("sk-"):
-            raise ValueError("OPENAI_API_KEY must start with 'sk-'")
+        if not v.startswith(_OPENAI_KEY_PREFIX):
+            raise SettingsValidationError(_MSG_OPENAI_KEY)
         return v
 
     @field_validator("REDIS_URL")
     @classmethod
     def validate_redis_url(cls, v: str) -> str:
         """Validate Redis URL format."""
-        if not v.startswith(("redis://", "rediss://")):
-            raise ValueError("REDIS_URL must start with redis:// or rediss://")
+        if not v.startswith(_REDIS_URL_PREFIXES):
+            raise SettingsValidationError(_MSG_REDIS_URL)
         return v
 
     @field_validator("RUNNER_PORT")
     @classmethod
     def validate_runner_port(cls, v: int) -> int:
         """Validate runner port range."""
-        if not 1 <= v <= 65535:
-            raise ValueError("RUNNER_PORT must be between 1 and 65535")
+        if not _MIN_PORT <= v <= _MAX_PORT:
+            raise SettingsValidationError(_MSG_RUNNER_PORT)
         return v
 
     @field_validator("LOG_LEVEL")
     @classmethod
     def validate_log_level(cls, v: str) -> str:
         """Validate log level."""
-        valid_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
         upper_v = v.upper()
-        if upper_v not in valid_levels:
-            raise ValueError(f"LOG_LEVEL must be one of {valid_levels}")
+        if upper_v not in _VALID_LOG_LEVELS:
+            raise SettingsValidationError(
+                _MSG_LOG_LEVEL + " " + ", ".join(sorted(_VALID_LOG_LEVELS))
+            )
         return upper_v
 
     @field_validator("SANDBOX_RUNTIME")
     @classmethod
     def validate_sandbox_runtime(cls, v: str) -> str:
         """Validate sandbox runtime."""
-        valid_runtimes = {"runsc", "runc"}
-        if v not in valid_runtimes:
-            raise ValueError(f"SANDBOX_RUNTIME must be one of {valid_runtimes}")
+        if v not in _VALID_SANDBOX_RUNTIMES:
+            raise SettingsValidationError(
+                _MSG_SANDBOX_RUNTIME + " " + ", ".join(sorted(_VALID_SANDBOX_RUNTIMES))
+            )
         return v
 
     @field_validator("SANDBOX_TIMEOUT")
     @classmethod
     def validate_sandbox_timeout(cls, v: int) -> int:
         """Validate sandbox timeout range."""
-        if not 1 <= v <= 3600:
-            raise ValueError("SANDBOX_TIMEOUT must be between 1 and 3600 seconds")
+        if not _MIN_SANDBOX_TIMEOUT <= v <= _MAX_SANDBOX_TIMEOUT:
+            raise SettingsValidationError(_MSG_SBX_TIMEOUT)
         return v
 
     @field_validator("SANDBOX_CPUS")
     @classmethod
     def validate_sandbox_cpus(cls, v: float) -> float:
         """Validate sandbox CPU limit range."""
-        if not 0.1 <= v <= 16.0:
-            raise ValueError("SANDBOX_CPUS must be between 0.1 and 16.0")
+        if not _MIN_SANDBOX_CPUS <= v <= _MAX_SANDBOX_CPUS:
+            raise SettingsValidationError(_MSG_SBX_CPUS)
         return v
 
     @field_validator("WEBHOOK_PATH")
@@ -313,48 +383,49 @@ class Settings(BaseSettings):
     def validate_webhook_path(cls, v: str) -> str:
         """Validate webhook path starts with '/'."""
         if not v.startswith("/"):
-            raise ValueError("WEBHOOK_PATH must start with '/'")
+            raise SettingsValidationError(_MSG_WEBHOOK_PATH)
         return v
 
     @field_validator("MAX_CONCURRENT_JOBS")
     @classmethod
     def validate_max_concurrent_jobs(cls, v: int) -> int:
         """Validate max concurrent jobs range."""
-        if not 1 <= v <= 100:
-            raise ValueError("MAX_CONCURRENT_JOBS must be between 1 and 100")
+        if not _MIN_CONCURRENT_JOBS <= v <= _MAX_CONCURRENT_JOBS:
+            raise SettingsValidationError(_MSG_MAX_JOBS)
         return v
 
     @field_validator("JOB_TIMEOUT_SECONDS")
     @classmethod
     def validate_job_timeout(cls, v: int) -> int:
         """Validate job timeout range."""
-        if not 1 <= v <= 86400:
-            raise ValueError("JOB_TIMEOUT_SECONDS must be between 1 and 86400 seconds")
+        if not _MIN_JOB_TIMEOUT <= v <= _MAX_JOB_TIMEOUT:
+            raise SettingsValidationError(_MSG_JOB_TIMEOUT)
         return v
 
     @field_validator("MAX_RETRIES")
     @classmethod
     def validate_max_retries(cls, v: int) -> int:
         """Validate max retries range."""
-        if not 0 <= v <= 10:
-            raise ValueError("MAX_RETRIES must be between 0 and 10")
+        if not _MIN_RETRIES <= v <= _MAX_RETRIES:
+            raise SettingsValidationError(_MSG_MAX_RETRIES)
         return v
 
     @field_validator("RETRY_DELAY_SECONDS")
     @classmethod
     def validate_retry_delay(cls, v: float) -> float:
         """Validate retry delay range."""
-        if not 0.1 <= v <= 60.0:
-            raise ValueError("RETRY_DELAY_SECONDS must be between 0.1 and 60.0 seconds")
+        if not _MIN_RETRY_DELAY <= v <= _MAX_RETRY_DELAY:
+            raise SettingsValidationError(_MSG_RETRY_DELAY)
         return v
 
     @field_validator("LOG_FORMAT")
     @classmethod
     def validate_log_format(cls, v: str) -> str:
         """Validate log format."""
-        valid_formats = {"json", "console"}
-        if v not in valid_formats:
-            raise ValueError(f"LOG_FORMAT must be one of {valid_formats}")
+        if v not in _VALID_LOG_FORMATS:
+            raise SettingsValidationError(
+                _MSG_LOG_FORMAT + " " + ", ".join(sorted(_VALID_LOG_FORMATS))
+            )
         return v
 
 

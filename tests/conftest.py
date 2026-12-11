@@ -67,6 +67,7 @@ def mock_settings():
 def app(mock_settings):
     """Create FastAPI app for testing."""
     from src.main import app
+
     return app
 
 
@@ -74,7 +75,9 @@ def app(mock_settings):
 async def async_client(app):
     """Create async HTTP client for testing."""
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test", follow_redirects=True) as client:
+    async with AsyncClient(
+        transport=transport, base_url="http://test", follow_redirects=True
+    ) as client:
         yield client
 
 

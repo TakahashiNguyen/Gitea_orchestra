@@ -7,14 +7,18 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-from typing import Any
+import contextlib
+from typing import TYPE_CHECKING
 
-from langchain_core.runnables import RunnableConfig
+if TYPE_CHECKING:
+    from langchain_core.runnables import RunnableConfig
+
+    from src.webhook.models import AnyPayload
 
 
 async def process_webhook_event(
     event_type: str,
-    payload: Any,
+    payload: AnyPayload,
     trigger_command: str | None,
     delivery_id: str,
 ) -> None:
@@ -53,8 +57,5 @@ async def process_webhook_event(
     # Run the graph
     config: RunnableConfig = {"configurable": {"thread_id": delivery_id}}
 
-    try:
+    with contextlib.suppress(Exception):
         await supervisor._graph.ainvoke(initial_state, config=config)
-    except Exception:
-        # Error handling is done within the graph
-        pass

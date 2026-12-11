@@ -7,14 +7,26 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import base64
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from src.config import settings
 from src.observability.logging import get_logger
 
+if TYPE_CHECKING:
+    from types import TracebackType
+
+# Type alias for httpx request keyword arguments
+RequestKwargs = dict[str, Any]
+
 logger = get_logger(__name__)
+
+# Exception message constants
+_MSG_API_ERROR = "Gitea API error: "
+_MSG_REQUEST_FAILED = "Request failed: "
+_MSG_CLIENT_NOT_INITIALIZED = "Client not initialized. Use async context manager."
 
 
 class GiteaAPIError(Exception):
@@ -26,7 +38,9 @@ class GiteaAPIError(Exception):
         response: Optional response body as dictionary.
     """
 
-    def __init__(self, message: str, status_code: int, response: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, message: str, status_code: int, response: dict[str, Any] | None = None
+    ) -> None:
         """Initialize the exception.
 
         Args:
@@ -37,6 +51,150 @@ class GiteaAPIError(Exception):
         super().__init__(message)
         self.status_code = status_code
         self.response = response
+
+
+# Parameter dataclasses for functions with many arguments
+@dataclass
+class ListIssuesParams:
+    """Parameters for listing issues.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        state: Issue state (open, closed, all).
+        labels: Comma-separated label names.
+        page: Page number.
+        limit: Items per page.
+    """
+
+    owner: str
+    repo: str
+    state: str = "open"
+    labels: str | None = None
+    page: int = 1
+    limit: int = 20
+
+
+@dataclass
+class ListPRsParams:
+    """Parameters for listing pull requests.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        state: PR state (open, closed, all).
+        page: Page number.
+        limit: Items per page.
+    """
+
+    owner: str
+    repo: str
+    state: str = "open"
+    page: int = 1
+    limit: int = 20
+
+
+@dataclass
+class CreatePRReviewParams:
+    """Parameters for creating a pull request review.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        pr_number: Pull request number.
+        body: Review body.
+        event: Review event (COMMENT, APPROVE, REQUEST_CHANGES).
+    """
+
+    owner: str
+    repo: str
+    pr_number: int
+    body: str
+    event: str = "COMMENT"
+
+
+@dataclass
+class CreateFileParams:
+    """Parameters for creating a file.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        filepath: File path.
+        content: File content.
+        message: Commit message.
+        branch: Target branch.
+    """
+
+    owner: str
+    repo: str
+    filepath: str
+    content: str
+    message: str
+    branch: str = "main"
+
+
+@dataclass
+class UpdateFileParams:
+    """Parameters for updating a file.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        filepath: File path.
+        content: New file content.
+        message: Commit message.
+        sha: File SHA.
+        branch: Target branch.
+    """
+
+    owner: str
+    repo: str
+    filepath: str
+    content: str
+    message: str
+    sha: str
+    branch: str = "main"
+
+
+@dataclass
+class DeleteFileParams:
+    """Parameters for deleting a file.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        filepath: File path.
+        message: Commit message.
+        sha: File SHA.
+        branch: Target branch.
+    """
+
+    owner: str
+    repo: str
+    filepath: str
+    message: str
+    sha: str
+    branch: str = "main"
+
+
+@dataclass
+class CreateWebhookParams:
+    """Parameters for creating a webhook.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        url: Webhook URL.
+        secret: Webhook secret.
+        events: List of event names.
+    """
+
+    owner: str
+    repo: str
+    url: str
+    secret: str
+    events: list[str]
 
 
 class GiteaClient:
@@ -83,7 +241,12 @@ class GiteaClient:
         )
         return self
 
-    async def __aexit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         """Exit async context manager and close client."""
         if self._client:
             await self._client.aclose()
@@ -99,14 +262,14 @@ class GiteaClient:
             RuntimeError: If client not initialized.
         """
         if not self._client:
-            raise RuntimeError("Client not initialized. Use async context manager.")
+            raise RuntimeError(_MSG_CLIENT_NOT_INITIALIZED)
         return self._client
 
     async def _request(
         self,
         method: str,
         path: str,
-        **kwargs: Any,
+        **kwargs: RequestKwargs,
     ) -> httpx.Response:
         """Make HTTP request with error handling.
 
@@ -122,13 +285,13 @@ class GiteaClient:
             GiteaAPIError: On HTTP error or request failure.
         """
         from urllib.parse import urljoin
+
         url = urljoin(self.base_url + "/", path.lstrip("/"))
         try:
-            response = await self.client.request(method, url, **kwargs)
+            response = await self.client.request(method, url, **kwargs)  # type: ignore[arg-type]
             response.raise_for_status()
-            return response
         except httpx.HTTPStatusError as e:
-            logger.error(
+            logger.exception(
                 "Gitea API error",
                 method=method,
                 path=path,
@@ -136,13 +299,15 @@ class GiteaClient:
                 response=e.response.text,
             )
             raise GiteaAPIError(
-                f"Gitea API error: {e.response.status_code}",
+                f"{_MSG_API_ERROR}{e.response.status_code}",
                 e.response.status_code,
                 e.response.json() if e.response.content else None,
-            )
+            ) from e
         except httpx.RequestError as e:
-            logger.error("Gitea request failed", method=method, path=path, error=str(e))
-            raise GiteaAPIError(f"Request failed: {e}", 0)
+            logger.exception("Gitea request failed", method=method, path=path, error=str(e))
+            raise GiteaAPIError(f"{_MSG_REQUEST_FAILED}{e}", 0) from e
+        else:
+            return response
 
     # Repository operations
     async def get_repo(self, owner: str, repo: str) -> dict[str, Any]:
@@ -187,33 +352,27 @@ class GiteaClient:
 
     async def list_issues(
         self,
-        owner: str,
-        repo: str,
-        state: str = "open",
-        labels: str | None = None,
-        page: int = 1,
-        limit: int = 20,
+        params: ListIssuesParams,
     ) -> list[dict[str, Any]]:
         """List issues for a repository.
 
         Args:
-            owner: Repository owner.
-            repo: Repository name.
-            state: Issue state (open, closed, all).
-            labels: Comma-separated label names.
-            page: Page number.
-            limit: Items per page.
+            params: Parameters for listing issues.
 
         Returns:
             List of issue data dictionaries.
         """
-        params: dict[str, Any] = {"state": state, "page": page, "limit": limit}
-        if labels:
-            params["labels"] = labels
+        query_params: dict[str, Any] = {
+            "state": params.state,
+            "page": params.page,
+            "limit": params.limit,
+        }
+        if params.labels:
+            query_params["labels"] = params.labels
         response = await self._request(
             "GET",
-            f"/api/v1/repos/{owner}/{repo}/issues",
-            params=params,
+            f"/api/v1/repos/{params.owner}/{params.repo}/issues",
+            params=query_params,
         )
         return response.json()  # type: ignore[no-any-return]
 
@@ -302,29 +461,21 @@ class GiteaClient:
 
     async def list_prs(
         self,
-        owner: str,
-        repo: str,
-        state: str = "open",
-        page: int = 1,
-        limit: int = 20,
+        params: ListPRsParams,
     ) -> list[dict[str, Any]]:
         """List pull requests for a repository.
 
         Args:
-            owner: Repository owner.
-            repo: Repository name.
-            state: PR state (open, closed, all).
-            page: Page number.
-            limit: Items per page.
+            params: Parameters for listing pull requests.
 
         Returns:
             List of pull request data.
         """
-        params = {"state": state, "page": page, "limit": limit}
+        query_params = {"state": params.state, "page": params.page, "limit": params.limit}
         response = await self._request(
             "GET",
-            f"/api/v1/repos/{owner}/{repo}/pulls",
-            params=params,
+            f"/api/v1/repos/{params.owner}/{params.repo}/pulls",
+            params=query_params,
         )
         return response.json()  # type: ignore[no-any-return]
 
@@ -395,28 +546,20 @@ class GiteaClient:
 
     async def create_pr_review(
         self,
-        owner: str,
-        repo: str,
-        pr_number: int,
-        body: str,
-        event: str = "COMMENT",
+        params: CreatePRReviewParams,
     ) -> dict[str, Any]:
         """Create a pull request review.
 
         Args:
-            owner: Repository owner.
-            repo: Repository name.
-            pr_number: Pull request number.
-            body: Review body.
-            event: Review event (COMMENT, APPROVE, REQUEST_CHANGES).
+            params: Parameters for creating a pull request review.
 
         Returns:
             Created review data.
         """
         response = await self._request(
             "POST",
-            f"/api/v1/repos/{owner}/{repo}/pulls/{pr_number}/reviews",
-            json={"body": body, "event": event},
+            f"/api/v1/repos/{params.owner}/{params.repo}/pulls/{params.pr_number}/reviews",
+            json={"body": params.body, "event": params.event},
         )
         return response.json()  # type: ignore[no-any-return]
 
@@ -473,102 +616,70 @@ class GiteaClient:
 
     async def create_file(
         self,
-        owner: str,
-        repo: str,
-        filepath: str,
-        content: str,
-        message: str,
-        branch: str = "main",
+        params: CreateFileParams,
     ) -> dict[str, Any]:
         """Create a new file in repository.
 
         Args:
-            owner: Repository owner.
-            repo: Repository name.
-            filepath: File path.
-            content: File content.
-            message: Commit message.
-            branch: Target branch.
+            params: Parameters for creating a file.
 
         Returns:
             Created file data.
         """
         response = await self._request(
             "POST",
-            f"/api/v1/repos/{owner}/{repo}/contents/{filepath}",
+            f"/api/v1/repos/{params.owner}/{params.repo}/contents/{params.filepath}",
             json={
-                "content": base64.b64encode(content.encode()).decode(),
-                "message": message,
-                "branch": branch,
+                "content": base64.b64encode(params.content.encode()).decode(),
+                "message": params.message,
+                "branch": params.branch,
             },
         )
         return response.json()  # type: ignore[no-any-return]
 
     async def update_file(
         self,
-        owner: str,
-        repo: str,
-        filepath: str,
-        content: str,
-        message: str,
-        sha: str,
-        branch: str = "main",
+        params: UpdateFileParams,
     ) -> dict[str, Any]:
         """Update an existing file in repository.
 
         Args:
-            owner: Repository owner.
-            repo: Repository name.
-            filepath: File path.
-            content: New file content.
-            message: Commit message.
-            sha: File SHA.
-            branch: Target branch.
+            params: Parameters for updating a file.
 
         Returns:
             Updated file data.
         """
         response = await self._request(
             "PUT",
-            f"/api/v1/repos/{owner}/{repo}/contents/{filepath}",
+            f"/api/v1/repos/{params.owner}/{params.repo}/contents/{params.filepath}",
             json={
-                "content": base64.b64encode(content.encode()).decode(),
-                "message": message,
-                "sha": sha,
-                "branch": branch,
+                "content": base64.b64encode(params.content.encode()).decode(),
+                "message": params.message,
+                "sha": params.sha,
+                "branch": params.branch,
             },
         )
         return response.json()  # type: ignore[no-any-return]
 
     async def delete_file(
         self,
-        owner: str,
-        repo: str,
-        filepath: str,
-        message: str,
-        sha: str,
-        branch: str = "main",
+        params: DeleteFileParams,
     ) -> dict[str, Any]:
         """Delete a file from repository.
 
         Args:
-            owner: Repository owner.
-            repo: Repository name.
-            filepath: File path.
-            message: Commit message.
-            sha: File SHA.
-            branch: Target branch.
+            params: Parameters for deleting a file.
 
         Returns:
             Deletion result data.
         """
         response = await self._request(
             "DELETE",
-            f"/api/v1/repos/{owner}/{repo}/contents/{filepath}",
+            f"/api/v1/repos/{params.owner}/{params.repo}/contents/{params.filepath}",
             json={
-                "message": message,
-                "sha": sha,
-                "branch": branch,
+                "message": params.message,
+                "sha": params.sha,
+                "branch": params.branch,
             },
         )
         return response.json()  # type: ignore[no-any-return]
@@ -614,35 +725,27 @@ class GiteaClient:
     # Webhook operations
     async def create_webhook(
         self,
-        owner: str,
-        repo: str,
-        url: str,
-        secret: str,
-        events: list[str],
+        params: CreateWebhookParams,
     ) -> dict[str, Any]:
         """Create a webhook for a repository.
 
         Args:
-            owner: Repository owner.
-            repo: Repository name.
-            url: Webhook URL.
-            secret: Webhook secret.
-            events: List of event names.
+            params: Parameters for creating a webhook.
 
         Returns:
             Created webhook data.
         """
         response = await self._request(
             "POST",
-            f"/api/v1/repos/{owner}/{repo}/hooks",
+            f"/api/v1/repos/{params.owner}/{params.repo}/hooks",
             json={
                 "type": "gitea",
                 "config": {
-                    "url": url,
+                    "url": params.url,
                     "content_type": "json",
-                    "secret": secret,
+                    "secret": params.secret,
                 },
-                "events": events,
+                "events": params.events,
                 "active": True,
             },
         )

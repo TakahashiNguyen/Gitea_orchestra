@@ -7,11 +7,13 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import uuid
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.orchestra.state.solution_proposal import SolutionProposal
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.orchestra.state.solution_proposal import SolutionProposal
 
 
 class ExecutionScriptGenerator:
@@ -20,22 +22,22 @@ class ExecutionScriptGenerator:
     def generate(
         self,
         proposal: SolutionProposal,
-        state: OrchestraState,
-        repo_dir: Path,
+        _state: OrchestraState,
+        _repo_dir: Path,
         dry_run: bool,
     ) -> str:
         """Generate the execution shell script.
 
         Args:
             proposal: Solution proposal to execute.
-            state: Current orchestra state.
-            repo_dir: Repository directory path.
+            _state: Current orchestra state (unused).
+            _repo_dir: Repository directory path (unused).
             dry_run: Whether this is a dry run.
 
         Returns:
             Shell script content as string.
         """
-        plan = self._generate_plan(proposal, state)
+        plan = self._generate_plan(proposal, _state)
 
         script_parts = [
             "#!/bin/bash",
@@ -68,12 +70,14 @@ class ExecutionScriptGenerator:
 
         return "\n".join(script_parts)
 
-    def _generate_plan(self, proposal: SolutionProposal, state: OrchestraState) -> list[dict[str, Any]]:
+    def _generate_plan(
+        self, proposal: SolutionProposal, _state: OrchestraState
+    ) -> list[dict[str, Any]]:
         """Generate execution plan from proposal.
 
         Args:
             proposal: Solution proposal with implementation plan.
-            state: Current orchestra state.
+            _state: Current orchestra state (unused).
 
         Returns:
             List of execution step dictionaries.
@@ -81,47 +85,58 @@ class ExecutionScriptGenerator:
         plan: list[dict[str, Any]] = []
 
         # Add setup steps
-        plan.append({
-            "step": "setup",
-            "description": "Set up environment and dependencies",
-            "commands": [
-                "cd /workspace/repo",
-                "pwd",
-                "ls -la",
-            ],
-        })
+        plan.append(
+            {
+                "step": "setup",
+                "description": "Set up environment and dependencies",
+                "commands": [
+                    "cd /workspace/repo",
+                    "pwd",
+                    "ls -la",
+                ],
+            }
+        )
 
         # Add implementation steps from proposal
         for i, step_desc in enumerate(proposal.implementation_plan):
-            plan.append({
-                "step": f"impl_{i+1}",
-                "description": step_desc,
-                "commands": self._step_to_commands(step_desc, proposal),
-            })
+            plan.append(
+                {
+                    "step": f"impl_{i+1}",
+                    "description": step_desc,
+                    "commands": self._step_to_commands(step_desc, proposal),
+                }
+            )
 
         # Add validation steps
-        plan.append({
-            "step": "validate",
-            "description": "Run tests and validation",
-            "commands": [
-                "cd /workspace/repo",
-                "# Run tests if available",
-                "if [ -f package.json ]; then npm test 2>&1 || true; fi",
-                "if [ -f pyproject.toml ] || [ -f setup.py ]; then python -m pytest 2>&1 || true; fi",
-                "if [ -f Makefile ]; then make test 2>&1 || true; fi",
-            ],
-        })
+        plan.append(
+            {
+                "step": "validate",
+                "description": "Run tests and validation",
+                "commands": [
+                    "cd /workspace/repo",
+                    "# Run tests if available",
+                    "if [ -f package.json ]; then npm test 2>&1 || true; fi",
+                    (
+                        "if [ -f pyproject.toml ] || [ -f setup.py ]; "
+                        "then python -m pytest 2>&1 || true; fi"
+                    ),
+                    "if [ -f Makefile ]; then make test 2>&1 || true; fi",
+                ],
+            }
+        )
 
         # Add summary step
-        plan.append({
-            "step": "summary",
-            "description": "Generate execution summary",
-            "commands": [
-                "cd /workspace/repo",
-                "git status",
-                "git diff --stat",
-            ],
-        })
+        plan.append(
+            {
+                "step": "summary",
+                "description": "Generate execution summary",
+                "commands": [
+                    "cd /workspace/repo",
+                    "git status",
+                    "git diff --stat",
+                ],
+            }
+        )
 
         return plan
 

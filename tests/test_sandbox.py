@@ -19,6 +19,7 @@ from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
 from src.webhook.models import IssuesPayload, Issue, Repository, User, Label
 
+
 class TestExecutionPlanGenerator:
     """Tests for ExecutionPlanGenerator."""
 
@@ -56,6 +57,7 @@ class TestExecutionPlanGenerator:
 
         assert isinstance(commands, list)
         assert any("Create file" in cmd for cmd in commands)
+
 
 class TestExecutionScriptGenerator:
     """Tests for ExecutionScriptGenerator."""
@@ -110,6 +112,7 @@ class TestExecutionScriptGenerator:
             assert "#!/bin/bash" in script
             assert "DRY-RUN" in script
 
+
 class TestSandboxRunner:
     """Tests for SandboxRunner."""
 
@@ -128,7 +131,10 @@ class TestSandboxRunner:
             script_path.write_text("#!/bin/bash\necho hello")
             script_path.chmod(0o755)
 
-            with patch("src.orchestra.sandbox.runner.asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_subprocess:
+            with patch(
+                "src.orchestra.sandbox.runner.asyncio.create_subprocess_exec",
+                new_callable=AsyncMock,
+            ) as mock_subprocess:
                 mock_process = AsyncMock()
                 mock_process.returncode = 0
                 mock_process.communicate = AsyncMock(return_value=(b"hello\n", b""))
@@ -154,6 +160,7 @@ class TestSandboxRunner:
             assert result.success is True
             assert result.dry_run is True
             assert "hello" in result.output
+
 
 class TestSandboxExecutor:
     """Tests for SandboxExecutor (main composed executor)."""
@@ -255,14 +262,26 @@ class TestSandboxExecutor:
     @pytest.mark.asyncio
     async def test_executor_execute(self, executor, sample_proposal, sample_state):
         """Test executing a proposal."""
-        with patch.object(executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock) as mock_prepare:
-            with patch.object(executor.plan_generator, "generate", return_value=[{"step": "test"}]) as mock_generate:
-                with patch.object(executor.script_generator, "generate", return_value="#!/bin/bash\necho test") as mock_script:
+        with patch.object(
+            executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock
+        ) as mock_prepare:
+            with patch.object(
+                executor.plan_generator, "generate", return_value=[{"step": "test"}]
+            ) as mock_generate:
+                with patch.object(
+                    executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
+                ) as mock_script:
                     with patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run:
-                        with patch.object(executor.cleanup, "cleanup", new_callable=AsyncMock) as mock_cleanup:
-                            mock_run.return_value = MagicMock(success=True, output="output", error=None)
+                        with patch.object(
+                            executor.cleanup, "cleanup", new_callable=AsyncMock
+                        ) as mock_cleanup:
+                            mock_run.return_value = MagicMock(
+                                success=True, output="output", error=None
+                            )
 
-                            result = await executor.execute(sample_proposal, sample_state, dry_run=False)
+                            result = await executor.execute(
+                                sample_proposal, sample_state, dry_run=False
+                            )
 
                             assert result.success is True
                             assert result.output == "output"
@@ -275,17 +294,30 @@ class TestSandboxExecutor:
     @pytest.mark.asyncio
     async def test_executor_execute_failure(self, executor, sample_proposal, sample_state):
         """Test executing a proposal with failure."""
-        with patch.object(executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock) as mock_prepare:
-            with patch.object(executor.plan_generator, "generate", return_value=[{"step": "test"}]) as mock_generate:
-                with patch.object(executor.script_generator, "generate", return_value="#!/bin/bash\necho test") as mock_script:
+        with patch.object(
+            executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock
+        ) as mock_prepare:
+            with patch.object(
+                executor.plan_generator, "generate", return_value=[{"step": "test"}]
+            ) as mock_generate:
+                with patch.object(
+                    executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
+                ) as mock_script:
                     with patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run:
-                        with patch.object(executor.cleanup, "cleanup", new_callable=AsyncMock) as mock_cleanup:
-                            mock_run.return_value = MagicMock(success=False, output="", error="error")
+                        with patch.object(
+                            executor.cleanup, "cleanup", new_callable=AsyncMock
+                        ) as mock_cleanup:
+                            mock_run.return_value = MagicMock(
+                                success=False, output="", error="error"
+                            )
 
-                            result = await executor.execute(sample_proposal, sample_state, dry_run=False)
+                            result = await executor.execute(
+                                sample_proposal, sample_state, dry_run=False
+                            )
 
                             assert result.success is False
                             assert result.error == "error"
+
 
 class TestSandboxCleanup:
     """Tests for SandboxCleanup."""

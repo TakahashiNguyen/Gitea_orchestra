@@ -7,6 +7,7 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 from src.observability.logging import get_logger
 from src.orchestra.sandbox.cleanup import SandboxCleanup
@@ -15,8 +16,10 @@ from src.orchestra.sandbox.plan import ExecutionPlanGenerator
 from src.orchestra.sandbox.runner import SandboxRunner
 from src.orchestra.sandbox.script_generator import ExecutionScriptGenerator
 from src.orchestra.state.execution_result import ExecutionResult
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.orchestra.state.solution_proposal import SolutionProposal
+
+if TYPE_CHECKING:
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.orchestra.state.solution_proposal import SolutionProposal
 
 logger = get_logger(__name__)
 
@@ -77,17 +80,14 @@ class SandboxExecutor:
 
             # Generate execution script
             script_name = "dry_run.sh" if dry_run else "execute.sh"
-            script_content = self.script_generator.generate(proposal, state, sandbox_dir / "repo", dry_run)
+            script_content = self.script_generator.generate(
+                proposal, state, sandbox_dir / "repo", dry_run
+            )
             script_path = sandbox_dir / script_name
             # Ensure sandbox directory exists
             sandbox_dir.mkdir(parents=True, exist_ok=True)
             script_path.write_text(script_content)
             script_path.chmod(0o755)
-
-            # Execute plan in sandbox
-            result = await self.runner.run(sandbox_dir, script_name, dry_run)
-
-            return result
 
         except Exception as e:
             logger.exception("Sandbox execution failed", execution_id=execution_id, error=str(e))
@@ -98,9 +98,13 @@ class SandboxExecutor:
                 execution_time_seconds=0.0,
                 dry_run=dry_run,
             )
+        else:
+            # Execute plan in sandbox
+            result = await self.runner.run(sandbox_dir, script_name, dry_run)
+            return result
         finally:
             # Cleanup sandbox
-            success = result.success if 'result' in locals() else False
+            success = result.success if "result" in locals() else False
             await self.cleanup.cleanup(sandbox_dir, success=success)
 
     async def dry_run_proposal(

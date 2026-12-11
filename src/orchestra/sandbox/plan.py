@@ -6,21 +6,22 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.orchestra.state.solution_proposal import SolutionProposal
+if TYPE_CHECKING:
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.orchestra.state.solution_proposal import SolutionProposal
 
 
 class ExecutionPlanGenerator:
     """Generates execution steps from proposals."""
 
-    def generate(self, proposal: SolutionProposal, state: OrchestraState) -> list[dict[str, Any]]:
+    def generate(self, proposal: SolutionProposal, _state: OrchestraState) -> list[dict[str, Any]]:
         """Generate execution steps from proposal.
 
         Args:
             proposal: Solution proposal with implementation plan.
-            state: Current orchestra state.
+            _state: Current orchestra state (unused).
 
         Returns:
             List of execution step dictionaries.
@@ -28,47 +29,58 @@ class ExecutionPlanGenerator:
         plan: list[dict[str, Any]] = []
 
         # Add setup steps
-        plan.append({
-            "step": "setup",
-            "description": "Set up environment and dependencies",
-            "commands": [
-                "cd /workspace/repo",
-                "pwd",
-                "ls -la",
-            ],
-        })
+        plan.append(
+            {
+                "step": "setup",
+                "description": "Set up environment and dependencies",
+                "commands": [
+                    "cd /workspace/repo",
+                    "pwd",
+                    "ls -la",
+                ],
+            }
+        )
 
         # Add implementation steps from proposal
         for i, step_desc in enumerate(proposal.implementation_plan):
-            plan.append({
-                "step": f"impl_{i+1}",
-                "description": step_desc,
-                "commands": self._step_to_commands(step_desc, proposal),
-            })
+            plan.append(
+                {
+                    "step": f"impl_{i+1}",
+                    "description": step_desc,
+                    "commands": self._step_to_commands(step_desc, proposal),
+                }
+            )
 
         # Add validation steps
-        plan.append({
-            "step": "validate",
-            "description": "Run tests and validation",
-            "commands": [
-                "cd /workspace/repo",
-                "# Run tests if available",
-                "if [ -f package.json ]; then npm test 2>&1 || true; fi",
-                "if [ -f pyproject.toml ] || [ -f setup.py ]; then python -m pytest 2>&1 || true; fi",
-                "if [ -f Makefile ]; then make test 2>&1 || true; fi",
-            ],
-        })
+        plan.append(
+            {
+                "step": "validate",
+                "description": "Run tests and validation",
+                "commands": [
+                    "cd /workspace/repo",
+                    "# Run tests if available",
+                    "if [ -f package.json ]; then npm test 2>&1 || true; fi",
+                    (
+                        "if [ -f pyproject.toml ] || [ -f setup.py ]; "
+                        "then python -m pytest 2>&1 || true; fi"
+                    ),
+                    "if [ -f Makefile ]; then make test 2>&1 || true; fi",
+                ],
+            }
+        )
 
         # Add summary step
-        plan.append({
-            "step": "summary",
-            "description": "Generate execution summary",
-            "commands": [
-                "cd /workspace/repo",
-                "git status",
-                "git diff --stat",
-            ],
-        })
+        plan.append(
+            {
+                "step": "summary",
+                "description": "Generate execution summary",
+                "commands": [
+                    "cd /workspace/repo",
+                    "git status",
+                    "git diff --stat",
+                ],
+            }
+        )
 
         return plan
 

@@ -36,10 +36,12 @@ def setup_tracing(
         Configured tracer instance.
     """
     # Create resource with service info
-    resource = Resource.create({
-        "service.name": service_name,
-        "service.version": "1.0.0",
-    })
+    resource = Resource.create(
+        {
+            "service.name": service_name,
+            "service.version": "1.0.0",
+        }
+    )
 
     # Create tracer provider
     provider = TracerProvider(resource=resource)
@@ -49,9 +51,13 @@ def setup_tracing(
         try:
             otlp_exporter = OTLPSpanExporter(endpoint=otlp_endpoint, insecure=True)
             provider.add_span_processor(BatchSpanProcessor(otlp_exporter))
-            structlog.get_logger(__name__).info("OTLP trace exporter configured", endpoint=otlp_endpoint)
+            structlog.get_logger(__name__).info(
+                "OTLP trace exporter configured", endpoint=otlp_endpoint
+            )
         except Exception as e:
-            structlog.get_logger(__name__).warning("Failed to configure OTLP exporter", error=str(e))
+            structlog.get_logger(__name__).warning(
+                "Failed to configure OTLP exporter", error=str(e)
+            )
 
     # Add console exporter for development
     if enable_console or settings.OTEL_CONSOLE_EXPORT:
@@ -67,13 +73,15 @@ def setup_tracing(
 
     # Auto-instrument libraries
     try:
-        FastAPIInstrumentor.instrument()
-        HTTPXClientInstrumentor.instrument()
-        RedisInstrumentor.instrument()
-        LoggingInstrumentor.instrument(set_logging_format=True)
+        FastAPIInstrumentor().instrument()  # type: ignore[no-untyped-call]
+        HTTPXClientInstrumentor().instrument()  # type: ignore[no-untyped-call]
+        RedisInstrumentor().instrument()  # type: ignore[no-untyped-call]
+        LoggingInstrumentor().instrument(set_logging_format=True)  # type: ignore[no-untyped-call]
         structlog.get_logger(__name__).info("Auto-instrumentation enabled")
     except Exception as e:
-        structlog.get_logger(__name__).warning("Failed to enable auto-instrumentation", error=str(e))
+        structlog.get_logger(__name__).warning(
+            "Failed to enable auto-instrumentation", error=str(e)
+        )
 
     return tracer
 

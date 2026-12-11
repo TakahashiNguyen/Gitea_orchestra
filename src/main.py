@@ -12,8 +12,8 @@ in src.config. Direct os.getenv/os.environ usage is prohibited.
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
 
 import structlog
 from fastapi import FastAPI, Request, Response
@@ -26,19 +26,22 @@ from src.observability.tracing import setup_tracing
 from src.orchestra.router import router as orchestra_router
 from src.webhook.handler import router as webhook_router
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
 # Setup structured logging
 setup_logging()
 logger = structlog.get_logger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan manager.
 
     Initializes metrics and tracing on startup, logs shutdown on exit.
 
     Args:
-        app: FastAPI application instance.
+        _app: FastAPI application instance (unused).
 
     Yields:
         None: Control passes to the application during yield.
@@ -48,6 +51,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     setup_tracing()
     yield
     logger.info("Shutting down AI Orchestra Runner")
+
 
 app = FastAPI(
     title="AI Orchestra Runner",
@@ -60,6 +64,7 @@ app = FastAPI(
 app.include_router(webhook_router, prefix="/webhook", tags=["webhook"])
 app.include_router(orchestra_router, prefix="/orchestra", tags=["orchestra"])
 
+
 @app.get("/healthz", tags=["health"])
 async def health_check() -> dict[str, str]:
     """Health check endpoint."""
@@ -68,6 +73,7 @@ async def health_check() -> dict[str, str]:
         "service": "ai-orchestra-runner",
         "version": "1.0.0",
     }
+
 
 @app.get("/readyz", tags=["health"])
 async def readiness_check() -> dict[str, str]:
@@ -78,10 +84,12 @@ async def readiness_check() -> dict[str, str]:
         "service": "ai-orchestra-runner",
     }
 
+
 @app.get("/metrics", tags=["observability"])
 async def metrics() -> Response:
     """Prometheus metrics endpoint."""
     return metrics_endpoint()
+
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -92,8 +100,10 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
         content={"detail": "Internal server error"},
     )
 
+
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(
         "src.main:app",
         host=settings.RUNNER_HOST,

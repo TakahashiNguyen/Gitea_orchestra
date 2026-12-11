@@ -5,11 +5,12 @@ Output from an agent in the orchestra workflow.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
-from src.orchestra.state.agent_role import AgentRole
+if TYPE_CHECKING:
+    from src.orchestra.state.agent_role import AgentRole
 
 
 class AgentOutput(BaseModel):

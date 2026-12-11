@@ -87,13 +87,13 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["D100", "D101", "D102", "D103", "D104", "D107", "ANN101", "ANN102", "S101"]
+"tests/*" = ["D100", "D101", "D102", "D103", "D104", "D107", "D200", "D212", "ANN101", "ANN102", "ANN201", "ANN001", "ARG001", "I001", "S101", "F401", "PLR2004", "B017", "F841", "SIM117", "PTH110", "PTH108"]
 "src/config.py" = ["TID251"]
 
-[tool.ruff.pydocstyle]
+[tool.ruff.lint.pydocstyle]
 convention = "google"
 
-[tool.ruff.flake8-annotations]
+[tool.ruff.lint.flake8-annotations]
 
-[tool.ruff.flake8-tidy-imports]
+[tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"

@@ -6,12 +6,11 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
-from langgraph.graph.graph import CompiledGraph
 from pydantic import BaseModel
 
 from src.gitea_client.client import GiteaClient
@@ -26,6 +25,9 @@ from src.orchestra.sandbox.main_executor import SandboxExecutor
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.skills.loader import SkillLoader
+
+if TYPE_CHECKING:
+    from langgraph.graph.graph import CompiledGraph
 
 logger = get_logger(__name__)
 
@@ -43,6 +45,7 @@ class HumanSelectionRequest(BaseModel):
         index: Index of selected proposal.
         dry_run: Whether to run in dry-run mode.
     """
+
     delivery_id: str
     action: str  # "execute", "refine", "abort"
     index: int  # Index of selected proposal
@@ -59,6 +62,7 @@ class StatusResponse(BaseModel):
         proposals_count: Number of proposals generated.
         error: Error message if any.
     """
+
     delivery_id: str
     status: str
     current_step: str | None = None
@@ -212,20 +216,28 @@ class MultiAgentSupervisor:
 
         trigger_lower = trigger.lower()
 
-        # Single agent triggers
-        if "@architect" in trigger_lower or "/design" in trigger_lower:
-            return [AgentRole.ARCHITECT]
-        if "@coder" in trigger_lower or "/implement" in trigger_lower:
-            return [AgentRole.CODER]
-        if "@reviewer" in trigger_lower or "/review" in trigger_lower:
-            return [AgentRole.REVIEWER]
-        if "@security" in trigger_lower or "/security-scan" in trigger_lower:
-            return [AgentRole.SECURITY]
-        if "@devops" in trigger_lower or "/deploy" in trigger_lower or "/test" in trigger_lower:
-            return [AgentRole.DEVOPS]
+        # Single agent triggers mapping
+        single_agent_triggers: dict[str, AgentRole] = {
+            "@architect": AgentRole.ARCHITECT,
+            "/design": AgentRole.ARCHITECT,
+            "@coder": AgentRole.CODER,
+            "/implement": AgentRole.CODER,
+            "@reviewer": AgentRole.REVIEWER,
+            "/review": AgentRole.REVIEWER,
+            "@security": AgentRole.SECURITY,
+            "/security-scan": AgentRole.SECURITY,
+            "@devops": AgentRole.DEVOPS,
+            "/deploy": AgentRole.DEVOPS,
+            "/test": AgentRole.DEVOPS,
+        }
+
+        for trigger_key, role in single_agent_triggers.items():
+            if trigger_key in trigger_lower:
+                return [role]
 
         # Multi-agent triggers (full pipeline)
-        if any(t in trigger_lower for t in ["@ai-orchestra", "@orchestra", "/propose", "/ai propose"]):
+        multi_triggers = ["@ai-orchestra", "@orchestra", "/propose", "/ai propose"]
+        if any(t in trigger_lower for t in multi_triggers):
             return [
                 AgentRole.ARCHITECT,
                 AgentRole.CODER,
@@ -469,16 +481,18 @@ class MultiAgentSupervisor:
                 owner = state.payload.repository.owner.login
                 repo = state.payload.repository.name
 
-                if state.event_type in ["issue_comment", "issues"]:
-                    if hasattr(state.payload, "issue"):
-                        issue_number = state.payload.issue.number
-                        await client.create_issue_comment(owner, repo, issue_number, formatted)
-                elif state.event_type in ["pull_request_comment", "pull_request"]:
-                    if hasattr(state.payload, "pull_request"):
-                        pr_number = state.payload.pull_request.number
-                        await client.create_pr_comment(owner, repo, pr_number, formatted)
+                if state.event_type in ["issue_comment", "issues"] and hasattr(
+                    state.payload, "issue"
+                ):
+                    issue_number = state.payload.issue.number
+                    await client.create_issue_comment(owner, repo, issue_number, formatted)
+                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
+                    state.payload, "pull_request"
+                ):
+                    pr_number = state.payload.pull_request.number
+                    await client.create_pr_comment(owner, repo, pr_number, formatted)
         except Exception as e:
-            logger.error("Failed to post proposals to Gitea", error=str(e))
+            logger.exception("Failed to post proposals to Gitea", error=str(e))
 
     async def _post_execution_result(self, state: OrchestraState) -> None:
         """Post execution result to Gitea.
@@ -496,8 +510,12 @@ class MultiAgentSupervisor:
                     logger.error("No execution result found")
                     return
 
-                proposal_title = state.selected_proposal.title if state.selected_proposal else "Unknown"
-                is_dry_run = state.human_selection.get('dry_run', False) if state.human_selection else False
+                proposal_title = (
+                    state.selected_proposal.title if state.selected_proposal else "Unknown"
+                )
+                is_dry_run = (
+                    state.human_selection.get("dry_run", False) if state.human_selection else False
+                )
 
                 body = f"""## 🤖 AI Orchestra Execution Result
 
@@ -516,16 +534,18 @@ class MultiAgentSupervisor:
 ---
 *Executed by AI Orchestra*"""
 
-                if state.event_type in ["issue_comment", "issues"]:
-                    if hasattr(state.payload, "issue"):
-                        issue_number = state.payload.issue.number
-                        await client.create_issue_comment(owner, repo, issue_number, body)
-                elif state.event_type in ["pull_request_comment", "pull_request"]:
-                    if hasattr(state.payload, "pull_request"):
-                        pr_number = state.payload.pull_request.number
-                        await client.create_pr_comment(owner, repo, pr_number, body)
+                if state.event_type in ["issue_comment", "issues"] and hasattr(
+                    state.payload, "issue"
+                ):
+                    issue_number = state.payload.issue.number
+                    await client.create_issue_comment(owner, repo, issue_number, body)
+                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
+                    state.payload, "pull_request"
+                ):
+                    pr_number = state.payload.pull_request.number
+                    await client.create_pr_comment(owner, repo, pr_number, body)
         except Exception as e:
-            logger.error("Failed to post execution result", error=str(e))
+            logger.exception("Failed to post execution result", error=str(e))
 
     async def _post_abort_message(self, state: OrchestraState) -> None:
         """Post abort message to Gitea.
@@ -538,18 +558,23 @@ class MultiAgentSupervisor:
                 owner = state.payload.repository.owner.login
                 repo = state.payload.repository.name
 
-                body = "## 🛑 AI Orchestra Aborted\n\nExecution was aborted by user.\n\n---\n*AI Orchestra*"
+                body = (
+                    "## 🛑 AI Orchestra Aborted\n\n"
+                    "Execution was aborted by user.\n\n---\n*AI Orchestra*"
+                )
 
-                if state.event_type in ["issue_comment", "issues"]:
-                    if hasattr(state.payload, "issue"):
-                        issue_number = state.payload.issue.number
-                        await client.create_issue_comment(owner, repo, issue_number, body)
-                elif state.event_type in ["pull_request_comment", "pull_request"]:
-                    if hasattr(state.payload, "pull_request"):
-                        pr_number = state.payload.pull_request.number
-                        await client.create_pr_comment(owner, repo, pr_number, body)
+                if state.event_type in ["issue_comment", "issues"] and hasattr(
+                    state.payload, "issue"
+                ):
+                    issue_number = state.payload.issue.number
+                    await client.create_issue_comment(owner, repo, issue_number, body)
+                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
+                    state.payload, "pull_request"
+                ):
+                    pr_number = state.payload.pull_request.number
+                    await client.create_pr_comment(owner, repo, pr_number, body)
         except Exception as e:
-            logger.error("Failed to post abort message", error=str(e))
+            logger.exception("Failed to post abort message", error=str(e))
 
     async def _post_error_message(self, state: OrchestraState) -> None:
         """Post error message to Gitea.
@@ -562,26 +587,24 @@ class MultiAgentSupervisor:
                 owner = state.payload.repository.owner.login
                 repo = state.payload.repository.name
 
-                body = f"""## ❌ AI Orchestra Error
+                body = (
+                    "## ❌ AI Orchestra Error\n\n"
+                    "An error occurred during processing:\n"
+                    f"```\n{state.error}\n```\n\n---\n*AI Orchestra*"
+                )
 
-An error occurred during processing:
-```
-{state.error}
-```
-
----
-*AI Orchestra*"""
-
-                if state.event_type in ["issue_comment", "issues"]:
-                    if hasattr(state.payload, "issue"):
-                        issue_number = state.payload.issue.number
-                        await client.create_issue_comment(owner, repo, issue_number, body)
-                elif state.event_type in ["pull_request_comment", "pull_request"]:
-                    if hasattr(state.payload, "pull_request"):
-                        pr_number = state.payload.pull_request.number
-                        await client.create_pr_comment(owner, repo, pr_number, body)
+                if state.event_type in ["issue_comment", "issues"] and hasattr(
+                    state.payload, "issue"
+                ):
+                    issue_number = state.payload.issue.number
+                    await client.create_issue_comment(owner, repo, issue_number, body)
+                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
+                    state.payload, "pull_request"
+                ):
+                    pr_number = state.payload.pull_request.number
+                    await client.create_pr_comment(owner, repo, pr_number, body)
         except Exception as e:
-            logger.error("Failed to post error message", error=str(e))
+            logger.exception("Failed to post error message", error=str(e))
 
 
 # Global supervisor instance
@@ -594,10 +617,16 @@ def get_supervisor() -> MultiAgentSupervisor:
     Returns:
         MultiAgentSupervisor singleton instance.
     """
-    global _supervisor
+    global _supervisor  # noqa: PLW0603 - singleton pattern requires global
     if _supervisor is None:
         _supervisor = MultiAgentSupervisor()
     return _supervisor
+
+
+def _reset_supervisor() -> None:
+    """Reset the global supervisor instance (for testing)."""
+    global _supervisor  # noqa: PLW0603 - singleton pattern requires global
+    _supervisor = None
 
 
 # FastAPI endpoints
@@ -622,8 +651,8 @@ async def resume_human_selection(request: HumanSelectionRequest) -> dict[str, An
             "dry_run": request.dry_run,
         }
     except Exception as e:
-        logger.error("Failed to process human selection", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Failed to process human selection", error=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/status/{delivery_id}")
@@ -647,8 +676,8 @@ async def get_status(delivery_id: str) -> StatusResponse:
             error=None,
         )
     except Exception as e:
-        logger.error("Failed to get status", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("Failed to get status", error=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/health")

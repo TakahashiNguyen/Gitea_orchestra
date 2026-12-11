@@ -11,6 +11,7 @@ import pytest
 from src.skills.loader import SkillLoader, SkillMetadata
 from src.skills.registry import SkillRegistry
 
+
 class TestSkillLoader:
     """Tests for SkillLoader."""
 
@@ -195,7 +196,7 @@ description: Test skill
         """Test listing all skills with filters."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)
-            
+
             # Create two skills
             for name in ["skill1", "skill2"]:
                 skill_dir = skills_dir / name
@@ -277,9 +278,7 @@ compatible_agents: ["architect"]
             registry.initialize()
 
             skills = registry.get_skills_for_context(
-                agent_role="architect",
-                categories=["test"],
-                trigger="test trigger"
+                agent_role="architect", categories=["test"], trigger="test trigger"
             )
             assert len(skills) == 1
             assert skills[0].metadata.name == "test-skill"

@@ -14,6 +14,7 @@ from src.orchestra.state.solution_proposal import SolutionProposal
 from src.orchestra.state.trigger_type import TriggerType
 from src.webhook.models import Issue, Repository, User
 
+
 class TestAgentRole:
     """Tests for AgentRole enum."""
 
@@ -35,6 +36,7 @@ class TestAgentRole:
         with pytest.raises(ValueError):
             AgentRole("invalid")
 
+
 class TestTriggerType:
     """Tests for TriggerType enum."""
 
@@ -44,6 +46,7 @@ class TestTriggerType:
         assert TriggerType.SLASH_COMMAND.value == "slash_command"
         assert TriggerType.LABEL.value == "label"
         assert TriggerType.WEBHOOK_EVENT.value == "webhook_event"
+
 
 class TestAgentOutput:
     """Tests for AgentOutput model."""
@@ -80,6 +83,7 @@ class TestAgentOutput:
         with pytest.raises(ValidationError):
             AgentOutput(role=AgentRole.ARCHITECT, analysis="Test", confidence=-0.1)
 
+
 class TestSolutionProposal:
     """Tests for SolutionProposal model."""
 
@@ -93,7 +97,10 @@ class TestSolutionProposal:
             cons=["Con 1"],
             risks=["Risk 1"],
             estimated_effort="1 week",
-            agent_contributions={AgentRole.ARCHITECT: "Design system", AgentRole.CODER: "Implement API"},
+            agent_contributions={
+                AgentRole.ARCHITECT: "Design system",
+                AgentRole.CODER: "Implement API",
+            },
         )
 
         assert proposal.index == 0
@@ -120,6 +127,7 @@ class TestSolutionProposal:
         assert proposal.required_skills == []
         assert proposal.affected_files == []
         assert proposal.confidence == 0.7
+
 
 class TestExecutionResult:
     """Tests for ExecutionResult model."""
@@ -155,6 +163,7 @@ class TestExecutionResult:
         assert result.success is False
         assert result.error == "Command failed with exit code 1"
 
+
 class TestOrchestraState:
     """Tests for OrchestraState model."""
 
@@ -163,18 +172,37 @@ class TestOrchestraState:
         # Create a minimal valid payload
         user = User(id=1, login="testuser", html_url="http://gitea/testuser")
         repo = Repository(
-            id=1, name="test-repo", full_name="user/repo",
-            html_url="http://gitea/user/repo", clone_url="http://gitea/user/repo.git",
-            ssh_url="git@gitea:user/repo.git", default_branch="main",
-            owner=user, created_at=datetime.now(), updated_at=datetime.now()
+            id=1,
+            name="test-repo",
+            full_name="user/repo",
+            html_url="http://gitea/user/repo",
+            clone_url="http://gitea/user/repo.git",
+            ssh_url="git@gitea:user/repo.git",
+            default_branch="main",
+            owner=user,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
         )
         issue = Issue(
-            id=1, number=1, title="Test Issue", body="Test", state="open",
-            labels=[], assignee=None, assignees=[], milestone=None, comments=0,
-            created_at=datetime.now(), updated_at=datetime.now(), closed_at=None,
-            author=user, repository=repo, html_url="http://gitea/user/repo/issues/1"
+            id=1,
+            number=1,
+            title="Test Issue",
+            body="Test",
+            state="open",
+            labels=[],
+            assignee=None,
+            assignees=[],
+            milestone=None,
+            comments=0,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            closed_at=None,
+            author=user,
+            repository=repo,
+            html_url="http://gitea/user/repo/issues/1",
         )
         from src.webhook.models import IssuesPayload
+
         payload = IssuesPayload(action="opened", issue=issue, repository=repo, sender=user)
 
         state = OrchestraState(
@@ -198,18 +226,37 @@ class TestOrchestraState:
         """Test state with all fields populated."""
         user = User(id=1, login="testuser", html_url="http://gitea/testuser")
         repo = Repository(
-            id=1, name="test-repo", full_name="user/repo",
-            html_url="http://gitea/user/repo", clone_url="http://gitea/user/repo.git",
-            ssh_url="git@gitea:user/repo.git", default_branch="main",
-            owner=user, created_at=datetime.now(), updated_at=datetime.now()
+            id=1,
+            name="test-repo",
+            full_name="user/repo",
+            html_url="http://gitea/user/repo",
+            clone_url="http://gitea/user/repo.git",
+            ssh_url="git@gitea:user/repo.git",
+            default_branch="main",
+            owner=user,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
         )
         issue = Issue(
-            id=1, number=1, title="Test Issue", body="Test", state="open",
-            labels=[], assignee=None, assignees=[], milestone=None, comments=0,
-            created_at=datetime.now(), updated_at=datetime.now(), closed_at=None,
-            author=user, repository=repo, html_url="http://gitea/user/repo/issues/1"
+            id=1,
+            number=1,
+            title="Test Issue",
+            body="Test",
+            state="open",
+            labels=[],
+            assignee=None,
+            assignees=[],
+            milestone=None,
+            comments=0,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            closed_at=None,
+            author=user,
+            repository=repo,
+            html_url="http://gitea/user/repo/issues/1",
         )
         from src.webhook.models import IssuesPayload
+
         payload = IssuesPayload(action="opened", issue=issue, repository=repo, sender=user)
 
         state = OrchestraState(
@@ -218,10 +265,14 @@ class TestOrchestraState:
             trigger_command="/orchestra architect design system",
             payload=payload,
             status="proposing",
-            agent_outputs={AgentRole.ARCHITECT: AgentOutput(role=AgentRole.ARCHITECT, analysis="Design")},
+            agent_outputs={
+                AgentRole.ARCHITECT: AgentOutput(role=AgentRole.ARCHITECT, analysis="Design")
+            },
             proposals=[SolutionProposal(index=0, title="Test", description="Test")],
             human_selection={"action": "execute", "index": 0},
-            execution_result=ExecutionResult(success=True, output="Done", error=None, artifacts={}, execution_time_seconds=10.0),
+            execution_result=ExecutionResult(
+                success=True, output="Done", error=None, artifacts={}, execution_time_seconds=10.0
+            ),
             error=None,
         )
 
@@ -235,18 +286,37 @@ class TestOrchestraState:
         """Test state requires delivery_id."""
         user = User(id=1, login="testuser", html_url="http://gitea/testuser")
         repo = Repository(
-            id=1, name="test-repo", full_name="user/repo",
-            html_url="http://gitea/user/repo", clone_url="http://gitea/user/repo.git",
-            ssh_url="git@gitea:user/repo.git", default_branch="main",
-            owner=user, created_at=datetime.now(), updated_at=datetime.now()
+            id=1,
+            name="test-repo",
+            full_name="user/repo",
+            html_url="http://gitea/user/repo",
+            clone_url="http://gitea/user/repo.git",
+            ssh_url="git@gitea:user/repo.git",
+            default_branch="main",
+            owner=user,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
         )
         issue = Issue(
-            id=1, number=1, title="Test Issue", body="Test", state="open",
-            labels=[], assignee=None, assignees=[], milestone=None, comments=0,
-            created_at=datetime.now(), updated_at=datetime.now(), closed_at=None,
-            author=user, repository=repo, html_url="http://gitea/user/repo/issues/1"
+            id=1,
+            number=1,
+            title="Test Issue",
+            body="Test",
+            state="open",
+            labels=[],
+            assignee=None,
+            assignees=[],
+            milestone=None,
+            comments=0,
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            closed_at=None,
+            author=user,
+            repository=repo,
+            html_url="http://gitea/user/repo/issues/1",
         )
         from src.webhook.models import IssuesPayload
+
         payload = IssuesPayload(action="opened", issue=issue, repository=repo, sender=user)
 
         with pytest.raises(ValidationError):

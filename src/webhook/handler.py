@@ -1,4 +1,5 @@
-"""Gitea Webhook Handler
+"""Gitea Webhook Handler.
+
 Handles incoming webhooks from Gitea with HMAC verification.
 """
 
@@ -22,13 +23,16 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
+# The only signature algorithm Gitea supports.
+_SIGNATURE_ALGORITHM: str = "sha256"
+
 
 async def verify_webhook_signature(
     request: Request,
     x_gitea_signature: str | None = Header(None, alias="X-Gitea-Signature"),
 ) -> bytes:
     """Verify Gitea webhook HMAC signature.
-    
+
     Gitea sends the signature in the X-Gitea-Signature header as:
     sha256=<hex_digest>
     """
@@ -48,13 +52,18 @@ async def verify_webhook_signature(
     # Parse signature
     try:
         algo, signature = x_gitea_signature.split("=", 1)
-        if algo != "sha256":
-            raise ValueError(f"Unsupported algorithm: {algo}")
-    except ValueError as e:
-        logger.warning("Invalid signature format", error=str(e))
+    except ValueError:
+        logger.warning("Invalid signature format")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid signature format",
+        ) from None
+
+    if algo != _SIGNATURE_ALGORITHM:
+        logger.warning("Unsupported signature algorithm", algorithm=algo)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unsupported signature algorithm",
         )
 
     # Compute expected signature
@@ -93,6 +102,7 @@ def is_bot_user(user_login: str) -> bool:
 
 def extract_trigger_command(body: str) -> str | None:
     """Extract trigger command from comment body.
+
     Supports: @mention, /slash commands, and label triggers.
     """
     body = body.strip()
@@ -132,7 +142,7 @@ def extract_trigger_command(body: str) -> str | None:
     for cmd in slash_commands:
         if body.startswith(cmd):
             # Return the full command line (up to newline or end of string)
-            end_idx = body.find('\n', len(cmd))
+            end_idx = body.find("\n", len(cmd))
             if end_idx == -1:
                 return body.strip()
             return body[:end_idx].strip()
@@ -142,13 +152,13 @@ def extract_trigger_command(body: str) -> str | None:
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def handle_webhook(
-    request: Request,
+    _request: Request,
     x_gitea_event: str | None = Header(None, alias="X-Gitea-Event"),
     x_gitea_delivery: str | None = Header(None, alias="X-Gitea-Delivery"),
     body: bytes = Depends(verify_webhook_signature),
 ) -> dict[str, str | None]:
     """Handle incoming Gitea webhook.
-    
+
     Returns 202 Accepted immediately to acknowledge receipt,
     then processes the event asynchronously.
     """
@@ -165,21 +175,21 @@ async def handle_webhook(
     try:
         payload_dict = json.loads(body.decode("utf-8"))
     except json.JSONDecodeError as e:
-        logger.error("Invalid JSON payload", error=str(e))
+        logger.exception("Invalid JSON payload", error=str(e))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON payload",
-        )
+        ) from e
 
     # Parse payload based on event type
     try:
         payload = parse_webhook_payload(event_type, payload_dict)
     except ValidationError as e:
-        logger.error("Payload validation failed", error=str(e), event_type=event_type)
+        logger.exception("Payload validation failed", error=str(e), event_type=event_type)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid payload for event {event_type}",
-        )
+        ) from e
 
     # Filter out bot events to prevent infinite loops
     sender = payload.sender
@@ -189,7 +199,7 @@ async def handle_webhook(
 
     # Check for trigger commands in comments
     trigger_command = None
-    if isinstance(payload, (IssueCommentPayload, PullRequestCommentPayload)):
+    if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload):
         trigger_command = extract_trigger_command(payload.comment.body)
         if not trigger_command:
             logger.info("No trigger command found in comment", comment_id=payload.comment.id)

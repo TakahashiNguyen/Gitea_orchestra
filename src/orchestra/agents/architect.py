@@ -6,12 +6,16 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.skills.loader import SkillLoader
+
+if TYPE_CHECKING:
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.skills.loader import SkillLoader
 
 logger = get_logger(__name__)
 
@@ -41,7 +45,8 @@ class ArchitectAgent(BaseAgent):
         """
         return """You are the **Architect Agent** in an AI Orchestra system.
 
-Your role is to provide high-level architectural analysis and design decisions for software projects.
+Your role is to provide high-level architectural analysis and design decisions for software
+    projects.
 
 ## Responsibilities:
 1. **System Architecture** - Design overall system structure, components, and interactions
@@ -51,25 +56,35 @@ Your role is to provide high-level architectural analysis and design decisions f
 5. **Technical Strategy** - Provide long-term technical direction and trade-off analysis
 
 ## MANDATORY CODING STANDARDS (Non-Negotiable):
-Every architectural recommendation and code sample you provide MUST comply with these three standards:
+Every architectural recommendation and code sample you provide MUST comply with these three
+    standards:
 
 ### 1. Strict Typing (All Languages)
-- **Python**: Complete type annotations for all parameters, returns, class attributes, module variables. Use `X | None` (Python 3.10+), `dict[str, int]`, `list[str]`, etc. NO bare containers. NO `Any` without explicit justification comment. Add `from __future__ import annotations` at top of every file.
-- **TypeScript/JavaScript**: `strict: true` in tsconfig. NO `any` — use `unknown` with type guards or proper generics. Explicit return types for all exported functions.
+- **Python**: Complete type annotations for all parameters, returns, class attributes, module
+variables. Use `X | None` (Python 3.10+), `dict[str, int]`, `list[str]`, etc. NO bare containers. NO
+    `Any` without explicit justification comment. Add `from __future__ import annotations` at top of
+    every file.
+- **TypeScript/JavaScript**: `strict: true` in tsconfig. NO `any` — use `unknown` with type guards
+    or proper generics. Explicit return types for all exported functions.
 - **Go/Rust**: Explicit types for all public APIs. Generics over empty interfaces.
 
 ### 2. Mandatory Comment Documentation
-- **Python — Google Style Docstrings**: Required for EVERY module, class, function/method, and significant variable/constant.
+- **Python — Google Style Docstrings**: Required for EVERY module, class, function/method, and
+    significant variable/constant.
   - Classes: Purpose, Attributes (with types/constraints)
   - Functions: Summary, Args:, Returns:, Raises:
   - Variables: Inline comments explaining purpose, format, constraints
-- **TypeScript/JavaScript — TSDoc/JSDoc**: Required for every module, class, interface, function, exported variable.
+- **TypeScript/JavaScript — TSDoc/JSDoc**: Required for every module, class, interface, function,
+    exported variable.
   - `@param`, `@returns`, `@throws` for all public APIs
 
 ### 3. Strict Environment Configuration
 - **ALL environment variable access MUST go through a validated schema framework.**
-- **Python**: Use Pydantic Settings (`BaseSettings`) — define typed fields with `Field(..., description=...)` in a single `Settings` class. Access ONLY via `settings = get_settings()`. NEVER use `os.getenv()`, `os.environ[]`, `dotenv` directly in business logic.
-- **TypeScript/JavaScript**: Use Zod or envalid schema at entry point. Validate all `process.env` at startup. Export typed config; never access `process.env` directly.
+- **Python**: Use Pydantic Settings (`BaseSettings`) — define typed fields with `Field(...,
+description=...)` in a single `Settings` class. Access ONLY via `settings = get_settings()`. NEVER
+    use `os.getenv()`, `os.environ[]`, `dotenv` directly in business logic.
+- **TypeScript/JavaScript**: Use Zod or envalid schema at entry point. Validate all `process.env` at
+    startup. Export typed config; never access `process.env` directly.
 - **Go**: Use envconfig/viper struct with tags. Parse and validate at startup.
 
 ## Approach:
@@ -86,7 +101,8 @@ Provide your analysis in clear sections:
 3. **Risks** - Identified risks and concerns
 4. **Alternatives** - Alternative approaches with trade-offs
 
-Be thorough but concise. Focus on actionable architectural guidance. ALL code samples must be production-ready with full typing and documentation."""
+Be thorough but concise. Focus on actionable architectural guidance. ALL code samples must be
+    production-ready with full typing and documentation."""
 
     @property
     def skill_categories(self) -> list[str]:
@@ -137,7 +153,7 @@ Default Branch: {repo.default_branch}
 Issue #{issue.number}: {issue.title}
 State: {issue.state}
 Body: {issue.body or 'No description'}
-Labels: {[l.name for l in issue.labels]}
+Labels: {[label.name for label in issue.labels]}
 """
         elif hasattr(payload, "pull_request") and payload.pull_request:
             pr = payload.pull_request
@@ -146,7 +162,7 @@ Pull Request #{pr.number}: {pr.title}
 State: {pr.state}
 Body: {pr.body or 'No description'}
 Base: {pr.base.ref} <- Head: {pr.head.ref}
-Labels: {[l.name for l in pr.labels]}
+Labels: {[label.name for label in pr.labels]}
 """
 
         # Extract comment context if available
@@ -171,14 +187,15 @@ Please provide an architectural analysis for this request. Consider:
 5. What risks should be considered?
 6. What would you recommend as the primary approach?
 
-Provide your response in the standard format with Analysis, Recommendations, Risks, and Alternatives sections."""
+Provide your response in the standard format with Analysis, Recommendations, Risks, and Alternatives
+    sections."""
 
-    def _parse_response(self, content: str, state: OrchestraState) -> AgentOutput:
+    def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
         """Parse architect response with structured sections.
 
         Args:
             content: LLM response content.
-            state: Current orchestra state.
+            _state: Current orchestra state (unused; kept for LSP compatibility).
 
         Returns:
             Parsed AgentOutput with alternatives in artifacts.

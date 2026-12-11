@@ -7,7 +7,7 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import TYPE_CHECKING
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -16,9 +16,12 @@ from pydantic.v1 import SecretStr as V1SecretStr
 from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.state.agent_output import AgentOutput
-from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.skills.loader import SkillLoader
+
+if TYPE_CHECKING:
+    from src.orchestra.state.agent_role import AgentRole
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.skills.loader import SkillLoader
+    from src.webhook.models import AnyPayload
 
 logger = get_logger(__name__)
 
@@ -92,7 +95,7 @@ class BaseAgent(ABC):
         """
         pass
 
-    def load_skills(self, trigger: str | None, payload: Any) -> None:
+    def load_skills(self, trigger: str | None, payload: AnyPayload) -> None:
         """Load relevant skills for the current task.
 
         Args:
@@ -174,13 +177,8 @@ class BaseAgent(ABC):
 
             # Parse response into structured output
             content = response.content
-            if isinstance(content, str):
-                output = self._parse_response(content, state)
-            else:
-                output = self._parse_response(str(content), state)
-
-            logger.info("Agent completed", role=self.role.value, confidence=output.confidence)
-            return output
+            content_str = content if isinstance(content, str) else str(content)
+            output = self._parse_response(content_str, state)
 
         except Exception as e:
             logger.exception("Agent failed", role=self.role.value, error=str(e))
@@ -190,13 +188,16 @@ class BaseAgent(ABC):
                 confidence=0.0,
                 metadata={"error": str(e)},
             )
+        else:
+            logger.info("Agent completed", role=self.role.value, confidence=output.confidence)
+            return output
 
-    def _parse_response(self, content: str, state: OrchestraState) -> AgentOutput:
+    def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
         """Parse LLM response into AgentOutput. Override for custom parsing.
 
         Args:
             content: LLM response content.
-            state: Current orchestra state.
+            _state: Current orchestra state (unused in base; kept for LSP compatibility).
 
         Returns:
             Parsed AgentOutput.

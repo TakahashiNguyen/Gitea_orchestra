@@ -7,15 +7,16 @@ from webhook event through agent analysis to execution.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
-from src.orchestra.state.agent_output import AgentOutput
-from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.execution_result import ExecutionResult
-from src.orchestra.state.solution_proposal import SolutionProposal
-from src.webhook.models import AnyPayload
+if TYPE_CHECKING:
+    from src.orchestra.state.agent_output import AgentOutput
+    from src.orchestra.state.agent_role import AgentRole
+    from src.orchestra.state.execution_result import ExecutionResult
+    from src.orchestra.state.solution_proposal import SolutionProposal
+    from src.webhook.models import AnyPayload
 
 
 class OrchestraState(BaseModel):
@@ -67,7 +68,8 @@ class OrchestraState(BaseModel):
     execution_result: ExecutionResult | None = None
 
     # Status
-    status: str = "started"  # started, routing, analyzing, proposing, waiting_human, executing, completed, error
+    status: str = "started"  # started, routing, analyzing, proposing, waiting_human
+    # executing, completed, error
     error: str | None = None
 
     # Metadata

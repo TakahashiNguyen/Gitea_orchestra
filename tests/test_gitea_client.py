@@ -9,6 +9,7 @@ import httpx
 
 from src.gitea_client.client import GiteaClient
 
+
 class TestGiteaClient:
     """Tests for GiteaClient."""
 
@@ -63,7 +64,11 @@ class TestGiteaClient:
             with patch.object(client.client, "request", new_callable=AsyncMock) as mock_request:
                 mock_response = MagicMock()
                 mock_response.status_code = 200
-                mock_response.json.return_value = {"id": 1, "name": "test-repo", "full_name": "owner/test-repo"}
+                mock_response.json.return_value = {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "owner/test-repo",
+                }
                 mock_request.return_value = mock_response
 
                 result = await client.get_repo("owner", "repo")
@@ -97,7 +102,12 @@ class TestGiteaClient:
             with patch.object(client.client, "request", new_callable=AsyncMock) as mock_request:
                 mock_response = MagicMock()
                 mock_response.status_code = 200
-                mock_response.json.return_value = {"id": 1, "number": 1, "title": "Test Issue", "state": "open"}
+                mock_response.json.return_value = {
+                    "id": 1,
+                    "number": 1,
+                    "title": "Test Issue",
+                    "state": "open",
+                }
                 mock_request.return_value = mock_response
 
                 result = await client.get_issue("owner", "repo", 1)
@@ -132,7 +142,12 @@ class TestGiteaClient:
             with patch.object(client.client, "request", new_callable=AsyncMock) as mock_request:
                 mock_response = MagicMock()
                 mock_response.status_code = 200
-                mock_response.json.return_value = {"id": 1, "number": 1, "title": "Test PR", "state": "open"}
+                mock_response.json.return_value = {
+                    "id": 1,
+                    "number": 1,
+                    "title": "Test PR",
+                    "state": "open",
+                }
                 mock_request.return_value = mock_response
 
                 result = await client.get_pr("owner", "repo", 1)
@@ -164,11 +179,11 @@ class TestGiteaClient:
     async def test_client_context_manager(self):
         """Test client works as async context manager."""
         client = GiteaClient(base_url="http://localhost:3000", token="test-token")
-        
+
         async with client:
             assert client._client is not None
             assert isinstance(client._client, httpx.AsyncClient)
-        
+
         # After exiting context, client should be closed
         assert client._client is None or client._client.is_closed
 

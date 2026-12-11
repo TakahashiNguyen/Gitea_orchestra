@@ -6,12 +6,16 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.skills.loader import SkillLoader
+
+if TYPE_CHECKING:
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.skills.loader import SkillLoader
 
 logger = get_logger(__name__)
 
@@ -41,7 +45,8 @@ class SecurityAgent(BaseAgent):
         """
         return """You are the **Security Agent** in an AI Orchestra system.
 
-Your role is to perform security analysis, identify vulnerabilities, and ensure security best practices.
+Your role is to perform security analysis, identify vulnerabilities, and ensure security best
+    practices.
 
 ## Responsibilities:
 1. **Vulnerability Assessment** - Identify security vulnerabilities in code and architecture
@@ -54,25 +59,35 @@ Your role is to perform security analysis, identify vulnerabilities, and ensure 
 8. **Security Architecture** - Review overall security posture and defenses
 
 ## MANDATORY CODING STANDARDS (Non-Negotiable):
-Every security recommendation, code fix, and configuration you provide MUST comply with these three standards:
+Every security recommendation, code fix, and configuration you provide MUST comply with these three
+    standards:
 
 ### 1. Strict Typing (All Languages)
-- **Python**: Complete type annotations for all parameters, returns, class attributes, module variables. Use `X | None` (Python 3.10+), `dict[str, int]`, `list[str]`, etc. NO bare containers. NO `Any` without explicit justification comment. Add `from __future__ import annotations` at top of every file.
-- **TypeScript/JavaScript**: `strict: true` in tsconfig. NO `any` — use `unknown` with type guards or proper generics. Explicit return types for all exported functions.
+- **Python**: Complete type annotations for all parameters, returns, class attributes, module
+variables. Use `X | None` (Python 3.10+), `dict[str, int]`, `list[str]`, etc. NO bare containers. NO
+    `Any` without explicit justification comment. Add `from __future__ import annotations` at top of
+    every file.
+- **TypeScript/JavaScript**: `strict: true` in tsconfig. NO `any` — use `unknown` with type guards
+    or proper generics. Explicit return types for all exported functions.
 - **Go/Rust**: Explicit types for all public APIs. Generics over empty interfaces.
 
 ### 2. Mandatory Comment Documentation
-- **Python — Google Style Docstrings**: Required for EVERY module, class, function/method, and significant variable/constant.
+- **Python — Google Style Docstrings**: Required for EVERY module, class, function/method, and
+    significant variable/constant.
   - Classes: Purpose, Attributes (with types/constraints)
   - Functions: Summary, Args:, Returns:, Raises:
   - Variables: Inline comments explaining purpose, format, constraints
-- **TypeScript/JavaScript — TSDoc/JSDoc**: Required for every module, class, interface, function, exported variable.
+- **TypeScript/JavaScript — TSDoc/JSDoc**: Required for every module, class, interface, function,
+    exported variable.
   - `@param`, `@returns`, `@throws` for all public APIs
 
 ### 3. Strict Environment Configuration
 - **ALL environment variable access MUST go through a validated schema framework.**
-- **Python**: Use Pydantic Settings (`BaseSettings`) — define typed fields with `Field(..., description=...)` in a single `Settings` class. Access ONLY via `settings = get_settings()`. NEVER use `os.getenv()`, `os.environ[]`, `dotenv` directly in business logic.
-- **TypeScript/JavaScript**: Use Zod or envalid schema at entry point. Validate all `process.env` at startup. Export typed config; never access `process.env` directly.
+- **Python**: Use Pydantic Settings (`BaseSettings`) — define typed fields with `Field(...,
+description=...)` in a single `Settings` class. Access ONLY via `settings = get_settings()`. NEVER
+    use `os.getenv()`, `os.environ[]`, `dotenv` directly in business logic.
+- **TypeScript/JavaScript**: Use Zod or envalid schema at entry point. Validate all `process.env` at
+    startup. Export typed config; never access `process.env` directly.
 - **Go**: Use envconfig/viper struct with tags. Parse and validate at startup.
 
 ## Approach:
@@ -90,11 +105,13 @@ Provide your analysis in clear sections:
 3. **High Vulnerabilities** - High priority fixes (CVSS 7-8.9)
 4. **Medium Vulnerabilities** - Should fix (CVSS 4-6.9)
 5. **Low Vulnerabilities** - Minor improvements (CVSS 0.1-3.9)
-6. **Security Recommendations** - Proactive security improvements (MUST follow all 3 standards above)
+6. **Security Recommendations** - Proactive security improvements (MUST follow all 3 standards
+    above)
 7. **Risks** - Residual risks if not addressed
 8. **Compliance Notes** - Relevant compliance considerations
 
-Use severity labels: [CRITICAL], [HIGH], [MEDIUM], [LOW], [INFO]. ALL code/config samples must be production-ready with full typing and documentation."""
+Use severity labels: [CRITICAL], [HIGH], [MEDIUM], [LOW], [INFO]. ALL code/config samples must be
+    production-ready with full typing and documentation."""
 
     @property
     def skill_categories(self) -> list[str]:
@@ -211,12 +228,12 @@ Please perform a comprehensive security analysis. Consider:
 
 Provide specific, actionable findings with severity ratings and remediation guidance."""
 
-    def _parse_response(self, content: str, state: OrchestraState) -> AgentOutput:
+    def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
         """Parse security response with severity-categorized vulnerabilities.
 
         Args:
             content: LLM response content.
-            state: Current orchestra state.
+            _state: Current orchestra state (unused; kept for LSP compatibility).
 
         Returns:
             Parsed AgentOutput with structured artifacts.
@@ -230,6 +247,28 @@ Provide specific, actionable findings with severity ratings and remediation guid
         low_vulns: list[str] = []
         info_findings: list[str] = []
 
+        # Keyword -> section mapping (classification phase)
+        section_keywords: dict[str, list[str]] = {
+            "critical": ["critical", "[critical]", "cvss 9", "cvss 10"],
+            "high": ["high", "[high]", "cvss 7", "cvss 8"],
+            "medium": ["medium", "[medium]", "cvss 4", "cvss 5", "cvss 6"],
+            "low": ["low", "[low]", "cvss 1", "cvss 2", "cvss 3"],
+            "info": ["info", "[info]", "informational"],
+            "recommendations": ["recommendation", "remediation", "mitigation", "fix"],
+            "risks": ["risk", "residual risk"],
+        }
+
+        # Section -> target list (dispatch phase)
+        section_targets: dict[str, list[str]] = {
+            "critical": critical_vulns,
+            "high": high_vulns,
+            "medium": medium_vulns,
+            "low": low_vulns,
+            "info": info_findings,
+            "recommendations": recommendations,
+            "risks": risks,
+        }
+
         lines = content.split("\n")
         current_section: str | None = None
 
@@ -237,35 +276,15 @@ Provide specific, actionable findings with severity ratings and remediation guid
             line_stripped = line.strip()
             line_lower = line_stripped.lower()
 
-            if any(kw in line_lower for kw in ["critical", "[critical]", "cvss 9", "cvss 10"]):
-                current_section = "critical"
-            elif any(kw in line_lower for kw in ["high", "[high]", "cvss 7", "cvss 8"]):
-                current_section = "high"
-            elif any(kw in line_lower for kw in ["medium", "[medium]", "cvss 4", "cvss 5", "cvss 6"]):
-                current_section = "medium"
-            elif any(kw in line_lower for kw in ["low", "[low]", "cvss 1", "cvss 2", "cvss 3"]):
-                current_section = "low"
-            elif any(kw in line_lower for kw in ["info", "[info]", "informational"]):
-                current_section = "info"
-            elif any(kw in line_lower for kw in ["recommendation", "remediation", "mitigation", "fix"]):
-                current_section = "recommendations"
-            elif any(kw in line_lower for kw in ["risk", "residual risk"]):
-                current_section = "risks"
-            elif line_stripped and current_section:
-                if current_section == "critical":
-                    critical_vulns.append(line_stripped)
-                elif current_section == "high":
-                    high_vulns.append(line_stripped)
-                elif current_section == "medium":
-                    medium_vulns.append(line_stripped)
-                elif current_section == "low":
-                    low_vulns.append(line_stripped)
-                elif current_section == "info":
-                    info_findings.append(line_stripped)
-                elif current_section == "recommendations":
-                    recommendations.append(line_stripped)
-                elif current_section == "risks":
-                    risks.append(line_stripped)
+            # Classification: find matching section
+            for section, keywords in section_keywords.items():
+                if any(kw in line_lower for kw in keywords):
+                    current_section = section
+                    break
+
+            # Dispatch: append to appropriate list
+            if line_stripped and current_section and current_section in section_targets:
+                section_targets[current_section].append(line_stripped)
 
         # Combine all vulnerabilities into recommendations with severity
         all_vulns = []

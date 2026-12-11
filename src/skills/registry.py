@@ -6,11 +6,13 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.observability.logging import get_logger
 from src.skills.loader import Skill, SkillLoader, SkillMetadata, get_skill_loader
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = get_logger(__name__)
 
@@ -87,7 +89,9 @@ class SkillRegistry:
         if category:
             filtered = [s for s in filtered if s.category == category]
         if agent:
-            filtered = [s for s in filtered if not s.compatible_agents or agent in s.compatible_agents]
+            filtered = [
+                s for s in filtered if not s.compatible_agents or agent in s.compatible_agents
+            ]
         if tag:
             filtered = [s for s in filtered if tag in s.tags]
 
@@ -107,9 +111,11 @@ class SkillRegistry:
 
         results = []
         for skill in all_skills:
-            if (query_lower in skill.name.lower() or
-                query_lower in skill.description.lower() or
-                any(query_lower in tag.lower() for tag in skill.tags)):
+            if (
+                query_lower in skill.name.lower()
+                or query_lower in skill.description.lower()
+                or any(query_lower in tag.lower() for tag in skill.tags)
+            ):
                 results.append(skill)
 
         return results
@@ -119,7 +125,7 @@ class SkillRegistry:
         agent_role: str,
         categories: list[str],
         trigger: str | None = None,
-        payload: Any = None,
+        payload: object | None = None,
     ) -> list[Skill]:
         """Get skill objects relevant for a specific context.
 
@@ -132,9 +138,7 @@ class SkillRegistry:
         Returns:
             List of Skill objects relevant for the context.
         """
-        skill_names = self.loader.get_skills_for_agent(
-            agent_role, categories, trigger, payload
-        )
+        skill_names = self.loader.get_skills_for_agent(agent_role, categories, trigger, payload)
         skills: list[Skill] = []
         for name in skill_names:
             skill = self.loader.get_skill(name)
@@ -147,7 +151,7 @@ class SkillRegistry:
         agent_role: str,
         categories: list[str],
         trigger: str | None = None,
-        payload: Any = None,
+        payload: object | None = None,
     ) -> str:
         """Format relevant skills for LLM prompt.
 
@@ -160,12 +164,10 @@ class SkillRegistry:
         Returns:
             Formatted string for LLM prompt.
         """
-        skill_names = self.loader.get_skills_for_agent(
-            agent_role, categories, trigger, payload
-        )
+        skill_names = self.loader.get_skills_for_agent(agent_role, categories, trigger, payload)
         return self.loader.format_skills_for_prompt(skill_names)
 
-    def execute_tool(self, skill_name: str, tool_name: str, **kwargs: Any) -> Any:
+    def execute_tool(self, skill_name: str, tool_name: str, **kwargs: dict[str, Any]) -> object:
         """Execute a tool from a skill.
 
         Args:
@@ -178,7 +180,7 @@ class SkillRegistry:
         """
         return self.loader.execute_tool(skill_name, tool_name, **kwargs)
 
-    def get_tool(self, skill_name: str, tool_name: str) -> Any:
+    def get_tool(self, skill_name: str, tool_name: str) -> Callable[..., Any] | None:
         """Get a tool function from a skill.
 
         Args:
@@ -270,7 +272,7 @@ class SkillRegistry:
             Dictionary mapping skill names to validation results.
         """
         results = {}
-        for name in self.loader._skills.keys():
+        for name in self.loader._skills:
             results[name] = self.validate_skill(name)
         return results
 
@@ -294,7 +296,7 @@ def get_skill_registry() -> SkillRegistry:
     Returns:
         Global SkillRegistry instance.
     """
-    global _registry
+    global _registry  # noqa: PLW0603
     if _registry is None:
         _registry = SkillRegistry()
     return _registry

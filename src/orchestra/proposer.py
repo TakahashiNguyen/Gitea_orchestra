@@ -7,6 +7,10 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
@@ -15,10 +19,18 @@ from pydantic.v1 import SecretStr as V1SecretStr
 from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
 
+if TYPE_CHECKING:
+    from src.orchestra.state.orchestra_state import OrchestraState
+
 logger = get_logger(__name__)
+
+# Constants for proposal generation
+_MIN_PROPOSALS: int = 2
+_MAX_PROPOSALS: int = 4
+_MAX_AFFECTED_FILES_DISPLAY: int = 10
+_MIN_ALTERNATIVE_PROPOSALS: int = 3
 
 
 class SolutionProposer:
@@ -85,11 +97,11 @@ class SolutionProposer:
             return [self._create_fallback_proposal(state)]
 
         # Ensure we have at least 2 proposals (max 4)
-        if len(proposals) < 2:
+        if len(proposals) < _MIN_PROPOSALS:
             proposals.extend(self._create_alternative_proposals(state, proposals))
 
         # Limit to max 4 proposals
-        return proposals[:4]
+        return proposals[:_MAX_PROPOSALS]
 
     def _build_agent_context(self, state: OrchestraState) -> str:
         """Build context string from all agent outputs.
@@ -246,17 +258,17 @@ Return ONLY valid JSON matching the specified format."""
                 proposals.append(proposal)
 
             logger.info("Generated proposals via LLM", count=len(proposals))
-            return proposals
-
         except Exception as e:
             logger.exception("LLM proposal generation failed", error=str(e))
             return [self._create_fallback_proposal(state)]
+        else:
+            return proposals
 
-    def _create_fallback_proposal(self, state: OrchestraState) -> SolutionProposal:
+    def _create_fallback_proposal(self, _state: OrchestraState) -> SolutionProposal:
         """Create a basic fallback proposal when LLM fails.
 
         Args:
-            state: Current orchestra state.
+            _state: Current orchestra state (unused; kept for LSP compatibility).
 
         Returns:
             Fallback SolutionProposal.
@@ -264,7 +276,10 @@ Return ONLY valid JSON matching the specified format."""
         return SolutionProposal(
             index=0,
             title="Conservative Implementation",
-            description="Implement the requested changes following established patterns and best practices from the agent analyses.",
+            description=(
+                "Implement the requested changes following established patterns "
+                "and best practices from the agent analyses."
+            ),
             pros=[
                 "Low risk, follows established patterns",
                 "Easy to review and maintain",
@@ -294,13 +309,13 @@ Return ONLY valid JSON matching the specified format."""
 
     def _create_alternative_proposals(
         self,
-        state: OrchestraState,
+        _state: OrchestraState,
         existing: list[SolutionProposal],
     ) -> list[SolutionProposal]:
         """Create alternative proposals to ensure diversity.
 
         Args:
-            state: Current orchestra state.
+            _state: Current orchestra state (unused; kept for LSP compatibility).
             existing: Already generated proposals.
 
         Returns:
@@ -317,47 +332,79 @@ Return ONLY valid JSON matching the specified format."""
         )
         has_refactor = any("refactor" in p.title.lower() for p in existing)
 
-        if not has_conservative:
-            alternatives.append(SolutionProposal(
-                index=len(existing) + len(alternatives),
-                title="Conservative Approach",
-                description="Minimal changes following current patterns and conventions.",
-                pros=["Low risk", "Fast to implement", "Easy rollback"],
-                cons=["May accumulate technical debt", "Limited scalability"],
-                risks=["Future refactoring needed"],
-                implementation_plan=["Implement minimal fix", "Add tests", "Deploy"],
-                estimated_effort="small",
-                required_skills=["coding", "testing"],
-                confidence=0.65,
-            ))
+        # Proposal templates: (condition, proposal_factory)
+        proposal_templates: list[tuple[bool, Callable[[int], SolutionProposal]]] = [
+            (
+                not has_conservative,
+                lambda idx: SolutionProposal(
+                    index=idx,
+                    title="Conservative Approach",
+                    description="Minimal changes following current patterns and conventions.",
+                    pros=["Low risk", "Fast to implement", "Easy rollback"],
+                    cons=["May accumulate technical debt", "Limited scalability"],
+                    risks=["Future refactoring needed"],
+                    implementation_plan=["Implement minimal fix", "Add tests", "Deploy"],
+                    estimated_effort="small",
+                    required_skills=["coding", "testing"],
+                    confidence=0.65,
+                ),
+            ),
+            (
+                not has_innovative,
+                lambda idx: SolutionProposal(
+                    index=idx,
+                    title="Modern/Innovative Approach",
+                    description=(
+                        "Leverage modern patterns, tools, and architectures " "for long-term value."
+                    ),
+                    pros=["Future-proof", "Better scalability", "Modern developer experience"],
+                    cons=["Higher initial effort", "Learning curve", "More risk"],
+                    risks=["Integration complexity", "Team adoption"],
+                    implementation_plan=[
+                        "Design modern architecture",
+                        "Prototype key components",
+                        "Incremental migration",
+                        "Full deployment",
+                    ],
+                    estimated_effort="large",
+                    required_skills=["architecture", "modern-patterns", "migration"],
+                    confidence=0.6,
+                ),
+            ),
+            (
+                not has_refactor and len(existing) < _MIN_ALTERNATIVE_PROPOSALS,
+                lambda idx: SolutionProposal(
+                    index=idx,
+                    title="Refactoring-First Approach",
+                    description=(
+                        "Refactor relevant code first, then implement the feature "
+                        "on clean foundation."
+                    ),
+                    pros=[
+                        "Reduces technical debt",
+                        "Improves maintainability",
+                        "Easier future changes",
+                    ],
+                    cons=["Longer timeline", "Risk of regressions", "Requires thorough testing"],
+                    risks=["Scope creep", "Integration issues"],
+                    implementation_plan=[
+                        "Identify refactoring targets",
+                        "Create refactoring plan",
+                        "Refactor with tests",
+                        "Implement feature",
+                        "Validate",
+                    ],
+                    estimated_effort="large",
+                    required_skills=["refactoring", "testing", "architecture"],
+                    confidence=0.55,
+                ),
+            ),
+        ]
 
-        if not has_innovative:
-            alternatives.append(SolutionProposal(
-                index=len(existing) + len(alternatives),
-                title="Modern/Innovative Approach",
-                description="Leverage modern patterns, tools, and architectures for long-term value.",
-                pros=["Future-proof", "Better scalability", "Modern developer experience"],
-                cons=["Higher initial effort", "Learning curve", "More risk"],
-                risks=["Integration complexity", "Team adoption"],
-                implementation_plan=["Design modern architecture", "Prototype key components", "Incremental migration", "Full deployment"],
-                estimated_effort="large",
-                required_skills=["architecture", "modern-patterns", "migration"],
-                confidence=0.6,
-            ))
-
-        if not has_refactor and len(existing) < 3:
-            alternatives.append(SolutionProposal(
-                index=len(existing) + len(alternatives),
-                title="Refactoring-First Approach",
-                description="Refactor relevant code first, then implement the feature on clean foundation.",
-                pros=["Reduces technical debt", "Improves maintainability", "Easier future changes"],
-                cons=["Longer timeline", "Risk of regressions", "Requires thorough testing"],
-                risks=["Scope creep", "Integration issues"],
-                implementation_plan=["Identify refactoring targets", "Create refactoring plan", "Refactor with tests", "Implement feature", "Validate"],
-                estimated_effort="large",
-                required_skills=["refactoring", "testing", "architecture"],
-                confidence=0.55,
-            ))
+        for condition, factory in proposal_templates:
+            if condition:
+                idx = len(existing) + len(alternatives)
+                alternatives.append(factory(idx))
 
         return alternatives
 
@@ -377,7 +424,10 @@ Return ONLY valid JSON matching the specified format."""
             "## 🤖 AI Orchestra - Solution Proposals",
             "",
             f"Generated **{len(proposals)}** distinct approaches for your review.",
-            "Please select one by commenting with `/choose <number>` or `/choose <number> dry-run` for a test run.",
+            (
+                "Please select one by commenting with `/choose <number>` "
+                "or `/choose <number> dry-run` for a test run."
+            ),
             "",
             "---",
             "",
@@ -385,43 +435,50 @@ Return ONLY valid JSON matching the specified format."""
 
         for i, proposal in enumerate(proposals):
             parts.append(f"### Proposal {i+1}: {proposal.title}")
-            parts.append(f"**Confidence:** {proposal.confidence:.0%} | **Effort:** {proposal.estimated_effort.capitalize()}")
+            parts.append(
+                f"**Confidence:** {proposal.confidence:.0%} | "
+                f"**Effort:** {proposal.estimated_effort.capitalize()}"
+            )
             parts.append("")
             parts.append(f"**Description:** {proposal.description}")
             parts.append("")
 
-            if proposal.pros:
-                parts.append("**✅ Pros:**")
-                for pro in proposal.pros:
-                    parts.append(f"  - {pro}")
-                parts.append("")
+            # Define sections to render (label, items, formatter)
+            sections: list[tuple[str, list[str], Callable[[list[str]], list[str]] | None]] = [
+                ("**✅ Pros:**", proposal.pros, None),
+                ("**❌ Cons:**", proposal.cons, None),
+                ("**⚠️ Risks:**", proposal.risks, None),
+                (
+                    "**📋 Implementation Plan:**",
+                    proposal.implementation_plan,
+                    lambda items: [f"  {j}. {step}" for j, step in enumerate(items, 1)],
+                ),
+                (
+                    "**🔧 Required Skills:**",
+                    proposal.required_skills,
+                    lambda items: [f"**🔧 Required Skills:** {', '.join(items)}"],
+                ),
+            ]
 
-            if proposal.cons:
-                parts.append("**❌ Cons:**")
-                for con in proposal.cons:
-                    parts.append(f"  - {con}")
-                parts.append("")
+            for label, items, formatter in sections:
+                if items:
+                    parts.append(label)
+                    if formatter:
+                        parts.extend(formatter(items))
+                    else:
+                        for item in items:
+                            parts.append(f"  - {item}")
+                    parts.append("")
 
-            if proposal.risks:
-                parts.append("**⚠️ Risks:**")
-                for risk in proposal.risks:
-                    parts.append(f"  - {risk}")
-                parts.append("")
-
-            if proposal.implementation_plan:
-                parts.append("**📋 Implementation Plan:**")
-                for j, step in enumerate(proposal.implementation_plan, 1):
-                    parts.append(f"  {j}. {step}")
-                parts.append("")
-
-            if proposal.required_skills:
-                parts.append(f"**🔧 Required Skills:** {', '.join(proposal.required_skills)}")
-                parts.append("")
-
+            # Handle affected_files separately (has extra logic)
             if proposal.affected_files:
-                parts.append(f"**📁 Affected Files:** {', '.join(proposal.affected_files[:10])}")
-                if len(proposal.affected_files) > 10:
-                    parts.append(f"  ... and {len(proposal.affected_files) - 10} more")
+                parts.append(
+                    f"**📁 Affected Files:** "
+                    f"{', '.join(proposal.affected_files[:_MAX_AFFECTED_FILES_DISPLAY])}"
+                )
+                if len(proposal.affected_files) > _MAX_AFFECTED_FILES_DISPLAY:
+                    remaining = len(proposal.affected_files) - _MAX_AFFECTED_FILES_DISPLAY
+                    parts.append(f"  ... and {remaining} more")
                 parts.append("")
 
             parts.append("---")

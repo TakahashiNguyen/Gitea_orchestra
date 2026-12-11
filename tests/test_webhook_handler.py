@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+
 class TestWebhookHandler:
     """Tests for webhook handler endpoints."""
 
@@ -56,7 +57,9 @@ class TestWebhookHandler:
 
         body = json.dumps(sample_issue_payload).encode()
 
-        with patch("src.webhook.handler.process_webhook_event", new_callable=AsyncMock) as mock_process:
+        with patch(
+            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+        ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 
         assert response.status_code == 202
@@ -97,7 +100,9 @@ class TestWebhookHandler:
         assert "Missing webhook signature" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_webhook_bot_user_filtered(self, async_client, sample_issue_payload, webhook_headers):
+    async def test_webhook_bot_user_filtered(
+        self, async_client, sample_issue_payload, webhook_headers
+    ):
         """Test that bot users are filtered out."""
         # Modify payload to have bot user
         bot_payload = sample_issue_payload.copy()
@@ -107,7 +112,9 @@ class TestWebhookHandler:
         headers["X-Gitea-Event"] = "issues"
         body = json.dumps(bot_payload).encode()
 
-        with patch("src.webhook.handler.process_webhook_event", new_callable=AsyncMock) as mock_process:
+        with patch(
+            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+        ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 
         assert response.status_code == 202
@@ -151,8 +158,40 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False},
-                "repository": {"id": 1, "name": "test-repo", "full_name": "testuser/test-repo", "description": None, "private": False, "html_url": "http://gitea/testuser/test-repo", "clone_url": "http://gitea/testuser/test-repo.git", "ssh_url": "git@gitea:testuser/test-repo.git", "default_branch": "main", "owner": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False}, "created_at": "2024-01-01T00:00:00Z", "updated_at": "2024-01-01T00:00:00Z", "language": "Python"},
+                "author": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
                 "html_url": "http://gitea/testuser/test-repo/issues/1",
             },
             "comment": {
@@ -160,19 +199,62 @@ class TestWebhookHandler:
                 "body": "Just a regular comment",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False},
+                "author": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
                 "issue_url": "http://gitea/testuser/test-repo/issues/1",
                 "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
             },
-            "repository": {"id": 1, "name": "test-repo", "full_name": "testuser/test-repo", "description": None, "private": False, "html_url": "http://gitea/testuser/test-repo", "clone_url": "http://gitea/testuser/test-repo.git", "ssh_url": "git@gitea:testuser/test-repo.git", "default_branch": "main", "owner": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False}, "created_at": "2024-01-01T00:00:00Z", "updated_at": "2024-01-01T00:00:00Z", "language": "Python"},
-            "sender": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False},
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "testuser",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/testuser",
+                "type": "User",
+                "site_admin": False,
+            },
         }
 
         headers = webhook_headers(payload)
         headers["X-Gitea-Event"] = "issue_comment"
         body = json.dumps(payload).encode()
 
-        with patch("src.webhook.handler.process_webhook_event", new_callable=AsyncMock) as mock_process:
+        with patch(
+            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+        ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 
         assert response.status_code == 202
@@ -200,8 +282,40 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False},
-                "repository": {"id": 1, "name": "test-repo", "full_name": "testuser/test-repo", "description": None, "private": False, "html_url": "http://gitea/testuser/test-repo", "clone_url": "http://gitea/testuser/test-repo.git", "ssh_url": "git@gitea:testuser/test-repo.git", "default_branch": "main", "owner": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False}, "created_at": "2024-01-01T00:00:00Z", "updated_at": "2024-01-01T00:00:00Z", "language": "Python"},
+                "author": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
                 "html_url": "http://gitea/testuser/test-repo/issues/1",
             },
             "comment": {
@@ -209,19 +323,62 @@ class TestWebhookHandler:
                 "body": "/orchestra coder implement feature",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False},
+                "author": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
                 "issue_url": "http://gitea/testuser/test-repo/issues/1",
                 "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
             },
-            "repository": {"id": 1, "name": "test-repo", "full_name": "testuser/test-repo", "description": None, "private": False, "html_url": "http://gitea/testuser/test-repo", "clone_url": "http://gitea/testuser/test-repo.git", "ssh_url": "git@gitea:testuser/test-repo.git", "default_branch": "main", "owner": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False}, "created_at": "2024-01-01T00:00:00Z", "updated_at": "2024-01-01T00:00:00Z", "language": "Python"},
-            "sender": {"id": 1, "login": "testuser", "full_name": None, "email": None, "avatar_url": None, "html_url": "http://gitea/testuser", "type": "User", "site_admin": False},
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "testuser",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/testuser",
+                "type": "User",
+                "site_admin": False,
+            },
         }
 
         headers = webhook_headers(payload)
         headers["X-Gitea-Event"] = "issue_comment"
         body = json.dumps(payload).encode()
 
-        with patch("src.webhook.handler.process_webhook_event", new_callable=AsyncMock) as mock_process:
+        with patch(
+            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+        ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 
         assert response.status_code == 202

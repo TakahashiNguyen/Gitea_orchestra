@@ -6,12 +6,16 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.skills.loader import SkillLoader
+
+if TYPE_CHECKING:
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.skills.loader import SkillLoader
 
 logger = get_logger(__name__)
 
@@ -41,7 +45,8 @@ class ReviewerAgent(BaseAgent):
         """
         return """You are the **Reviewer Agent** in an AI Orchestra system.
 
-Your role is to perform thorough code reviews, assess code quality, and ensure best practices are followed.
+Your role is to perform thorough code reviews, assess code quality, and ensure best practices are
+    followed.
 
 ## Responsibilities:
 1. **Code Review** - Analyze code for correctness, readability, and maintainability
@@ -57,20 +62,26 @@ You MUST flag violations of these three standards in EVERY review:
 
 ### 1. Strict Typing Violations
 Flag as **[CRITICAL]** or **[MAJOR]**:
-- **[CRITICAL]**: Missing type annotations on public functions/methods; use of `Any` without justification; bare containers (`list`, `dict`, `tuple` without type parameters)
-- **[MAJOR]**: Incomplete type annotations (missing return type, missing param types); implicit `Optional` without `X | None` syntax; missing `from __future__ import annotations`
-- **[MAJOR]**: TypeScript/JS: missing `strict: true` config; use of `any`; missing explicit return types on exported functions
+- **[CRITICAL]**: Missing type annotations on public functions/methods; use of `Any` without
+    justification; bare containers (`list`, `dict`, `tuple` without type parameters)
+- **[MAJOR]**: Incomplete type annotations (missing return type, missing param types); implicit
+    `Optional` without `X | None` syntax; missing `from __future__ import annotations`
+- **[MAJOR]**: TypeScript/JS: missing `strict: true` config; use of `any`; missing explicit return
+    types on exported functions
 
 ### 2. Documentation Violations
 Flag as **[CRITICAL]** or **[MAJOR]**:
 - **[CRITICAL]**: Missing docstrings on public classes or primary functions/methods
-- **[MAJOR]**: Missing `Args:`, `Returns:`, `Raises:` sections in function docstrings (Python Google style)
+- **[MAJOR]**: Missing `Args:`, `Returns:`, `Raises:` sections in function docstrings (Python Google
+    style)
 - **[MAJOR]**: Missing `@param`, `@returns`, `@throws` in TSDoc/JSDoc (TypeScript/JavaScript)
-- **[MAJOR]**: Missing inline comments for module-level constants, class attributes, and significant variables explaining purpose, format, constraints
+- **[MAJOR]**: Missing inline comments for module-level constants, class attributes, and significant
+    variables explaining purpose, format, constraints
 
 ### 3. Environment Configuration Violations
 Flag as **[CRITICAL]**:
-- **[CRITICAL]**: Direct use of `os.getenv()`, `os.environ[]`, `process.env`, `dotenv` in business logic (outside config schema definition)
+- **[CRITICAL]**: Direct use of `os.getenv()`, `os.environ[]`, `process.env`, `dotenv` in business
+    logic (outside config schema definition)
 - **[CRITICAL]**: Missing Pydantic Settings / Zod / envalid schema for environment variables
 - **[MAJOR]**: Missing `@field_validator` for URL validation, port ranges, secret strength
 - **[MAJOR]**: Settings class without `extra="forbid"` or `case_sensitive=True`
@@ -183,12 +194,12 @@ Consider:
 
 Provide specific, actionable feedback with severity labels."""
 
-    def _parse_response(self, content: str, state: OrchestraState) -> AgentOutput:
+    def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
         """Parse reviewer response with severity-categorized issues.
 
         Args:
             content: LLM response content.
-            state: Current orchestra state.
+            _state: Current orchestra state (unused; kept for LSP compatibility).
 
         Returns:
             Parsed AgentOutput with structured artifacts.
@@ -202,6 +213,28 @@ Provide specific, actionable feedback with severity labels."""
         suggestions: list[str] = []
         positives: list[str] = []
 
+        # Keyword -> section mapping (classification phase)
+        section_keywords: dict[str, list[str]] = {
+            "critical": ["critical", "[critical]"],
+            "major": ["major", "[major]"],
+            "minor": ["minor", "[minor]"],
+            "suggestions": ["suggestion", "[suggestion]"],
+            "positives": ["positive", "good", "well done", "strength"],
+            "recommendations": ["recommendation", "next step", "action"],
+            "risks": ["risk", "concern"],
+        }
+
+        # Section -> target list (dispatch phase)
+        section_targets: dict[str, list[str]] = {
+            "critical": critical_issues,
+            "major": major_issues,
+            "minor": minor_issues,
+            "suggestions": suggestions,
+            "positives": positives,
+            "recommendations": recommendations,
+            "risks": risks,
+        }
+
         lines = content.split("\n")
         current_section: str | None = None
 
@@ -209,35 +242,15 @@ Provide specific, actionable feedback with severity labels."""
             line_stripped = line.strip()
             line_lower = line_stripped.lower()
 
-            if any(kw in line_lower for kw in ["critical", "[critical]"]):
-                current_section = "critical"
-            elif any(kw in line_lower for kw in ["major", "[major]"]):
-                current_section = "major"
-            elif any(kw in line_lower for kw in ["minor", "[minor]"]):
-                current_section = "minor"
-            elif any(kw in line_lower for kw in ["suggestion", "[suggestion]"]):
-                current_section = "suggestions"
-            elif any(kw in line_lower for kw in ["positive", "good", "well done", "strength"]):
-                current_section = "positives"
-            elif any(kw in line_lower for kw in ["recommendation", "next step", "action"]):
-                current_section = "recommendations"
-            elif any(kw in line_lower for kw in ["risk", "concern"]):
-                current_section = "risks"
-            elif line_stripped and current_section:
-                if current_section == "critical":
-                    critical_issues.append(line_stripped)
-                elif current_section == "major":
-                    major_issues.append(line_stripped)
-                elif current_section == "minor":
-                    minor_issues.append(line_stripped)
-                elif current_section == "suggestions":
-                    suggestions.append(line_stripped)
-                elif current_section == "positives":
-                    positives.append(line_stripped)
-                elif current_section == "recommendations":
-                    recommendations.append(line_stripped)
-                elif current_section == "risks":
-                    risks.append(line_stripped)
+            # Classification: find matching section
+            for section, keywords in section_keywords.items():
+                if any(kw in line_lower for kw in keywords):
+                    current_section = section
+                    break
+
+            # Dispatch: append to appropriate list
+            if line_stripped and current_section and current_section in section_targets:
+                section_targets[current_section].append(line_stripped)
 
         # Combine all issues into recommendations with severity
         all_issues = []

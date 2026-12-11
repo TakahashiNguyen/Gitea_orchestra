@@ -145,7 +145,9 @@ def _generate_argocd(config: Dict[str, Any]) -> str:
                 "server": config.get("server", "https://kubernetes.default.svc"),
                 "namespace": config.get("destination_namespace", "default"),
             },
-            "syncPolicy": config.get("sync_policy", {"automated": {"prune": True, "selfHeal": True}}),
+            "syncPolicy": config.get(
+                "sync_policy", {"automated": {"prune": True, "selfHeal": True}}
+            ),
         },
     }
     return yaml.dump(app, sort_keys=False, default_flow_style=False)
@@ -166,12 +168,14 @@ def _generate_tekton(config: Dict[str, Any]) -> str:
     }
 
     for task in config.get("tasks", []):
-        pipeline["spec"]["tasks"].append({
-            "name": task.get("name", "task"),
-            "taskRef": {"name": task.get("task_ref", "")},
-            "params": task.get("params", []),
-            "runAfter": task.get("run_after", []),
-        })
+        pipeline["spec"]["tasks"].append(
+            {
+                "name": task.get("name", "task"),
+                "taskRef": {"name": task.get("task_ref", "")},
+                "params": task.get("params", []),
+                "runAfter": task.get("run_after", []),
+            }
+        )
 
     return yaml.dump(pipeline, sort_keys=False, default_flow_style=False)
 
@@ -211,18 +215,22 @@ def generate_k8s_manifests(app_config: Dict[str, Any]) -> Dict[str, str]:
             "template": {
                 "metadata": {"labels": labels},
                 "spec": {
-                    "containers": [{
-                        "name": name,
-                        "image": image,
-                        "ports": [{"containerPort": p} for p in ports],
-                        "env": [{"name": k, "value": v} for k, v in env.items()],
-                        "resources": resources,
-                    }]
+                    "containers": [
+                        {
+                            "name": name,
+                            "image": image,
+                            "ports": [{"containerPort": p} for p in ports],
+                            "env": [{"name": k, "value": v} for k, v in env.items()],
+                            "resources": resources,
+                        }
+                    ]
                 },
             },
         },
     }
-    manifests[f"{name}-deployment.yaml"] = yaml.dump(deployment, sort_keys=False, default_flow_style=False)
+    manifests[f"{name}-deployment.yaml"] = yaml.dump(
+        deployment, sort_keys=False, default_flow_style=False
+    )
 
     # Service
     service = {
@@ -239,7 +247,9 @@ def generate_k8s_manifests(app_config: Dict[str, Any]) -> Dict[str, str]:
             "type": app_config.get("service_type", "ClusterIP"),
         },
     }
-    manifests[f"{name}-service.yaml"] = yaml.dump(service, sort_keys=False, default_flow_style=False)
+    manifests[f"{name}-service.yaml"] = yaml.dump(
+        service, sort_keys=False, default_flow_style=False
+    )
 
     # Ingress (if configured)
     if app_config.get("ingress"):
@@ -254,25 +264,31 @@ def generate_k8s_manifests(app_config: Dict[str, Any]) -> Dict[str, str]:
                 "annotations": ingress_config.get("annotations", {}),
             },
             "spec": {
-                "rules": [{
-                    "host": ingress_config.get("host", f"{name}.example.com"),
-                    "http": {
-                        "paths": [{
-                            "path": ingress_config.get("path", "/"),
-                            "pathType": "Prefix",
-                            "backend": {
-                                "service": {
-                                    "name": name,
-                                    "port": {"number": ports[0]},
+                "rules": [
+                    {
+                        "host": ingress_config.get("host", f"{name}.example.com"),
+                        "http": {
+                            "paths": [
+                                {
+                                    "path": ingress_config.get("path", "/"),
+                                    "pathType": "Prefix",
+                                    "backend": {
+                                        "service": {
+                                            "name": name,
+                                            "port": {"number": ports[0]},
+                                        }
+                                    },
                                 }
-                            },
-                        }]
-                    },
-                }],
+                            ]
+                        },
+                    }
+                ],
                 "tls": ingress_config.get("tls", []),
             },
         }
-        manifests[f"{name}-ingress.yaml"] = yaml.dump(ingress, sort_keys=False, default_flow_style=False)
+        manifests[f"{name}-ingress.yaml"] = yaml.dump(
+            ingress, sort_keys=False, default_flow_style=False
+        )
 
     # ConfigMap (if config provided)
     if app_config.get("config"):
@@ -286,7 +302,9 @@ def generate_k8s_manifests(app_config: Dict[str, Any]) -> Dict[str, str]:
             },
             "data": app_config["config"],
         }
-        manifests[f"{name}-configmap.yaml"] = yaml.dump(configmap, sort_keys=False, default_flow_style=False)
+        manifests[f"{name}-configmap.yaml"] = yaml.dump(
+            configmap, sort_keys=False, default_flow_style=False
+        )
 
     # Secret (if secrets provided)
     if app_config.get("secrets"):
@@ -301,7 +319,9 @@ def generate_k8s_manifests(app_config: Dict[str, Any]) -> Dict[str, str]:
             "type": "Opaque",
             "stringData": app_config["secrets"],
         }
-        manifests[f"{name}-secret.yaml"] = yaml.dump(secret, sort_keys=False, default_flow_style=False)
+        manifests[f"{name}-secret.yaml"] = yaml.dump(
+            secret, sort_keys=False, default_flow_style=False
+        )
 
     return manifests
 
@@ -335,7 +355,7 @@ def generate_terraform(module: str, config: Dict[str, Any]) -> str:
 
 def _terraform_aws_vpc(config: Dict[str, Any]) -> str:
     """Generate AWS VPC Terraform."""
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.0"
   required_providers {{
     aws = {{
@@ -367,12 +387,12 @@ module "vpc" {{
 
   tags = {json.dumps(config.get('tags', {{}}))}
 }}
-'''
+"""
 
 
 def _terraform_aws_eks(config: Dict[str, Any]) -> str:
     """Generate AWS EKS Terraform."""
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.0"
   required_providers {{
     aws = {{
@@ -413,12 +433,12 @@ module "eks" {{
 
   tags = {json.dumps(config.get('tags', {{}}))}
 }}
-'''
+"""
 
 
 def _terraform_aws_rds(config: Dict[str, Any]) -> str:
     """Generate AWS RDS Terraform."""
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.0"
   required_providers {{
     aws = {{
@@ -458,12 +478,12 @@ variable "db_password" {{
   type        = string
   sensitive   = true
 }}
-'''
+"""
 
 
 def _terraform_gcp_gke(config: Dict[str, Any]) -> str:
     """Generate GCP GKE Terraform."""
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.0"
   required_providers {{
     google = {{
@@ -508,12 +528,12 @@ resource "google_container_node_pool" "primary" {{
     tags   = {json.dumps(config.get('tags', []))}
   }}
 }}
-'''
+"""
 
 
 def _terraform_azure_aks(config: Dict[str, Any]) -> str:
     """Generate Azure AKS Terraform."""
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.0"
   required_providers {{
     azurerm = {{
@@ -545,12 +565,12 @@ resource "azurerm_kubernetes_cluster" "main" {{
 
   tags = {json.dumps(config.get('tags', {{}}))}
 }}
-'''
+"""
 
 
 def _terraform_k8s_namespace(config: Dict[str, Any]) -> str:
     """Generate Kubernetes namespace Terraform."""
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.0"
   required_providers {{
     kubernetes = {{
@@ -571,12 +591,12 @@ resource "kubernetes_namespace" "main" {{
     annotations = {json.dumps(config.get('annotations', {{}}))}
   }}
 }}
-'''
+"""
 
 
 def _terraform_k8s_deployment(config: Dict[str, Any]) -> str:
     """Generate Kubernetes deployment Terraform."""
-    return f'''terraform {{
+    return f"""terraform {{
   required_version = ">= 1.0"
   required_providers {{
     kubernetes = {{
@@ -626,7 +646,7 @@ resource "kubernetes_deployment" "main" {{
     }}
   }}
 }}
-'''
+"""
 
 
 def generate_dockerfile(config: Dict[str, Any]) -> str:
@@ -652,7 +672,11 @@ def generate_dockerfile(config: Dict[str, Any]) -> str:
         lines.append(f"WORKDIR {config.get('workdir', '/app')}")
 
         if config.get("copy_requirements", True):
-            lines.append("COPY requirements*.txt ./" if config.get("multiple_reqs") else "COPY requirements.txt .")
+            lines.append(
+                "COPY requirements*.txt ./"
+                if config.get("multiple_reqs")
+                else "COPY requirements.txt ."
+            )
             lines.append(f"RUN pip install --no-cache-dir --user -r requirements.txt")
 
         if config.get("copy_source", True):
@@ -672,12 +696,16 @@ def generate_dockerfile(config: Dict[str, Any]) -> str:
         uid = config.get("uid", 1000)
         gid = config.get("gid", 1000)
         user = config.get("user", "appuser")
-        lines.append(f"RUN groupadd -g {gid} {user} && useradd -u {uid} -g {gid} -s /bin/bash -m {user}")
+        lines.append(
+            f"RUN groupadd -g {gid} {user} && useradd -u {uid} -g {gid} -s /bin/bash -m {user}"
+        )
         lines.append(f"USER {user}")
 
     # Copy from builder
     if config.get("build_stage"):
-        lines.append(f"COPY --from=builder --chown={config.get('user', 'appuser')}:{config.get('user', 'appuser')} /app .")
+        lines.append(
+            f"COPY --from=builder --chown={config.get('user', 'appuser')}:{config.get('user', 'appuser')} /app ."
+        )
 
     # Environment
     if config.get("env"):
@@ -692,7 +720,9 @@ def generate_dockerfile(config: Dict[str, Any]) -> str:
     # Health check
     if config.get("healthcheck"):
         hc = config["healthcheck"]
-        lines.append(f"HEALTHCHECK --interval={hc.get('interval', '30s')} --timeout={hc.get('timeout', '10s')} --start-period={hc.get('start_period', '5s')} --retries={hc.get('retries', 3)} CMD {hc['cmd']}")
+        lines.append(
+            f"HEALTHCHECK --interval={hc.get('interval', '30s')} --timeout={hc.get('timeout', '10s')} --start-period={hc.get('start_period', '5s')} --retries={hc.get('retries', 3)} CMD {hc['cmd']}"
+        )
 
     # Entry point
     if config.get("entrypoint"):
@@ -740,7 +770,9 @@ def generate_helm_chart(app_config: Dict[str, Any]) -> Dict[str, str]:
         "image": {
             "repository": app_config.get("image", "nginx").split(":")[0],
             "pullPolicy": "IfNotPresent",
-            "tag": app_config.get("image", "nginx:latest").split(":")[1] if ":" in app_config.get("image", "nginx:latest") else "latest",
+            "tag": app_config.get("image", "nginx:latest").split(":")[1]
+            if ":" in app_config.get("image", "nginx:latest")
+            else "latest",
         },
         "imagePullSecrets": app_config.get("image_pull_secrets", []),
         "nameOverride": "",
@@ -761,13 +793,17 @@ def generate_helm_chart(app_config: Dict[str, Any]) -> Dict[str, str]:
             "enabled": bool(app_config.get("ingress")),
             "className": "",
             "annotations": app_config.get("ingress", {}).get("annotations", {}),
-            "hosts": [{
-                "host": app_config.get("ingress", {}).get("host", f"{name}.example.com"),
-                "paths": [{
-                    "path": app_config.get("ingress", {}).get("path", "/"),
-                    "pathType": "Prefix",
-                }],
-            }],
+            "hosts": [
+                {
+                    "host": app_config.get("ingress", {}).get("host", f"{name}.example.com"),
+                    "paths": [
+                        {
+                            "path": app_config.get("ingress", {}).get("path", "/"),
+                            "pathType": "Prefix",
+                        }
+                    ],
+                }
+            ],
             "tls": app_config.get("ingress", {}).get("tls", []),
         },
         "resources": app_config.get("resources", {}),
@@ -784,17 +820,24 @@ def generate_helm_chart(app_config: Dict[str, Any]) -> Dict[str, str]:
     files[f"{name}/values.yaml"] = yaml.dump(values, sort_keys=False, default_flow_style=False)
 
     # templates/deployment.yaml
-    deployment_template = '''apiVersion: apps/v1
+    deployment_template = (
+        '''apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "''' + name + '''.fullname" . }}
+  name: {{ include "'''
+        + name
+        + '''.fullname" . }}
   labels:
-    {{- include "''' + name + '''.labels" . | nindent 4 }}
+    {{- include "'''
+        + name
+        + '''.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "''' + name + '''.selectorLabels" . | nindent 6 }}
+      {{- include "'''
+        + name
+        + '''.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       {{- with .Values.podAnnotations }}
@@ -802,13 +845,17 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       labels:
-        {{- include "''' + name + '''.selectorLabels" . | nindent 8 }}
+        {{- include "'''
+        + name
+        + '''.selectorLabels" . | nindent 8 }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      serviceAccountName: {{ include "''' + name + '''.serviceAccountName" . }}
+      serviceAccountName: {{ include "'''
+        + name
+        + """.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -825,16 +872,22 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-'''
+"""
+    )
     files[f"{name}/templates/deployment.yaml"] = deployment_template
 
     # templates/service.yaml
-    service_template = '''apiVersion: v1
+    service_template = (
+        '''apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "''' + name + '''.fullname" . }}
+  name: {{ include "'''
+        + name
+        + '''.fullname" . }}
   labels:
-    {{- include "''' + name + '''.labels" . | nindent 4 }}
+    {{- include "'''
+        + name
+        + '''.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.service.type }}
   ports:
@@ -843,22 +896,30 @@ spec:
       protocol: TCP
       name: http
   selector:
-    {{- include "''' + name + '''.selectorLabels" . | nindent 4 }}
-'''
+    {{- include "'''
+        + name
+        + """.selectorLabels" . | nindent 4 }}
+"""
+    )
     files[f"{name}/templates/service.yaml"] = service_template
 
     # templates/_helpers.tpl
-    helpers = '''{{/*
+    helpers = (
+        '''{{/*
 Expand the name of the chart.
 */}}
-{{- define "''' + name + '''.name" -}}
+{{- define "'''
+        + name
+        + '''.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Create a default fully qualified app name.
 */}}
-{{- define "''' + name + '''.fullname" -}}
+{{- define "'''
+        + name
+        + '''.fullname" -}}
 {{- if .Values.fullnameOverride }}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -874,16 +935,24 @@ Create a default fully qualified app name.
 {{/*
 Create chart name and version as used by the chart label.
 */}}
-{{- define "''' + name + '''.chart" -}}
+{{- define "'''
+        + name
+        + '''.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Common labels
 */}}
-{{- define "''' + name + '''.labels" -}}
-helm.sh/chart: {{ include "''' + name + '''.chart" . }}
-{{ include "''' + name + '''.name" . }}
+{{- define "'''
+        + name
+        + '''.labels" -}}
+helm.sh/chart: {{ include "'''
+        + name
+        + '''.chart" . }}
+{{ include "'''
+        + name
+        + '''.name" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
@@ -893,22 +962,31 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{/*
 Selector labels
 */}}
-{{- define "''' + name + '''.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "''' + name + '''.name" . }}
+{{- define "'''
+        + name
+        + '''.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "'''
+        + name
+        + '''.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
 Create the name of the service account to use
 */}}
-{{- define "''' + name + '''.serviceAccountName" -}}
+{{- define "'''
+        + name
+        + '''.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
-{{- default (include "''' + name + '''.fullname" .) .Values.serviceAccount.name }}
+{{- default (include "'''
+        + name
+        + """.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
-'''
+"""
+    )
     files[f"{name}/templates/_helpers.tpl"] = helpers
 
     return files
@@ -967,7 +1045,15 @@ def _generate_prometheus_grafana(config: Dict[str, Any]) -> Dict[str, str]:
                 "tls_config": {"ca_file": "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"},
                 "bearer_token_file": "/var/run/secrets/kubernetes.io/serviceaccount/token",
                 "relabel_configs": [
-                    {"source_labels": ["__meta_kubernetes_namespace", "__meta_kubernetes_service_name", "__meta_kubernetes_endpoint_port_name"], "action": "keep", "regex": "default;kubernetes;https"},
+                    {
+                        "source_labels": [
+                            "__meta_kubernetes_namespace",
+                            "__meta_kubernetes_service_name",
+                            "__meta_kubernetes_endpoint_port_name",
+                        ],
+                        "action": "keep",
+                        "regex": "default;kubernetes;https",
+                    },
                 ],
             },
             {
@@ -984,30 +1070,62 @@ def _generate_prometheus_grafana(config: Dict[str, Any]) -> Dict[str, str]:
                 "job_name": "kubernetes-pods",
                 "kubernetes_sd_configs": [{"role": "pod"}],
                 "relabel_configs": [
-                    {"source_labels": ["__meta_kubernetes_pod_annotation_prometheus_io_scrape"], "action": "keep", "regex": "true"},
-                    {"source_labels": ["__meta_kubernetes_pod_annotation_prometheus_io_path"], "action": "replace", "target_label": "__metrics_path__", "regex": "(.+)"},
-                    {"source_labels": ["__address__", "__meta_kubernetes_pod_annotation_prometheus_io_port"], "action": "replace", "regex": "([^:]+)(?::\\d+)?;(\\d+)", "replacement": "$1:$2", "target_label": "__address__"},
+                    {
+                        "source_labels": ["__meta_kubernetes_pod_annotation_prometheus_io_scrape"],
+                        "action": "keep",
+                        "regex": "true",
+                    },
+                    {
+                        "source_labels": ["__meta_kubernetes_pod_annotation_prometheus_io_path"],
+                        "action": "replace",
+                        "target_label": "__metrics_path__",
+                        "regex": "(.+)",
+                    },
+                    {
+                        "source_labels": [
+                            "__address__",
+                            "__meta_kubernetes_pod_annotation_prometheus_io_port",
+                        ],
+                        "action": "replace",
+                        "regex": "([^:]+)(?::\\d+)?;(\\d+)",
+                        "replacement": "$1:$2",
+                        "target_label": "__address__",
+                    },
                     {"action": "labelmap", "regex": "__meta_kubernetes_pod_label_(.+)"},
-                    {"source_labels": ["__meta_kubernetes_namespace"], "action": "replace", "target_label": "kubernetes_namespace"},
-                    {"source_labels": ["__meta_kubernetes_pod_name"], "action": "replace", "target_label": "kubernetes_pod_name"},
+                    {
+                        "source_labels": ["__meta_kubernetes_namespace"],
+                        "action": "replace",
+                        "target_label": "kubernetes_namespace",
+                    },
+                    {
+                        "source_labels": ["__meta_kubernetes_pod_name"],
+                        "action": "replace",
+                        "target_label": "kubernetes_pod_name",
+                    },
                 ],
             },
         ],
     }
-    files["prometheus/prometheus.yml"] = yaml.dump(prometheus_config, sort_keys=False, default_flow_style=False)
+    files["prometheus/prometheus.yml"] = yaml.dump(
+        prometheus_config, sort_keys=False, default_flow_style=False
+    )
 
     # Grafana datasource
     grafana_datasource = {
         "apiVersion": 1,
-        "datasources": [{
-            "name": "Prometheus",
-            "type": "prometheus",
-            "url": "http://prometheus:9090",
-            "access": "proxy",
-            "isDefault": True,
-        }],
+        "datasources": [
+            {
+                "name": "Prometheus",
+                "type": "prometheus",
+                "url": "http://prometheus:9090",
+                "access": "proxy",
+                "isDefault": True,
+            }
+        ],
     }
-    files["grafana/datasources/prometheus.yml"] = yaml.dump(grafana_datasource, sort_keys=False, default_flow_style=False)
+    files["grafana/datasources/prometheus.yml"] = yaml.dump(
+        grafana_datasource, sort_keys=False, default_flow_style=False
+    )
 
     return files
 
@@ -1037,23 +1155,27 @@ def _generate_loki(config: Dict[str, Any]) -> Dict[str, str]:
             },
         },
         "schema_config": {
-            "configs": [{
-                "from": "2020-10-24",
-                "store": "boltdb-shipper",
-                "object_store": "filesystem",
-                "schema": "v11",
-                "index": {
-                    "prefix": "index_",
-                    "period": "24h",
-                },
-            }],
+            "configs": [
+                {
+                    "from": "2020-10-24",
+                    "store": "boltdb-shipper",
+                    "object_store": "filesystem",
+                    "schema": "v11",
+                    "index": {
+                        "prefix": "index_",
+                        "period": "24h",
+                    },
+                }
+            ],
         },
         "limits_config": {
             "reject_old_samples": True,
             "reject_old_samples_max_age": "168h",
         },
     }
-    files["loki/loki-config.yaml"] = yaml.dump(loki_config, sort_keys=False, default_flow_style=False)
+    files["loki/loki-config.yaml"] = yaml.dump(
+        loki_config, sort_keys=False, default_flow_style=False
+    )
 
     # Promtail config
     promtail_config = {
@@ -1064,21 +1186,39 @@ def _generate_loki(config: Dict[str, Any]) -> Dict[str, str]:
         "positions": {
             "filename": "/tmp/positions.yaml",
         },
-        "clients": [{
-            "url": "http://loki:3100/loki/api/v1/push",
-        }],
-        "scrape_configs": [{
-            "job_name": "kubernetes-pods",
-            "kubernetes_sd_configs": [{"role": "pod"}],
-            "relabel_configs": [
-                {"source_labels": ["__meta_kubernetes_pod_annotation_loki_io_scrape"], "action": "keep", "regex": "true"},
-                {"action": "labelmap", "regex": "__meta_kubernetes_pod_label_(.+)"},
-                {"source_labels": ["__meta_kubernetes_namespace"], "action": "replace", "target_label": "namespace"},
-                {"source_labels": ["__meta_kubernetes_pod_name"], "action": "replace", "target_label": "pod"},
-            ],
-        }],
+        "clients": [
+            {
+                "url": "http://loki:3100/loki/api/v1/push",
+            }
+        ],
+        "scrape_configs": [
+            {
+                "job_name": "kubernetes-pods",
+                "kubernetes_sd_configs": [{"role": "pod"}],
+                "relabel_configs": [
+                    {
+                        "source_labels": ["__meta_kubernetes_pod_annotation_loki_io_scrape"],
+                        "action": "keep",
+                        "regex": "true",
+                    },
+                    {"action": "labelmap", "regex": "__meta_kubernetes_pod_label_(.+)"},
+                    {
+                        "source_labels": ["__meta_kubernetes_namespace"],
+                        "action": "replace",
+                        "target_label": "namespace",
+                    },
+                    {
+                        "source_labels": ["__meta_kubernetes_pod_name"],
+                        "action": "replace",
+                        "target_label": "pod",
+                    },
+                ],
+            }
+        ],
     }
-    files["promtail/promtail-config.yaml"] = yaml.dump(promtail_config, sort_keys=False, default_flow_style=False)
+    files["promtail/promtail-config.yaml"] = yaml.dump(
+        promtail_config, sort_keys=False, default_flow_style=False
+    )
 
     return files
 
@@ -1126,7 +1266,9 @@ def _generate_tempo(config: Dict[str, Any]) -> Dict[str, str]:
             },
         },
     }
-    files["tempo/tempo-config.yaml"] = yaml.dump(tempo_config, sort_keys=False, default_flow_style=False)
+    files["tempo/tempo-config.yaml"] = yaml.dump(
+        tempo_config, sort_keys=False, default_flow_style=False
+    )
 
     return files
 
@@ -1165,7 +1307,9 @@ def _generate_jaeger(config: Dict[str, Any]) -> Dict[str, str]:
             },
         },
     }
-    files["jaeger/jaeger.yaml"] = yaml.dump(jaeger_config, sort_keys=False, default_flow_style=False)
+    files["jaeger/jaeger.yaml"] = yaml.dump(
+        jaeger_config, sort_keys=False, default_flow_style=False
+    )
 
     return files
 
@@ -1183,10 +1327,12 @@ def _generate_elk(config: Dict[str, Any]) -> Dict[str, str]:
         "bootstrap.memory_lock": "true",
         "ES_JAVA_OPTS": "-Xms1g -Xmx1g",
     }
-    files["elasticsearch/elasticsearch.yml"] = "\n".join([f"{k}: {v}" for k, v in es_config.items()])
+    files["elasticsearch/elasticsearch.yml"] = "\n".join(
+        [f"{k}: {v}" for k, v in es_config.items()]
+    )
 
     # Logstash
-    logstash_config = '''
+    logstash_config = """
 input {
   beats {
     port => 5044
@@ -1207,7 +1353,7 @@ output {
     index => "logs-%{+YYYY.MM.dd}"
   }
 }
-'''
+"""
     files["logstash/pipeline/logstash.conf"] = logstash_config
 
     # Kibana
@@ -1252,11 +1398,36 @@ def _plan_blue_green(config: Dict[str, Any]) -> Dict[str, Any]:
         "strategy": "blue-green",
         "description": "Deploy to inactive environment, then switch traffic",
         "steps": [
-            {"step": 1, "action": "deploy", "target": "green", "description": "Deploy new version to green environment"},
-            {"step": 2, "action": "test", "target": "green", "description": "Run smoke tests against green environment"},
-            {"step": 3, "action": "switch", "target": "green", "description": "Switch traffic from blue to green"},
-            {"step": 4, "action": "verify", "target": "green", "description": "Verify production traffic on green"},
-            {"step": 5, "action": "cleanup", "target": "blue", "description": "Decommission blue environment (or keep for rollback)"},
+            {
+                "step": 1,
+                "action": "deploy",
+                "target": "green",
+                "description": "Deploy new version to green environment",
+            },
+            {
+                "step": 2,
+                "action": "test",
+                "target": "green",
+                "description": "Run smoke tests against green environment",
+            },
+            {
+                "step": 3,
+                "action": "switch",
+                "target": "green",
+                "description": "Switch traffic from blue to green",
+            },
+            {
+                "step": 4,
+                "action": "verify",
+                "target": "green",
+                "description": "Verify production traffic on green",
+            },
+            {
+                "step": 5,
+                "action": "cleanup",
+                "target": "blue",
+                "description": "Decommission blue environment (or keep for rollback)",
+            },
         ],
         "rollback": {
             "action": "switch",
@@ -1279,30 +1450,56 @@ def _plan_canary(config: Dict[str, Any]) -> Dict[str, Any]:
         "strategy": "canary",
         "description": "Gradually shift traffic to new version",
         "steps": [
-            {"step": 1, "action": "deploy", "target": "canary", "description": "Deploy new version to canary environment"},
-            {"step": 2, "action": "test", "target": "canary", "description": "Run smoke tests against canary"},
+            {
+                "step": 1,
+                "action": "deploy",
+                "target": "canary",
+                "description": "Deploy new version to canary environment",
+            },
+            {
+                "step": 2,
+                "action": "test",
+                "target": "canary",
+                "description": "Run smoke tests against canary",
+            },
         ],
     }
 
     for i, percentage in enumerate(steps, 3):
-        plan["steps"].append({
-            "step": i,
-            "action": "route",
-            "target": "canary",
-            "percentage": percentage,
-            "description": f"Route {percentage}% traffic to canary",
-        })
-        plan["steps"].append({
-            "step": i + 0.5,
-            "action": "monitor",
-            "target": "canary",
-            "description": f"Monitor metrics at {percentage}% traffic",
-        })
+        plan["steps"].append(
+            {
+                "step": i,
+                "action": "route",
+                "target": "canary",
+                "percentage": percentage,
+                "description": f"Route {percentage}% traffic to canary",
+            }
+        )
+        plan["steps"].append(
+            {
+                "step": i + 0.5,
+                "action": "monitor",
+                "target": "canary",
+                "description": f"Monitor metrics at {percentage}% traffic",
+            }
+        )
 
-    plan["steps"].extend([
-        {"step": len(plan["steps"]) + 1, "action": "promote", "target": "canary", "description": "Promote canary to stable (100% traffic)"},
-        {"step": len(plan["steps"]) + 2, "action": "cleanup", "target": "old", "description": "Decommission old version"},
-    ])
+    plan["steps"].extend(
+        [
+            {
+                "step": len(plan["steps"]) + 1,
+                "action": "promote",
+                "target": "canary",
+                "description": "Promote canary to stable (100% traffic)",
+            },
+            {
+                "step": len(plan["steps"]) + 2,
+                "action": "cleanup",
+                "target": "old",
+                "description": "Decommission old version",
+            },
+        ]
+    )
 
     plan["rollback"] = {
         "action": "route",
@@ -1331,7 +1528,11 @@ def _plan_rolling(config: Dict[str, Any]) -> Dict[str, Any]:
         "strategy": "rolling",
         "description": "Replace pods incrementally",
         "steps": [
-            {"step": 1, "action": "deploy", "description": f"Start rolling update (maxSurge={max_surge}, maxUnavailable={max_unavailable})"},
+            {
+                "step": 1,
+                "action": "deploy",
+                "description": f"Start rolling update (maxSurge={max_surge}, maxUnavailable={max_unavailable})",
+            },
             {"step": 2, "action": "monitor", "description": "Monitor pod readiness and health"},
             {"step": 3, "action": "complete", "description": "All pods updated to new version"},
         ],

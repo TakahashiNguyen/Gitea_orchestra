@@ -428,21 +428,23 @@ def list_patterns(category: Optional[str] = None) -> List[Dict[str, Any]]:
     patterns = []
     for key, pattern in PATTERNS.items():
         if category is None or pattern["category"] == category:
-            patterns.append({
-                "id": key,
-                "name": pattern["name"],
-                "category": pattern["category"],
-                "description": pattern["description"],
-                "complexity": pattern["complexity"],
-                "scalability": pattern["scalability"],
-            })
+            patterns.append(
+                {
+                    "id": key,
+                    "name": pattern["name"],
+                    "category": pattern["category"],
+                    "description": pattern["description"],
+                    "complexity": pattern["complexity"],
+                    "scalability": pattern["scalability"],
+                }
+            )
     return patterns
 
 
 def recommend_patterns(requirements: List[str]) -> List[Dict[str, Any]]:
     """
     Recommend patterns based on requirements.
-    
+
     Requirements can include:
     - high_scalability, independent_deployment, team_autonomy
     - simple_operations, low_complexity, fast_development
@@ -451,9 +453,14 @@ def recommend_patterns(requirements: List[str]) -> List[Dict[str, Any]]:
     - fault_isolation, resilience, high_availability
     """
     scored = []
-    
+
     requirement_weights = {
-        "high_scalability": {"microservices": 3, "event_driven": 2, "cqrs": 2, "modular_monolith": 1},
+        "high_scalability": {
+            "microservices": 3,
+            "event_driven": 2,
+            "cqrs": 2,
+            "modular_monolith": 1,
+        },
         "independent_deployment": {"microservices": 3, "modular_monolith": 1},
         "team_autonomy": {"microservices": 3, "modular_monolith": 1},
         "simple_operations": {"modular_monolith": 3, "layered": 2, "clean": 1},
@@ -469,7 +476,7 @@ def recommend_patterns(requirements: List[str]) -> List[Dict[str, Any]]:
         "resilience": {"circuit_breaker": 3, "retry": 2, "bulkhead": 2, "timeout": 1},
         "high_availability": {"circuit_breaker": 2, "bulkhead": 2, "retry": 1, "blue_green": 1},
     }
-    
+
     for pattern_id, pattern in PATTERNS.items():
         score = 0
         for req in requirements:
@@ -477,10 +484,10 @@ def recommend_patterns(requirements: List[str]) -> List[Dict[str, Any]]:
                 score += requirement_weights[req].get(pattern_id, 0)
         if score > 0:
             scored.append((score, pattern_id, pattern))
-    
+
     # Sort by score descending
     scored.sort(key=lambda x: x[0], reverse=True)
-    
+
     return [
         {
             "pattern_id": pid,
@@ -499,29 +506,29 @@ def compare_patterns(pattern1: str, pattern2: str) -> Dict[str, Any]:
     """Compare two patterns across multiple dimensions."""
     p1 = PATTERNS.get(pattern1.lower())
     p2 = PATTERNS.get(pattern2.lower())
-    
+
     if not p1 or not p2:
         return {"error": "One or both patterns not found"}
-    
+
     dimensions = [
         "complexity",
         "scalability",
         "deployment",
         "category",
     ]
-    
+
     comparison = {
         "pattern1": {"id": pattern1, "name": p1["name"]},
         "pattern2": {"id": pattern2, "name": p2["name"]},
         "dimensions": {},
     }
-    
+
     for dim in dimensions:
         comparison["dimensions"][dim] = {
             "pattern1": p1.get(dim),
             "pattern2": p2.get(dim),
         }
-    
+
     # Benefits/drawbacks comparison
     comparison["benefits"] = {
         "pattern1": p1["benefits"],
@@ -539,7 +546,7 @@ def compare_patterns(pattern1: str, pattern2: str) -> Dict[str, Any]:
         "pattern1": p1["related_patterns"],
         "pattern2": p2["related_patterns"],
     }
-    
+
     return comparison
 
 
