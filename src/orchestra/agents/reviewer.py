@@ -150,10 +150,10 @@ Use severity labels: [CRITICAL], [MAJOR], [MINOR], [SUGGESTION]"""
 {output.analysis}
 
 Recommendations:
-{chr(10).join(f'- {r}' for r in output.recommendations)}
+{chr(10).join(f"- {r}" for r in output.recommendations)}
 
 Risks:
-{chr(10).join(f'- {r}' for r in output.risks)}
+{chr(10).join(f"- {r}" for r in output.risks)}
 """
 
         # Extract PR context for review
@@ -163,7 +163,7 @@ Risks:
             pr_context = f"""
 Pull Request #{pr.number}: {pr.title}
 Base: {pr.base.ref} <- Head: {pr.head.ref}
-Description: {pr.body or 'No description'}
+Description: {pr.body or "No description"}
 """
 
         comment_context = ""

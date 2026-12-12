@@ -51,7 +51,7 @@ async def test_admin_login_success(
     await page.fill('input[name="password"]', password)
 
     # Submit form
-    await page.click('button.ui.primary.button')
+    await page.click("button.ui.primary.button")
 
     # Wait for navigation to dashboard
     await page.wait_for_url(f"{gitea_base_url}/")
@@ -78,7 +78,7 @@ async def test_admin_token_visible_in_settings(
     await page.goto(f"{gitea_base_url}/user/login")
     await page.fill('input[name="user_name"]', username)
     await page.fill('input[name="password"]', password)
-    await page.click('button.ui.primary.button')
+    await page.click("button.ui.primary.button")
     await page.wait_for_url(f"{gitea_base_url}/")
 
     # Navigate to applications settings
@@ -111,7 +111,7 @@ async def test_repository_list_accessible(
     await page.goto(f"{gitea_base_url}/user/login")
     await page.fill('input[name="user_name"]', username)
     await page.fill('input[name="password"]', password)
-    await page.click('button.ui.primary.button')
+    await page.click("button.ui.primary.button")
     await page.wait_for_url(f"{gitea_base_url}/")
 
     # Navigate to repositories

@@ -202,9 +202,10 @@ class Settings(BaseSettings):
     ]
 
     # Runner Configuration
+    # nosec B104: the runner listens on 0.0.0.0 so Gitea and sibling compose services can reach it.
     RUNNER_HOST: Annotated[
         str,
-        Field(default="0.0.0.0", description="Runner host address"),
+        Field(default="0.0.0.0", description="Runner host address"),  # nosec B104
     ]
     RUNNER_PORT: Annotated[
         int,

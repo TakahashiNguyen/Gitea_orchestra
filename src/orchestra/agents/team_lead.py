@@ -139,8 +139,8 @@ production-ready with full typing and documentation."""
             repo = payload.repository
             repo_info = f"""
 Repository: {repo.full_name}
-Description: {repo.description or 'N/A'}
-Language: {repo.language or 'N/A'}
+Description: {repo.description or "N/A"}
+Language: {repo.language or "N/A"}
 Default Branch: {repo.default_branch}
 """
 
@@ -151,7 +151,7 @@ Default Branch: {repo.default_branch}
             context = f"""
 Issue #{issue.number}: {issue.title}
 State: {issue.state}
-Body: {issue.body or 'No description'}
+Body: {issue.body or "No description"}
 Labels: {[label.name for label in issue.labels]}
 """
         elif hasattr(payload, "pull_request") and payload.pull_request:
@@ -159,7 +159,7 @@ Labels: {[label.name for label in issue.labels]}
             context = f"""
 Pull Request #{pr.number}: {pr.title}
 State: {pr.state}
-Body: {pr.body or 'No description'}
+Body: {pr.body or "No description"}
 Base: {pr.base.ref} <- Head: {pr.head.ref}
 Labels: {[label.name for label in pr.labels]}
 """

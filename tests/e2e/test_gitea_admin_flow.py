@@ -65,8 +65,23 @@ ROLE_RESPONSE_KEYWORDS: Final[dict[str, list[str]]] = {
     "architect": ["architecture", "design", "pattern", "component", "scalability", "microservice"],
     "coder": ["implement", "code", "function", "class", "test", "refactor", "API", "endpoint"],
     "reviewer": ["review", "quality", "bug", "performance", "best practice", "style", "lint"],
-    "security": ["security", "vulnerability", "authentication", "authorization", "encryption", "threat"],
-    "devops": ["CI/CD", "pipeline", "deploy", "kubernetes", "docker", "infrastructure", "monitoring"],
+    "security": [
+        "security",
+        "vulnerability",
+        "authentication",
+        "authorization",
+        "encryption",
+        "threat",
+    ],
+    "devops": [
+        "CI/CD",
+        "pipeline",
+        "deploy",
+        "kubernetes",
+        "docker",
+        "infrastructure",
+        "monitoring",
+    ],
 }
 
 
@@ -82,14 +97,12 @@ def admin_credentials() -> tuple[str, str]:
     return (ADMIN_USER, ADMIN_PASSWORD)
 
 
-async def _login(
-    page: Page, base_url: str, username: str, password: str
-) -> None:
+async def _login(page: Page, base_url: str, username: str, password: str) -> None:
     """Helper to perform admin login."""
     await page.goto(f"{base_url}/user/login")
     await page.fill('input[name="user_name"]', username)
     await page.fill('input[name="password"]', password)
-    await page.click('button.ui.primary.button')
+    await page.click("button.ui.primary.button")
     await page.wait_for_url(f"{base_url}/")
 
 
@@ -105,9 +118,7 @@ async def _create_issue(
     return page.url
 
 
-async def _post_comment(
-    page: Page, issue_url: str, comment: str
-) -> None:
+async def _post_comment(page: Page, issue_url: str, comment: str) -> None:
     """Post a comment on an issue or PR."""
     await page.goto(issue_url)
     # Wait for comment form to be visible - use the main comment form textarea
@@ -117,7 +128,9 @@ async def _post_comment(
     # Click the Comment button
     await page.click('button.ui.primary.button:has-text("Comment")')
     # Wait for comment to appear
-    await expect(page.locator(f'.comment-body:has-text("{comment[:20]}")')).to_be_visible(timeout=10000)
+    await expect(page.locator(f'.comment-body:has-text("{comment[:20]}")')).to_be_visible(
+        timeout=10000
+    )
 
 
 async def _wait_for_bot_response(
@@ -128,7 +141,7 @@ async def _wait_for_bot_response(
     # Poll for response
     start_time = page.clock.now() if hasattr(page, "clock") else 0
     while (page.clock.now() if hasattr(page, "clock") else 0) - start_time < timeout / 1000:
-        comments = page.locator('.comment-body, .comment .markdown, .timeline-comment .markdown')
+        comments = page.locator(".comment-body, .comment .markdown, .timeline-comment .markdown")
         count = await comments.count()
         for i in range(count):
             text = await comments.nth(i).inner_text()
@@ -213,7 +226,9 @@ async def test_admin_flow_issue_trigger(
     await _post_comment(page, issue_url, "/ai propose Implement user authentication")
 
     # Verify comment appears
-    await expect(page.locator('.comment-body:has-text("Implement user authentication")')).to_be_visible(timeout=10000)
+    await expect(
+        page.locator('.comment-body:has-text("Implement user authentication")')
+    ).to_be_visible(timeout=10000)
 
 
 @pytest.mark.asyncio
@@ -240,7 +255,9 @@ async def test_role_architect_commands(
     for trigger in ROLE_TRIGGERS["architect"]:
         await _post_comment(page, issue_url, trigger)
         # Verify comment was posted
-        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -266,7 +283,9 @@ async def test_role_coder_commands(
     # Test each coder trigger
     for trigger in ROLE_TRIGGERS["coder"]:
         await _post_comment(page, issue_url, trigger)
-        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -296,7 +315,9 @@ async def test_role_reviewer_commands(
 
     for trigger in ROLE_TRIGGERS["reviewer"]:
         await _post_comment(page, issue_url, trigger)
-        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -320,7 +341,9 @@ async def test_role_security_commands(
 
     for trigger in ROLE_TRIGGERS["security"]:
         await _post_comment(page, issue_url, trigger)
-        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -344,7 +367,9 @@ async def test_role_devops_commands(
 
     for trigger in ROLE_TRIGGERS["devops"]:
         await _post_comment(page, issue_url, trigger)
-        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -368,7 +393,9 @@ async def test_general_triggers(
 
     for trigger in ROLE_TRIGGERS["general"]:
         await _post_comment(page, issue_url, trigger)
-        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -402,7 +429,9 @@ async def test_mention_triggers_in_issue(
 
     for mention in mentions:
         await _post_comment(page, issue_url, mention)
-        await expect(page.locator(f'.comment-body:has-text("{mention[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{mention[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -417,7 +446,9 @@ async def test_slash_commands_in_pr(
 
     # Navigate to PRs
     await page.goto(f"{gitea_base_url}/{username}/{DEMO_REPO}/pulls")
-    await expect(page.locator("nav").get_by_role("link", name="Pull Requests")).to_be_visible(timeout=10000)
+    await expect(page.locator("nav").get_by_role("link", name="Pull Requests")).to_be_visible(
+        timeout=10000
+    )
 
     # Check if there are any existing PRs (links to specific PRs)
     pr_item_links = page.locator('a[href*="/pulls/"]:not([href$="/pulls"])')
@@ -451,7 +482,9 @@ async def test_slash_commands_in_pr(
 
     for cmd in pr_commands:
         await _post_comment(page, pr_url, cmd)
-        await expect(page.locator(f'.comment-body:has-text("{cmd[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{cmd[:30]}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -517,8 +550,16 @@ async def test_issue_workflow_full_cycle(
     await _post_comment(page, issue_url, "/orchestra devops create deployment config")
 
     # Verify all comments are visible
-    for keyword in ["design a simple API", "implement the API", "/review", "/security-scan", "deployment config"]:
-        await expect(page.locator(f'.comment-body:has-text("{keyword}")')).to_be_visible(timeout=10000)
+    for keyword in [
+        "design a simple API",
+        "implement the API",
+        "/review",
+        "/security-scan",
+        "deployment config",
+    ]:
+        await expect(page.locator(f'.comment-body:has-text("{keyword}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -549,7 +590,9 @@ async def test_multiple_role_interaction(
 
     # Verify all role mentions are present
     for role in ["architect", "coder", "reviewer", "security", "devops"]:
-        await expect(page.locator(f'.comment-body:has-text("@{role}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("@{role}")')).to_be_visible(
+            timeout=10000
+        )
 
 
 @pytest.mark.asyncio
@@ -602,7 +645,9 @@ async def test_bot_user_comments_ignored(
     )
 
     await _post_comment(page, issue_url, "/ai propose This should be processed")
-    await expect(page.locator('.comment-body:has-text("This should be processed")')).to_be_visible(timeout=10000)
+    await expect(page.locator('.comment-body:has-text("This should be processed")')).to_be_visible(
+        timeout=10000
+    )
 
 
 # Parameterized test for all role triggers
@@ -630,4 +675,6 @@ async def test_all_role_triggers_parametrized(
 
     for trigger in triggers:
         await _post_comment(page, issue_url, trigger)
-        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(timeout=10000)
+        await expect(page.locator(f'.comment-body:has-text("{trigger[:30]}")')).to_be_visible(
+            timeout=10000
+        )

@@ -544,9 +544,9 @@ class MultiAgentSupervisor:
 
                 body = f"""## 🤖 AI Orchestra Execution Result
 
-**Status:** {'✅ Success' if result.success else '❌ Failed'}
+**Status:** {"✅ Success" if result.success else "❌ Failed"}
 **Proposal:** {proposal_title}
-**Mode:** {'Dry-run' if is_dry_run else 'Production'}
+**Mode:** {"Dry-run" if is_dry_run else "Production"}
 
 ### Output
 ```
@@ -554,7 +554,7 @@ class MultiAgentSupervisor:
 ```
 
 ### Changes Made
-{result.changes_summary or 'No changes made.'}
+{result.changes_summary or "No changes made."}
 
 ---
 *Executed by AI Orchestra*"""

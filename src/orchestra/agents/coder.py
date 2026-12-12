@@ -152,10 +152,10 @@ Be specific and actionable. Include file paths, function signatures, and key log
 {arch_output.analysis}
 
 Architect's Recommendations:
-{chr(10).join(f'- {r}' for r in arch_output.recommendations)}
+{chr(10).join(f"- {r}" for r in arch_output.recommendations)}
 
 Architect's Risks:
-{chr(10).join(f'- {r}' for r in arch_output.risks)}
+{chr(10).join(f"- {r}" for r in arch_output.risks)}
 """
 
         # Extract repository context
@@ -164,7 +164,7 @@ Architect's Risks:
             repo = payload.repository
             repo_info = f"""
 Repository: {repo.full_name}
-Language: {repo.language or 'N/A'}
+Language: {repo.language or "N/A"}
 Default Branch: {repo.default_branch}
 """
 
@@ -174,13 +174,13 @@ Default Branch: {repo.default_branch}
             issue = payload.issue
             context = f"""
 Issue #{issue.number}: {issue.title}
-Body: {issue.body or 'No description'}
+Body: {issue.body or "No description"}
 """
         elif hasattr(payload, "pull_request") and payload.pull_request:
             pr = payload.pull_request
             context = f"""
 Pull Request #{pr.number}: {pr.title}
-Body: {pr.body or 'No description'}
+Body: {pr.body or "No description"}
 Base: {pr.base.ref} <- Head: {pr.head.ref}
 """
 

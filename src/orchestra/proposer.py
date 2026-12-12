@@ -244,7 +244,7 @@ Return ONLY valid JSON matching the specified format."""
             for i, p in enumerate(data.get("proposals", [])):
                 proposal = SolutionProposal(
                     index=i,
-                    title=p.get("title", f"Proposal {i+1}"),
+                    title=p.get("title", f"Proposal {i + 1}"),
                     description=p.get("description", ""),
                     pros=p.get("pros", []),
                     cons=p.get("cons", []),
@@ -355,7 +355,7 @@ Return ONLY valid JSON matching the specified format."""
                     index=idx,
                     title="Modern/Innovative Approach",
                     description=(
-                        "Leverage modern patterns, tools, and architectures " "for long-term value."
+                        "Leverage modern patterns, tools, and architectures for long-term value."
                     ),
                     pros=["Future-proof", "Better scalability", "Modern developer experience"],
                     cons=["Higher initial effort", "Learning curve", "More risk"],
@@ -434,7 +434,7 @@ Return ONLY valid JSON matching the specified format."""
         ]
 
         for i, proposal in enumerate(proposals):
-            parts.append(f"### Proposal {i+1}: {proposal.title}")
+            parts.append(f"### Proposal {i + 1}: {proposal.title}")
             parts.append(
                 f"**Confidence:** {proposal.confidence:.0%} | "
                 f"**Effort:** {proposal.estimated_effort.capitalize()}"

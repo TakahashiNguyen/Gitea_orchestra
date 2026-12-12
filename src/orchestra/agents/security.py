@@ -159,10 +159,10 @@ Use severity labels: [CRITICAL], [HIGH], [MEDIUM], [LOW], [INFO]. ALL code/confi
 {output.analysis}
 
 Recommendations:
-{chr(10).join(f'- {r}' for r in output.recommendations)}
+{chr(10).join(f"- {r}" for r in output.recommendations)}
 
 Risks:
-{chr(10).join(f'- {r}' for r in output.risks)}
+{chr(10).join(f"- {r}" for r in output.risks)}
 """
 
         # Extract context
@@ -171,13 +171,13 @@ Risks:
             issue = payload.issue
             context = f"""
 Issue #{issue.number}: {issue.title}
-Body: {issue.body or 'No description'}
+Body: {issue.body or "No description"}
 """
         elif hasattr(payload, "pull_request") and payload.pull_request:
             pr = payload.pull_request
             context = f"""
 Pull Request #{pr.number}: {pr.title}
-Body: {pr.body or 'No description'}
+Body: {pr.body or "No description"}
 """
 
         comment_context = ""

@@ -45,7 +45,7 @@ class ExecutionPlanGenerator:
         for i, step_desc in enumerate(proposal.implementation_plan):
             plan.append(
                 {
-                    "step": f"impl_{i+1}",
+                    "step": f"impl_{i + 1}",
                     "description": step_desc,
                     "commands": self._step_to_commands(step_desc, proposal),
                 }
