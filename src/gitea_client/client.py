@@ -179,6 +179,27 @@ class DeleteFileParams:
 
 
 @dataclass
+class CreateIssueParams:
+    """Parameters for creating an issue.
+
+    Attributes:
+        owner: Repository owner.
+        repo: Repository name.
+        title: Issue title.
+        body: Issue body (optional).
+        assignees: List of assignee usernames (optional).
+        labels: List of label names (optional).
+    """
+
+    owner: str
+    repo: str
+    title: str
+    body: str | None = None
+    assignees: list[str] | None = None
+    labels: list[str] | None = None
+
+
+@dataclass
 class CreateWebhookParams:
     """Parameters for creating a webhook.
 
@@ -373,6 +394,55 @@ class GiteaClient:
             "GET",
             f"/api/v1/repos/{params.owner}/{params.repo}/issues",
             params=query_params,
+        )
+        return response.json()  # type: ignore[no-any-return]
+
+    async def create_issue(
+        self,
+        params: CreateIssueParams,
+    ) -> dict[str, Any]:
+        """Create a new issue.
+
+        Args:
+            params: Parameters for creating an issue.
+
+        Returns:
+            Created issue data.
+        """
+        json_data: dict[str, Any] = {"title": params.title}
+        if params.body:
+            json_data["body"] = params.body
+        if params.assignees:
+            json_data["assignees"] = params.assignees
+        if params.labels:
+            json_data["labels"] = params.labels
+
+        response = await self._request(
+            "POST",
+            f"/api/v1/repos/{params.owner}/{params.repo}/issues",
+            json=json_data,
+        )
+        return response.json()  # type: ignore[no-any-return]
+
+    async def list_issue_comments(
+        self,
+        owner: str,
+        repo: str,
+        issue_number: int,
+    ) -> list[dict[str, Any]]:
+        """List comments for an issue.
+
+        Args:
+            owner: Repository owner.
+            repo: Repository name.
+            issue_number: Issue number.
+
+        Returns:
+            List of comment data dictionaries.
+        """
+        response = await self._request(
+            "GET",
+            f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}/comments",
         )
         return response.json()  # type: ignore[no-any-return]
 
