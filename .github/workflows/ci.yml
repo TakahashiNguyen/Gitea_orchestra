@@ -33,12 +33,12 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install .
           pip install ruff mypy pytest pytest-asyncio pytest-cov
 
       - name: Run Ruff (linting)
@@ -65,12 +65,12 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install .
           pip install pytest pytest-asyncio pytest-cov httpx
 
       - name: Run unit tests
@@ -131,12 +131,12 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install .
           pip install pytest pytest-asyncio pytest-cov httpx
 
       - name: Run integration tests
@@ -259,13 +259,17 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install bandit safety
+          pip install .
+          pip install bandit
+          # safety lives in an isolated venv: its authlib->httpx2 stack collides with the
+          # project's httpx in the main env and crashes `safety check`
+          python -m venv /tmp/safety-venv
+          /tmp/safety-venv/bin/pip install --quiet --upgrade pip safety
 
       - name: Run Bandit (security linting)
         run: |
@@ -273,9 +277,11 @@ jobs:
           bandit -r src/ -ll
 
       - name: Run Safety (dependency vulnerability scan)
+        # Strict gate: any vulnerability in the installed dependencies fails the job.
+        # Scan the main env's resolved tree via pip freeze; safety runs from its isolated venv.
         run: |
-          safety check --json --output safety-report.json || true
-          safety check
+          pip freeze > /tmp/project-deps.txt
+          /tmp/safety-venv/bin/safety check --json --save-json safety-report.json -r /tmp/project-deps.txt
 
   e2e-tests:
     name: E2E Tests
@@ -306,12 +312,12 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: "pip"
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install .
           pip install pytest pytest-asyncio httpx pytest-playwright-asyncio==0.10.0 playwright==1.66.0
 
       - name: Install headless Chromium

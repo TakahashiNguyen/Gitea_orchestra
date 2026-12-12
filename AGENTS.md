@@ -107,9 +107,8 @@ All code in this repository **must** comply with the standards defined in:
 │   ├── devops-automation/
 │   └── architecture-patterns/
 ├── tests/                        # Unit tests
-├── pyproject.toml               # Tool config (mypy, ruff)
+├── pyproject.toml               # Tool config + Python dependencies (single source of truth)
 ├── pytest.ini                   # Pytest configuration
-├── requirements.txt             # Python dependencies
 ├── Dockerfile                   # Container image definition
 ├── docker-compose.yml           # Service orchestration
 ├── .env                         # Environment variables (local)

@@ -73,10 +73,11 @@ def setup_tracing(
 
     # Auto-instrument libraries
     try:
-        FastAPIInstrumentor().instrument()
-        HTTPXClientInstrumentor().instrument()
-        RedisInstrumentor().instrument()
-        LoggingInstrumentor().instrument(set_logging_format=True)
+        # 0.67b1 instrumentation ships no type stubs; ignores keep mypy strict clean
+        FastAPIInstrumentor().instrument()  # type: ignore[no-untyped-call]
+        HTTPXClientInstrumentor().instrument()  # type: ignore[no-untyped-call]
+        RedisInstrumentor().instrument()  # type: ignore[no-untyped-call]
+        LoggingInstrumentor().instrument(set_logging_format=True)  # type: ignore[no-untyped-call]
         structlog.get_logger(__name__).info("Auto-instrumentation enabled")
     except Exception as e:
         structlog.get_logger(__name__).warning(
