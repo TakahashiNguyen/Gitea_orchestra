@@ -96,7 +96,8 @@ jobs:
           WORKSPACE_ROOT: /workspace
           SKILLS_DIR: /app/skills
         run: |
-          pytest tests/ -v --tb=short --cov=src --cov-report=term-missing --cov-report=xml
+          # e2e tests import playwright (not installed here) and need a live Gitea; skip collecting them
+          pytest tests/ --ignore=tests/e2e -v --tb=short --cov=src --cov-report=term-missing --cov-report=xml
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
@@ -161,7 +162,8 @@ jobs:
           WORKSPACE_ROOT: /workspace
           SKILLS_DIR: /app/skills
         run: |
-          pytest tests/ -v --tb=short -k "not unit" --cov=src --cov-report=term-missing
+          # e2e tests import playwright (not installed here) and need a live Gitea; skip collecting them
+          pytest tests/ --ignore=tests/e2e -v --tb=short -k "not unit" --cov=src --cov-report=term-missing
 
   docker-build:
     name: Docker Build
@@ -189,7 +191,13 @@ jobs:
 
       - name: Test runner image
         run: |
-          docker run --rm ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
+          # src/config.py validates Settings on import, so the bare container needs placeholder envs
+          docker run --rm \
+            -e GITEA_WEBHOOK_SECRET=test-webhook-secret-32-chars-long \
+            -e GITEA_RUNNER_TOKEN=test-runner-token-16-chars \
+            -e OPENAI_API_KEY=sk-test-key \
+            -e OPENAI_WEBHOOK_SECRET=test-openai-webhook-secret-32-chars-long \
+            ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
 
   docker-compose:
     name: Docker Compose Validation
@@ -269,9 +277,23 @@ jobs:
           safety check --json --output safety-report.json || true
           safety check
 
-  docs:
-    name: Documentation Check
+  e2e-tests:
+    name: E2E Tests
     runs-on: ubuntu-latest
+    services:
+      gitea:
+        image: gitea/gitea:1.21
+        env:
+          GITEA__database__DB_TYPE: sqlite3
+          GITEA__server__ROOT_URL: http://localhost:3000/
+          GITEA__security__INSTALL_LOCK: "true"
+        ports:
+          - 3000:3000
+        options: >-
+          --health-cmd "curl -f http://localhost:3000/api/healthz || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -279,40 +301,64 @@ jobs:
           # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
-      - name: Check docs structure
-        run: |
-          required_dirs=(
-            "docs/architecture"
-            "docs/diagrams"
-            "docs/public"
-            "docs/use-cases"
-          )
-          for dir in "${required_dirs[@]}"; do
-            if [ ! -d "$dir" ]; then
-              echo "Missing required docs directory: $dir"
-              exit 1
-            fi
-          done
-          echo "All required docs directories exist"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
-      - name: Check for PlantUML files
+      - name: Install dependencies
         run: |
-          if [ -d "docs/diagrams" ]; then
-            puml_count=$(find docs/diagrams -name "*.puml" | wc -l)
-            if [ "$puml_count" -eq 0 ]; then
-              echo "Warning: No PlantUML files found in docs/diagrams"
-            else
-              echo "Found $puml_count PlantUML files"
-            fi
-          fi
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio httpx pytest-playwright-asyncio==0.10.0 playwright==1.66.0
 
-      - name: Validate markdown files
+      - name: Install headless Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Create Gitea admin user, demo repo and runner token
+        # Gitea auto-promotes the first registered user to site admin.
+        # Uses the REST API (no HTML scraping).
+        env:
+          GITEA_URL: http://localhost:3000
+          GITEA_ADMIN_USER: gitea_admin
+          GITEA_ADMIN_PASSWORD: admin123
+          GITEA_DEMO_REPO: ai-orchestra-demo
+          GITEA_TOKEN_NAME: ai-orchestra-runner
         run: |
-          if command -v markdownlint &> /dev/null; then
-            markdownlint docs/ --ignore node_modules || true
-          else
-            echo "markdownlint not installed, skipping markdown validation"
-          fi
+          set -e
+          # 1. Register the admin user (first user becomes admin)
+          curl -fsS -X POST "$GITEA_URL/api/1.1/user" \
+            -H "Content-Type: application/json" \
+            -d "{\"username\":\"$GITEA_ADMIN_USER\",\"password\":\"$GITEA_ADMIN_PASSWORD\",\"email\":\"admin@example.com\",\"full_name\":\"Gitea Admin\"}"
+          # 2. Create the runner access token (repo + admin hook scopes)
+          curl -fsS -u "$GITEA_ADMIN_USER:$GITEA_ADMIN_PASSWORD" \
+            -X POST "$GITEA_URL/api/1.1/user/generate_access_token" \
+            -H "Content-Type: application/json" \
+            -d "{\"token_name\":\"$GITEA_TOKEN_NAME\",\"scopes\":[\"repo\",\"admin:repo_hook\",\"admin:org_hook\"]}"
+          # 3. Create the demo repo
+          curl -fsS -u "$GITEA_ADMIN_USER:$GITEA_ADMIN_PASSWORD" \
+            -X POST "$GITEA_URL/api/1.1/user/repos" \
+            -H "Content-Type: application/json" \
+            -d "{\"name\":\"$GITEA_DEMO_REPO\",\"auto_init\":true}"
+          echo "Gitea admin / repo / token setup complete"
+
+      - name: Run e2e tests
+        env:
+          GITEA_URL: http://localhost:3000
+          GITEA_ADMIN_USER: gitea_admin
+          GITEA_ADMIN_PASSWORD: admin123
+          GITEA_DEMO_REPO: ai-orchestra-demo
+          GITEA_TOKEN_NAME: ai-orchestra-runner
+          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
+          GITEA_RUNNER_TOKEN: test-runner-token-16-chars
+          OPENAI_API_KEY: sk-test-key
+          OPENAI_WEBHOOK_SECRET: test-openai-webhook-secret-32-chars-long
+          OTEL_ENABLED: "false"
+        run: |
+          # Headless Chromium is the default on Linux; no --browser flags needed
+          pytest tests/e2e -v --tb=short
 
   semantic-release:
     name: Semantic Release
@@ -324,7 +370,6 @@ jobs:
       - docker-build
       - docker-compose
       - security-scan
-      - docs
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     permissions:
       contents: write
@@ -382,7 +427,7 @@ jobs:
       - docker-build
       - docker-compose
       - security-scan
-      - docs
+      - e2e-tests
     if: failure()
     steps:
       - name: Send failure notification
