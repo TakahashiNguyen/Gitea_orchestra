@@ -288,11 +288,15 @@ jobs:
     runs-on: ubuntu-latest
     services:
       gitea:
-        image: gitea/gitea:1.21
+        image: gitea/gitea:28.4
         env:
           GITEA__database__DB_TYPE: sqlite3
           GITEA__server__ROOT_URL: http://localhost:3000/
           GITEA__security__INSTALL_LOCK: "true"
+          # Deterministic first-user bootstrap: open registration, no email/captcha gates
+          GITEA__service__REGISTER_ENABLED: "true"
+          GITEA__service__REGISTER_EMAIL_CONFIRM: "false"
+          GITEA__service__REGISTER_CAPTCHA_ENABLED: "false"
         ports:
           - 3000:3000
         options: >-
@@ -324,8 +328,8 @@ jobs:
         run: python -m playwright install --with-deps chromium
 
       - name: Create Gitea admin user, demo repo and runner token
-        # Gitea auto-promotes the first registered user to site admin.
-        # Uses the REST API (no HTML scraping).
+        # Gitea has no REST sign-up API, so the first user (auto-promoted to site
+        # admin) is created through the web sign-up form: cookie jar + __csrf.
         env:
           GITEA_URL: http://localhost:3000
           GITEA_ADMIN_USER: gitea_admin
@@ -334,18 +338,28 @@ jobs:
           GITEA_TOKEN_NAME: ai-orchestra-runner
         run: |
           set -e
-          # 1. Register the admin user (first user becomes admin)
-          curl -fsS -X POST "$GITEA_URL/api/1.1/user" \
-            -H "Content-Type: application/json" \
-            -d "{\"username\":\"$GITEA_ADMIN_USER\",\"password\":\"$GITEA_ADMIN_PASSWORD\",\"email\":\"admin@example.com\",\"full_name\":\"Gitea Admin\"}"
-          # 2. Create the runner access token (repo + admin hook scopes)
+          # 1. Sign up the first user (first user becomes site admin)
+          curl -fsSL -c /tmp/gitea-cookies "$GITEA_URL/user/sign_up" -o /tmp/gitea-signup.html
+          csrf=$(sed -n 's/.*name="__csrf" value="\([^"]*\)".*/\1/p' /tmp/gitea-signup.html | head -n1)
+          if [ -z "$csrf" ]; then
+            echo "CSRF token not found in sign-up page:"; cat /tmp/gitea-signup.html; exit 1
+          fi
+          curl -fsS -b /tmp/gitea-cookies -c /tmp/gitea-cookies -o /dev/null \
+            -X POST "$GITEA_URL/user/sign_up" \
+            --data-urlencode "user_name=$GITEA_ADMIN_USER" \
+            --data-urlencode "password=$GITEA_ADMIN_PASSWORD" \
+            --data-urlencode "password2=$GITEA_ADMIN_PASSWORD" \
+            --data-urlencode "email=admin@example.com" \
+            --data-urlencode "__csrf=$csrf"
+          # 2. Create the runner access token (repo + admin hook scopes); also proves
+          #    step 1 succeeded, since basic auth 401s otherwise
           curl -fsS -u "$GITEA_ADMIN_USER:$GITEA_ADMIN_PASSWORD" \
-            -X POST "$GITEA_URL/api/1.1/user/generate_access_token" \
+            -X POST "$GITEA_URL/api/v1/users/$GITEA_ADMIN_USER/tokens" \
             -H "Content-Type: application/json" \
             -d "{\"token_name\":\"$GITEA_TOKEN_NAME\",\"scopes\":[\"repo\",\"admin:repo_hook\",\"admin:org_hook\"]}"
           # 3. Create the demo repo
           curl -fsS -u "$GITEA_ADMIN_USER:$GITEA_ADMIN_PASSWORD" \
-            -X POST "$GITEA_URL/api/1.1/user/repos" \
+            -X POST "$GITEA_URL/api/v1/user/repos" \
             -H "Content-Type: application/json" \
             -d "{\"name\":\"$GITEA_DEMO_REPO\",\"auto_init\":true}"
           echo "Gitea admin / repo / token setup complete"
