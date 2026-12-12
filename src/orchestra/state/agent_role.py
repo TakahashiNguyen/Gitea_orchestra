@@ -17,6 +17,7 @@ class AgentRole(StrEnum):
     - REVIEWER: Code review and quality assurance
     - SECURITY: Security analysis and vulnerability assessment
     - DEVOPS: Infrastructure, deployment, and operations
+    - TEAM_LEAD: Q&A, guidance, and question answering
     """
 
     ARCHITECT = "architect"
@@ -24,3 +25,4 @@ class AgentRole(StrEnum):
     REVIEWER = "reviewer"
     SECURITY = "security"
     DEVOPS = "devops"
+    TEAM_LEAD = "team_lead"

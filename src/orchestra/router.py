@@ -20,6 +20,7 @@ from src.orchestra.agents.coder import CoderAgent
 from src.orchestra.agents.devops import DevOpsAgent
 from src.orchestra.agents.reviewer import ReviewerAgent
 from src.orchestra.agents.security import SecurityAgent
+from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.proposer import SolutionProposer
 from src.orchestra.sandbox.main_executor import SandboxExecutor
 from src.orchestra.state.agent_role import AgentRole
@@ -100,6 +101,7 @@ class MultiAgentSupervisor:
             AgentRole.REVIEWER: ReviewerAgent(self.skill_loader),
             AgentRole.SECURITY: SecurityAgent(self.skill_loader),
             AgentRole.DEVOPS: DevOpsAgent(self.skill_loader),
+            AgentRole.TEAM_LEAD: TeamLeadAgent(self.skill_loader),
         }
         self.proposer = SolutionProposer()
         self.executor = SandboxExecutor()
@@ -121,6 +123,7 @@ class MultiAgentSupervisor:
         workflow.add_node("reviewer", self._reviewer_node)
         workflow.add_node("security", self._security_node)
         workflow.add_node("devops", self._devops_node)
+        workflow.add_node("team_lead", self._team_lead_node)
         workflow.add_node("propose", self._propose_node)
         workflow.add_node("wait_human", self._wait_human_node)
         workflow.add_node("execute", self._execute_node)
@@ -140,6 +143,7 @@ class MultiAgentSupervisor:
                 "reviewer": "reviewer",
                 "security": "security",
                 "devops": "devops",
+                "team_lead": "team_lead",
                 "multi": "architect",  # Start with architect for multi-agent
                 "error": "error_handler",
             },
@@ -229,6 +233,11 @@ class MultiAgentSupervisor:
             "@devops": AgentRole.DEVOPS,
             "/deploy": AgentRole.DEVOPS,
             "/test": AgentRole.DEVOPS,
+            "@teamlead": AgentRole.TEAM_LEAD,
+            "@team-lead": AgentRole.TEAM_LEAD,
+            "/help": AgentRole.TEAM_LEAD,
+            "/ask": AgentRole.TEAM_LEAD,
+            "/question": AgentRole.TEAM_LEAD,
         }
 
         for trigger_key, role in single_agent_triggers.items():
@@ -344,6 +353,22 @@ class MultiAgentSupervisor:
         agent = self.agents[AgentRole.DEVOPS]
         result = await agent.run(state)
         state.agent_outputs[AgentRole.DEVOPS] = result
+        return state
+
+    async def _team_lead_node(self, state: OrchestraState) -> OrchestraState:
+        """Run Team Lead agent.
+
+        Args:
+            state: Current orchestra state.
+
+        Returns:
+            Updated orchestra state with team lead output.
+        """
+        logger.info("Running Team Lead agent")
+        state.current_agent = AgentRole.TEAM_LEAD
+        agent = self.agents[AgentRole.TEAM_LEAD]
+        result = await agent.run(state)
+        state.agent_outputs[AgentRole.TEAM_LEAD] = result
         return state
 
     async def _propose_node(self, state: OrchestraState) -> OrchestraState:

@@ -25,6 +25,7 @@ class TestAgentRole:
         assert AgentRole.REVIEWER.value == "reviewer"
         assert AgentRole.SECURITY.value == "security"
         assert AgentRole.DEVOPS.value == "devops"
+        assert AgentRole.TEAM_LEAD.value == "team_lead"
 
     def test_role_from_string(self):
         """Test creating role from string."""

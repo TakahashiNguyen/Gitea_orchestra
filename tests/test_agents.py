@@ -12,6 +12,7 @@ from src.orchestra.agents.coder import CoderAgent
 from src.orchestra.agents.devops import DevOpsAgent
 from src.orchestra.agents.reviewer import ReviewerAgent
 from src.orchestra.agents.security import SecurityAgent
+from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
@@ -131,6 +132,13 @@ class TestBaseAgent:
         agent = DevOpsAgent(mock_skill_loader)
         assert agent.role == AgentRole.DEVOPS
         assert agent.role.value == "devops"
+
+    def test_team_lead_agent_initialization(self, mock_skill_loader):
+        """Test Team Lead agent initialization."""
+        agent = TeamLeadAgent(mock_skill_loader)
+        assert agent.role == AgentRole.TEAM_LEAD
+        assert agent.role.value == "team_lead"
+        assert "Team Lead" in agent.system_prompt
 
     @pytest.mark.asyncio
     async def test_architect_agent_build_task_prompt(self, mock_skill_loader, sample_state):
