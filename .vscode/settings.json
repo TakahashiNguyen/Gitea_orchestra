@@ -1,5 +1,15 @@
 {
     "files.exclude": {
-        "**/venv": true
+        "**/*venv*": true,
+        "**/__pycache__": true,
+        "**/.*_cache": true
+    },
+    "python-envs.defaultEnvManager": "ms-python.python:venv",
+    "chat.mcp.serverSampling": {
+        "Gitea_orchestra/.mcp.json: docker": {
+            "allowedModels": [
+                "copilot/auto"
+            ]
+        }
     }
 }

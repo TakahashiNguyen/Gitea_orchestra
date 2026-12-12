@@ -1,0 +1,456 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  PYTHON_VERSION: "3.12"
+  POETRY_VERSION: "1.8.2"
+  # Runner's git client must match the Gitea server's object format (sha256);
+  # without this every checkout fails with "mismatched algorithms: client sha1; server sha256"
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: "init.defaultObjectFormat"
+  GIT_CONFIG_VALUE_0: "sha256"
+  GIT_CONFIG_KEY_1: "init.objectFormat"
+  GIT_CONFIG_VALUE_1: "sha256"
+
+jobs:
+  lint-and-type-check:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install ruff mypy pytest pytest-asyncio pytest-cov
+
+      - name: Run Ruff (linting)
+        run: |
+          ruff check src/ tests/
+          ruff format --check src/ tests/
+
+      - name: Run MyPy (type checking)
+        run: |
+          mypy src/
+
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install pytest pytest-asyncio pytest-cov httpx
+
+      - name: Run unit tests
+        env:
+          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
+          OPENAI_API_KEY: sk-test-key
+          OPENAI_MODEL: gpt-4o
+          LOG_LEVEL: DEBUG
+          SANDBOX_RUNTIME: runsc
+          SANDBOX_WORKSPACE: /tmp/workspace
+          SANDBOX_TIMEOUT: 300
+          SANDBOX_MEMORY: 512M
+          SANDBOX_CPUS: 1.0
+          SANDBOX_KEEP_ON_FAILURE: false
+          LOG_FORMAT: json
+          OTEL_ENABLED: false
+          OTEL_CONSOLE_EXPORT: false
+          REDIS_URL: redis://localhost:6379/0
+          GITEA_URL: http://localhost:3000
+          GITEA_TOKEN: test-token
+          RUNNER_HOST: 0.0.0.0
+          RUNNER_PORT: 8080
+          WORKSPACE_ROOT: /workspace
+          SKILLS_DIR: /app/skills
+        run: |
+          # e2e tests import playwright (not installed here) and need a live Gitea; skip collecting them
+          pytest tests/ --ignore=tests/e2e -v --tb=short --cov=src --cov-report=term-missing --cov-report=xml
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 3
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install pytest pytest-asyncio pytest-cov httpx
+
+      - name: Run integration tests
+        env:
+          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
+          OPENAI_API_KEY: sk-test-key
+          OPENAI_MODEL: gpt-4o
+          LOG_LEVEL: DEBUG
+          SANDBOX_RUNTIME: runsc
+          SANDBOX_WORKSPACE: /tmp/workspace
+          SANDBOX_TIMEOUT: 300
+          SANDBOX_MEMORY: 512M
+          SANDBOX_CPUS: 1.0
+          SANDBOX_KEEP_ON_FAILURE: false
+          LOG_FORMAT: json
+          OTEL_ENABLED: false
+          OTEL_CONSOLE_EXPORT: false
+          REDIS_URL: redis://localhost:6379/0
+          GITEA_URL: http://localhost:3000
+          GITEA_TOKEN: test-token
+          RUNNER_HOST: 0.0.0.0
+          RUNNER_PORT: 8080
+          WORKSPACE_ROOT: /workspace
+          SKILLS_DIR: /app/skills
+        run: |
+          # e2e tests import playwright (not installed here) and need a live Gitea; skip collecting them
+          pytest tests/ --ignore=tests/e2e -v --tb=short -k "not unit" --cov=src --cov-report=term-missing
+
+  docker-build:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build runner image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: ai-orchestra-runner:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Test runner image
+        run: |
+          # src/config.py validates Settings on import, so the bare container needs placeholder envs
+          docker run --rm \
+            -e GITEA_WEBHOOK_SECRET=test-webhook-secret-32-chars-long \
+            -e GITEA_RUNNER_TOKEN=test-runner-token-16-chars \
+            -e OPENAI_API_KEY=sk-test-key \
+            -e OPENAI_WEBHOOK_SECRET=test-openai-webhook-secret-32-chars-long \
+            ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
+
+  docker-compose:
+    name: Docker Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Validate docker-compose.yml
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+
+      - name: Check required env vars in .env.example
+        run: |
+          required_vars=(
+            "GITEA_DOMAIN"
+            "GITEA_ROOT_URL"
+            "GITEA_SECRET_KEY"
+            "GITEA_INTERNAL_TOKEN"
+            "GITEA_RUNNER_TOKEN"
+            "GITEA_WEBHOOK_SECRET"
+            "OPENAI_API_KEY"
+            "OPENAI_MODEL"
+            "LOG_LEVEL"
+            "SANDBOX_RUNTIME"
+            "SANDBOX_WORKSPACE"
+            "SANDBOX_TIMEOUT"
+            "SANDBOX_MEMORY"
+            "SANDBOX_CPUS"
+            "SANDBOX_KEEP_ON_FAILURE"
+            "LOG_FORMAT"
+            "OTEL_ENABLED"
+            "OTEL_CONSOLE_EXPORT"
+            "REDIS_URL"
+          )
+          for var in "${required_vars[@]}"; do
+            if ! grep -q "^${var}=" .env.example; then
+              echo "Missing required variable: $var"
+              exit 1
+            fi
+          done
+          echo "All required variables present in .env.example"
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install bandit
+          # safety lives in an isolated venv: its authlib->httpx2 stack collides with the
+          # project's httpx in the main env and crashes `safety check`
+          python -m venv /tmp/safety-venv
+          /tmp/safety-venv/bin/pip install --quiet --upgrade pip safety
+
+      - name: Run Bandit (security linting)
+        run: |
+          bandit -r src/ -f json -o bandit-report.json || true
+          bandit -r src/ -ll
+
+      - name: Run Safety (dependency vulnerability scan)
+        # Strict gate: any vulnerability in the installed dependencies fails the job.
+        # Scan the main env's resolved tree via pip freeze; safety runs from its isolated venv.
+        run: |
+          pip freeze > /tmp/project-deps.txt
+          /tmp/safety-venv/bin/safety check --json --save-json safety-report.json -r /tmp/project-deps.txt
+
+  e2e-tests:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    services:
+      gitea:
+        image: gitea/gitea:28.4
+        env:
+          GITEA__database__DB_TYPE: sqlite3
+          GITEA__server__ROOT_URL: http://localhost:3000/
+          GITEA__security__INSTALL_LOCK: "true"
+          # Deterministic first-user bootstrap: open registration, no email/captcha gates
+          GITEA__service__REGISTER_ENABLED: "true"
+          GITEA__service__REGISTER_EMAIL_CONFIRM: "false"
+          GITEA__service__REGISTER_CAPTCHA_ENABLED: "false"
+        ports:
+          - 3000:3000
+        options: >-
+          --health-cmd "curl -f http://localhost:3000/api/healthz || exit 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+          cache-dependency-path: pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install pytest pytest-asyncio httpx pytest-playwright-asyncio==0.10.0 playwright==1.66.0
+
+      - name: Install headless Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Create Gitea admin user, demo repo and runner token
+        # Gitea has no REST sign-up API, so the first user (auto-promoted to site
+        # admin) is created through the web sign-up form: cookie jar + __csrf.
+        env:
+          GITEA_URL: http://localhost:3000
+          GITEA_ADMIN_USER: gitea_admin
+          GITEA_ADMIN_PASSWORD: admin123
+          GITEA_DEMO_REPO: ai-orchestra-demo
+          GITEA_TOKEN_NAME: ai-orchestra-runner
+        run: |
+          set -e
+          # 1. Sign up the first user (first user becomes site admin)
+          curl -fsSL -c /tmp/gitea-cookies "$GITEA_URL/user/sign_up" -o /tmp/gitea-signup.html
+          csrf=$(sed -n 's/.*name="__csrf" value="\([^"]*\)".*/\1/p' /tmp/gitea-signup.html | head -n1)
+          if [ -z "$csrf" ]; then
+            echo "CSRF token not found in sign-up page:"; cat /tmp/gitea-signup.html; exit 1
+          fi
+          curl -fsS -b /tmp/gitea-cookies -c /tmp/gitea-cookies -o /dev/null \
+            -X POST "$GITEA_URL/user/sign_up" \
+            --data-urlencode "user_name=$GITEA_ADMIN_USER" \
+            --data-urlencode "password=$GITEA_ADMIN_PASSWORD" \
+            --data-urlencode "password2=$GITEA_ADMIN_PASSWORD" \
+            --data-urlencode "email=admin@example.com" \
+            --data-urlencode "__csrf=$csrf"
+          # 2. Create the runner access token (repo + admin hook scopes); also proves
+          #    step 1 succeeded, since basic auth 401s otherwise
+          curl -fsS -u "$GITEA_ADMIN_USER:$GITEA_ADMIN_PASSWORD" \
+            -X POST "$GITEA_URL/api/v1/users/$GITEA_ADMIN_USER/tokens" \
+            -H "Content-Type: application/json" \
+            -d "{\"token_name\":\"$GITEA_TOKEN_NAME\",\"scopes\":[\"repo\",\"admin:repo_hook\",\"admin:org_hook\"]}"
+          # 3. Create the demo repo
+          curl -fsS -u "$GITEA_ADMIN_USER:$GITEA_ADMIN_PASSWORD" \
+            -X POST "$GITEA_URL/api/v1/user/repos" \
+            -H "Content-Type: application/json" \
+            -d "{\"name\":\"$GITEA_DEMO_REPO\",\"auto_init\":true}"
+          echo "Gitea admin / repo / token setup complete"
+
+      - name: Run e2e tests
+        env:
+          GITEA_URL: http://localhost:3000
+          GITEA_ADMIN_USER: gitea_admin
+          GITEA_ADMIN_PASSWORD: admin123
+          GITEA_DEMO_REPO: ai-orchestra-demo
+          GITEA_TOKEN_NAME: ai-orchestra-runner
+          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
+          GITEA_RUNNER_TOKEN: test-runner-token-16-chars
+          OPENAI_API_KEY: sk-test-key
+          OPENAI_WEBHOOK_SECRET: test-openai-webhook-secret-32-chars-long
+          OTEL_ENABLED: "false"
+        run: |
+          # Headless Chromium is the default on Linux; no --browser flags needed
+          pytest tests/e2e -v --tb=short
+
+  semantic-release:
+    name: Semantic Release
+    runs-on: ubuntu-latest
+    needs:
+      - lint-and-type-check
+      - unit-tests
+      - integration-tests
+      - docker-build
+      - docker-compose
+      - security-scan
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch all commits for semantic-release analysis
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install semantic-release plugins
+        # Plugins listed in .releaserc.yaml, not bundled with the semantic-release core
+        run: npm install --no-save @semantic-release/changelog @semantic-release/release-notes-generator @semantic-release/github
+
+      - name: Run semantic-release
+        run: npx -y semantic-release@19 --ci
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional: Publish to PyPI
+          # PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+
+      - name: Upload release assets
+        # Upload the changelog when this run produced a release
+        id: check-release
+        run: |
+          if git show --name-only --format="" HEAD | grep -qx CHANGELOG.md; then
+            echo "new_release_published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "new_release_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload release assets
+        if: steps.check-release.outputs.new_release_published == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-info
+          path: |
+            CHANGELOG.md
+            .releaserc.yaml
+          retention-days: 30
+
+  notify:
+    name: Notify on Failure
+    runs-on: ubuntu-latest
+    needs:
+      - lint-and-type-check
+      - unit-tests
+      - integration-tests
+      - docker-build
+      - docker-compose
+      - security-scan
+      - e2e-tests
+    if: failure()
+    steps:
+      - name: Send failure notification
+        run: |
+          echo "CI pipeline failed. Check GitHub Actions for details."
+          # Add your notification logic here (Slack, email, etc.)
