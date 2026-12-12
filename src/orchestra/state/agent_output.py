@@ -5,12 +5,11 @@ Output from an agent in the orchestra workflow.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-if TYPE_CHECKING:
-    from src.orchestra.state.agent_role import AgentRole
+from src.orchestra.state.agent_role import AgentRole
 
 
 class AgentOutput(BaseModel):
@@ -33,3 +32,7 @@ class AgentOutput(BaseModel):
     artifacts: dict[str, Any] = Field(default_factory=dict)
     confidence: float = Field(ge=0.0, le=1.0, default=0.8)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+# Rebuild model to resolve forward references
+AgentOutput.model_rebuild()

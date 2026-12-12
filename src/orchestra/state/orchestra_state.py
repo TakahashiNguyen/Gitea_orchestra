@@ -7,16 +7,15 @@ from webhook event through agent analysis to execution.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-if TYPE_CHECKING:
-    from src.orchestra.state.agent_output import AgentOutput
-    from src.orchestra.state.agent_role import AgentRole
-    from src.orchestra.state.execution_result import ExecutionResult
-    from src.orchestra.state.solution_proposal import SolutionProposal
-    from src.webhook.models import AnyPayload
+from src.orchestra.state.agent_output import AgentOutput
+from src.orchestra.state.agent_role import AgentRole
+from src.orchestra.state.execution_result import ExecutionResult
+from src.orchestra.state.solution_proposal import SolutionProposal
+from src.webhook.models import AnyPayload
 
 
 class OrchestraState(BaseModel):
@@ -78,3 +77,7 @@ class OrchestraState(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     model_config = {"arbitrary_types_allowed": True}
+
+
+# Rebuild model to resolve forward references
+OrchestraState.model_rebuild()

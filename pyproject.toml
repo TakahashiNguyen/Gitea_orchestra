@@ -42,8 +42,8 @@ dev = [
     "pytest-asyncio==0.23.3",
     "pytest-cov==5.0.0",
     "pytest-mock==3.14.0",
-    "pytest-playwright==0.4.2",
-    "playwright==1.44.0",
+    "pytest-playwright-asyncio==0.10.0",
+    "playwright==1.66.0",
     "ruff==0.4.0",
     "mypy==1.10.0",
     "types-python-dotenv==1.0.0",
@@ -80,6 +80,7 @@ module = [
     "cryptography.*",
     "prometheus_client.*",
     "opentelemetry.*",
+    "yaml",
 ]
 ignore_missing_imports = true
 
@@ -93,7 +94,7 @@ select = [
 ]
 
 ignore = [
-    "D100", "D104", "D107", "ANN101", "ANN102", "TID252",
+    "D100", "D104", "D107", "ANN101", "ANN102", "TID252", "TRY301",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -102,6 +103,14 @@ ignore = [
 # Pydantic resolves field annotations at runtime, so `datetime` must be a
 # runtime import here even though it is only used in annotations (TCH003).
 "src/webhook/models.py" = ["TCH003"]
+# AgentRole used as runtime type annotation in Pydantic model fields (TC001)
+"src/orchestra/state/solution_proposal.py" = ["TC001"]
+# AgentRole used as runtime type annotation in Pydantic model fields (TC001)
+"src/orchestra/state/agent_output.py" = ["TC001"]
+# AgentRole used as runtime type annotation in Pydantic model fields (TC001)
+"src/orchestra/state/orchestra_state.py" = ["TC001"]
+# Webhook processor imports inside function to break circular import
+"src/orchestra/webhook_processor.py" = ["PLC0415"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

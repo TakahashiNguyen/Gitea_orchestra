@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urljoin
 
 import httpx
 
@@ -305,8 +306,6 @@ class GiteaClient:
         Raises:
             GiteaAPIError: On HTTP error or request failure.
         """
-        from urllib.parse import urljoin
-
         url = urljoin(self.base_url + "/", path.lstrip("/"))
         try:
             response = await self.client.request(method, url, **kwargs)  # type: ignore[arg-type]

@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 # Add project root to path so we can import src as a package
@@ -20,6 +21,7 @@ os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long
 os.environ.setdefault("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
 os.environ.setdefault("OPENAI_API_KEY", "sk-test-key")
 os.environ.setdefault("OPENAI_MODEL", "gpt-4o")
+os.environ.setdefault("OPENAI_WEBHOOK_SECRET", "test-openai-webhook-secret-32-chars-long")
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
 os.environ.setdefault("SANDBOX_RUNTIME", "runsc")
 os.environ.setdefault("SANDBOX_WORKSPACE", "/tmp/workspace")
@@ -71,7 +73,7 @@ def app(mock_settings):
     return app
 
 
-@pytest.fixture
+@pytest_asyncio.fixture
 async def async_client(app):
     """Create async HTTP client for testing."""
     transport = ASGITransport(app=app)
@@ -79,6 +81,16 @@ async def async_client(app):
         transport=transport, base_url="http://test", follow_redirects=True
     ) as client:
         yield client
+
+# REPLACED
+# @pytest.fixture(scope="session")
+# async def async_client(app):
+#     """Create async HTTP client for testing."""
+#     transport = ASGITransport(app=app)
+#     async with AsyncClient(
+#         transport=transport, base_url="http://test", follow_redirects=True
+#     ) as client:
+#         yield client
 
 
 @pytest.fixture

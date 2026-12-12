@@ -19,6 +19,7 @@ class TestConfig:
             {
                 "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
                 "OPENAI_API_KEY": "sk-test-key",
+                "OPENAI_WEBHOOK_SECRET": "test-openai-webhook-secret-32-chars-long",
                 "LOG_LEVEL": "DEBUG",
             },
         ):
@@ -40,6 +41,8 @@ class TestConfig:
             {
                 "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
                 "OPENAI_API_KEY": "sk-test-key",
+                "OPENAI_WEBHOOK_SECRET": "test-openai-webhook-secret-32-chars-long",
+                "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
             },
             clear=True,
         ):
@@ -66,6 +69,7 @@ class TestConfig:
             {
                 "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
                 "OPENAI_API_KEY": "sk-test-key",
+                "OPENAI_WEBHOOK_SECRET": "test-openai-webhook-secret-32-chars-long",
                 "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
             },
             clear=True,
@@ -80,7 +84,6 @@ class TestConfig:
 
     def test_settings_missing_required(self):
         """Test that missing required settings raise validation error."""
-        # Create a temporary empty .env file for testing
         import tempfile
         import os
 
@@ -88,26 +91,14 @@ class TestConfig:
             temp_env = f.name
 
         try:
-            # Patch the env_file to use our empty temp file
             with patch.dict(os.environ, {}, clear=True):
-                import importlib
-                import src.config
-
-                importlib.reload(src.config)
-                from src.config import Settings, get_settings
-
-                # Clear the lru_cache
-                get_settings.cache_clear()
-
-                # Override the model_config to use our empty env file
-                original_config = Settings.model_config
-                Settings.model_config = Settings.model_config.copy()
-                Settings.model_config["env_file"] = temp_env
-
-                # GITEA_WEBHOOK_SECRET and OPENAI_API_KEY are required (no defaults)
-                # GITEA_RUNNER_TOKEN is also required
+                # When reload runs, src.config executes Settings() at module level.
+                # Since required env vars are missing, reload itself or Settings() raises ValidationError.
                 with pytest.raises(ValidationError):
-                    Settings()
+                    import importlib
+                    import src.config
+
+                    importlib.reload(src.config)
         finally:
             # Clean up
             if os.path.exists(temp_env):

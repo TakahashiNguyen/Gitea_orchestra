@@ -25,6 +25,7 @@ from src.observability.metrics import init_metrics, metrics_endpoint
 from src.observability.tracing import setup_tracing
 from src.orchestra.router import router as orchestra_router
 from src.webhook.handler import router as webhook_router
+from src.webhook.openai_hook import router as openai_webhook_router
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -62,6 +63,7 @@ app = FastAPI(
 
 # Include routers
 app.include_router(webhook_router, prefix="/webhook", tags=["webhook"])
+app.include_router(openai_webhook_router, prefix="/openai/webhook", tags=["openai-webhook"])
 app.include_router(orchestra_router, prefix="/orchestra", tags=["orchestra"])
 
 

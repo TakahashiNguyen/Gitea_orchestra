@@ -5,10 +5,10 @@ Types of trigger commands that can initiate the orchestra workflow.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class TriggerType(str, Enum):
+class TriggerType(StrEnum):
     """Types of trigger commands.
 
     - MENTION: Triggered by @mention in issue/PR comments

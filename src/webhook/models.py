@@ -7,13 +7,13 @@ All models use strict typing with full type annotations and Google-style docstri
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 
-class GiteaEventType(str, Enum):
+class GiteaEventType(StrEnum):
     """Gitea webhook event types.
 
     Values:
@@ -35,7 +35,7 @@ class GiteaEventType(str, Enum):
     RELEASE = "release"
 
 
-class ActionType(str, Enum):
+class ActionType(StrEnum):
     """Action types for issue/PR events.
 
     Values:

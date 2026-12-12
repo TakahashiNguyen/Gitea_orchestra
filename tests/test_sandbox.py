@@ -155,11 +155,20 @@ class TestSandboxRunner:
             script_path = sandbox_dir / script_name
             script_path.write_text("#!/bin/bash\necho hello")
 
-            result = await runner.run(sandbox_dir, script_name, dry_run=True)
+            with patch(
+                "src.orchestra.sandbox.runner.asyncio.create_subprocess_exec",
+                new_callable=AsyncMock,
+            ) as mock_subprocess:
+                mock_process = AsyncMock()
+                mock_process.returncode = 0
+                mock_process.communicate = AsyncMock(return_value=(b"hello\n", b""))
+                mock_subprocess.return_value = mock_process
 
-            assert result.success is True
-            assert result.dry_run is True
-            assert "hello" in result.output
+                result = await runner.run(sandbox_dir, script_name, dry_run=True)
+
+                assert result.success is True
+                assert result.dry_run is True
+                assert "hello" in result.output
 
 
 class TestSandboxExecutor:

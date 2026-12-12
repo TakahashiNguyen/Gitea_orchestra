@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import httpx
 
-from src.gitea_client.client import GiteaClient
+from src.gitea_client.client import GiteaClient, ListIssuesParams, ListPRsParams
 
 
 class TestGiteaClient:
@@ -129,7 +129,8 @@ class TestGiteaClient:
                 ]
                 mock_request.return_value = mock_response
 
-                result = await client.list_issues("owner", "repo", state="open")
+                params = ListIssuesParams(owner="owner", repo="repo", state="open")
+                result = await client.list_issues(params)
 
                 assert len(result) == 2
                 assert result[0]["title"] == "Issue 1"
@@ -169,7 +170,8 @@ class TestGiteaClient:
                 ]
                 mock_request.return_value = mock_response
 
-                result = await client.list_prs("owner", "repo", state="open")
+                params = ListPRsParams(owner="owner", repo="repo", state="open")
+                result = await client.list_prs(params)
 
                 assert len(result) == 2
                 assert result[0]["title"] == "PR 1"

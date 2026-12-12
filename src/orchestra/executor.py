@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -145,7 +146,7 @@ class SandboxExecutor:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await proc.communicate()
+        _stdout, stderr = await proc.communicate()
 
         if proc.returncode != 0:
             # Try with token authentication
@@ -160,7 +161,7 @@ class SandboxExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout, stderr = await proc.communicate()
+            _stdout, stderr = await proc.communicate()
 
             if proc.returncode != 0:
                 raise RuntimeError(_MSG_CLONE_FAILED + stderr.decode())
@@ -407,8 +408,6 @@ class SandboxExecutor:
         Returns:
             ExecutionResult with outcome.
         """
-        import time
-
         start_time = time.time()
 
         # Determine which script to run

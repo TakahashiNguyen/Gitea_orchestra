@@ -12,10 +12,14 @@ from httpx import ASGITransport, AsyncClient
 class TestOrchestraRouter:
     """Tests for orchestra router endpoints."""
 
+    @pytest.fixture(autouse=True)
+    def set_client(self, async_client):
+        self.async_client = async_client
+
     @pytest.mark.asyncio
-    async def test_orchestra_health_endpoint(self, async_client):
+    async def test_orchestra_health_endpoint(self):
         """Test orchestra health endpoint."""
-        response = await async_client.get("/orchestra/health")
+        response = await self.async_client.get("/orchestra/health")
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"

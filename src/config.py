@@ -45,6 +45,7 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
+_MSG_OPENAI_WEBHOOK_SECRET: str = "OPENAI_WEBHOOK_SECRET must be at least 32 characters"
 
 
 # Named constants for configuration validation.
@@ -70,6 +71,7 @@ _MAX_RETRIES: int = 10
 _MIN_RETRY_DELAY: float = 0.1
 _MAX_RETRY_DELAY: float = 60.0
 _VALID_LOG_FORMATS: frozenset[str] = frozenset({"json", "console"})
+_MIN_WEBHOOK_SECRET_LENGTH_OPENAI: int = 32
 
 
 class Settings(BaseSettings):
@@ -181,6 +183,13 @@ class Settings(BaseSettings):
     OPENAI_ORG_ID: Annotated[
         str | None,
         Field(default=None, description="OpenAI Organization ID (optional)"),
+    ]
+    OPENAI_WEBHOOK_SECRET: Annotated[
+        str,
+        Field(
+            default="",
+            description="OpenAI webhook secret for HMAC verification (minimum 32 characters)",
+        ),
     ]
 
     # Redis Configuration
@@ -323,6 +332,14 @@ class Settings(BaseSettings):
         """Validate OpenAI API key format."""
         if not v.startswith(_OPENAI_KEY_PREFIX):
             raise SettingsValidationError(_MSG_OPENAI_KEY)
+        return v
+
+    @field_validator("OPENAI_WEBHOOK_SECRET")
+    @classmethod
+    def validate_openai_webhook_secret(cls, v: str) -> str:
+        """Validate OpenAI webhook secret has minimum length."""
+        if len(v) < _MIN_WEBHOOK_SECRET_LENGTH_OPENAI:
+            raise SettingsValidationError(_MSG_OPENAI_WEBHOOK_SECRET)
         return v
 
     @field_validator("REDIS_URL")

@@ -5,10 +5,10 @@ Available agent roles in the orchestra workflow.
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class AgentRole(str, Enum):
+class AgentRole(StrEnum):
     """Available agent roles in the orchestra.
 
     Each role represents a specialized agent with distinct responsibilities:
