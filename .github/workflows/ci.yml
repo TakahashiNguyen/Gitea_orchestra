@@ -18,8 +18,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          # Fetch all commits for semantic-release analysis
-          fetch-depth: 0
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -49,6 +49,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -111,6 +114,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -156,6 +162,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -181,6 +190,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Validate docker-compose.yml
         run: |
@@ -223,6 +235,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -253,6 +268,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - name: Check docs structure
         run: |
