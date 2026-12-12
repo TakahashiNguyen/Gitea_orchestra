@@ -2,10 +2,13 @@
 Tests for configuration module.
 """
 
+import importlib
 import os
+import tempfile
 from unittest.mock import patch
 
 import pytest
+import src.config
 from pydantic import ValidationError
 
 
@@ -24,9 +27,6 @@ class TestConfig:
             },
         ):
             # Re-import to pick up new env vars
-            import importlib
-            import src.config
-
             importlib.reload(src.config)
             from src.config import settings
 
@@ -46,9 +46,6 @@ class TestConfig:
             },
             clear=True,
         ):
-            import importlib
-            import src.config
-
             importlib.reload(src.config)
             from src.config import settings
 
@@ -74,9 +71,6 @@ class TestConfig:
             },
             clear=True,
         ):
-            import importlib
-            import src.config
-
             importlib.reload(src.config)
             from src.config import settings
 
@@ -84,9 +78,6 @@ class TestConfig:
 
     def test_settings_missing_required(self):
         """Test that missing required settings raise validation error."""
-        import tempfile
-        import os
-
         with tempfile.NamedTemporaryFile(mode="w", suffix=".env", delete=False) as f:
             temp_env = f.name
 
@@ -95,9 +86,6 @@ class TestConfig:
                 # When reload runs, src.config executes Settings() at module level.
                 # Since required env vars are missing, reload itself or Settings() raises ValidationError.
                 with pytest.raises(ValidationError):
-                    import importlib
-                    import src.config
-
                     importlib.reload(src.config)
         finally:
             # Clean up

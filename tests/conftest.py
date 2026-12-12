@@ -2,6 +2,9 @@
 Pytest configuration and fixtures for AI Orchestra Runner tests.
 """
 
+import hashlib
+import hmac
+import json
 import os
 import sys
 from pathlib import Path
@@ -68,9 +71,9 @@ def mock_settings():
 @pytest.fixture
 def app(mock_settings):
     """Create FastAPI app for testing."""
-    from src.main import app
+    from src.main import app as fastapi_app
 
-    return app
+    return fastapi_app
 
 
 @pytest_asyncio.fixture
@@ -81,16 +84,6 @@ async def async_client(app):
         transport=transport, base_url="http://test", follow_redirects=True
     ) as client:
         yield client
-
-# REPLACED
-# @pytest.fixture(scope="session")
-# async def async_client(app):
-#     """Create async HTTP client for testing."""
-#     transport = ASGITransport(app=app)
-#     async with AsyncClient(
-#         transport=transport, base_url="http://test", follow_redirects=True
-#     ) as client:
-#         yield client
 
 
 @pytest.fixture
@@ -310,9 +303,6 @@ def sample_pr_payload():
 @pytest.fixture
 def webhook_headers():
     """Generate valid webhook headers with HMAC signature."""
-    import hmac
-    import hashlib
-    import json
 
     def _make_headers(payload: dict, secret: str = "test-webhook-secret-32-chars-long") -> dict:
         body = json.dumps(payload).encode()

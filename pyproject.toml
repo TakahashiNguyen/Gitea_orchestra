@@ -48,6 +48,9 @@ dev = [
     "mypy==1.10.0",
     "types-python-dotenv==1.0.0",
     "types-PyYAML==6.0.12",
+    "semantic-release==2.42.0",
+    "colorama==0.4.6",
+    "Jinja2==3.1.3",
 ]
 
 [tool.setuptools.packages.find]
@@ -98,7 +101,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["D100", "D101", "D102", "D103", "D104", "D107", "D200", "D212", "ANN101", "ANN102", "ANN201", "ANN001", "ARG001", "I001", "S101", "F401", "PLR2004", "B017", "F841", "SIM117", "PTH110", "PTH108"]
+"tests/*" = ["D100", "D101", "D102", "D103", "D104", "D107", "D200", "D212", "ANN101", "ANN102", "ANN201", "ANN001", "ARG001", "I001", "S101", "F401", "PLR2004", "B017", "F841", "SIM117", "PTH110", "PTH108", "PLC0415", "E501", "PLR0913", "PLR0917", "W292"]
 "src/config.py" = ["TID251"]
 # Pydantic resolves field annotations at runtime, so `datetime` must be a
 # runtime import here even though it is only used in annotations (TCH003).
