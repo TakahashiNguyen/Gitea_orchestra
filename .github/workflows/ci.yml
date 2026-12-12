@@ -9,6 +9,13 @@ on:
 env:
   PYTHON_VERSION: "3.12"
   POETRY_VERSION: "1.8.2"
+  # Runner's git client must match the Gitea server's object format (sha256);
+  # without this every checkout fails with "mismatched algorithms: client sha1; server sha256"
+  GIT_CONFIG_COUNT: "2"
+  GIT_CONFIG_KEY_0: "init.defaultObjectFormat"
+  GIT_CONFIG_VALUE_0: "sha256"
+  GIT_CONFIG_KEY_1: "init.objectFormat"
+  GIT_CONFIG_VALUE_1: "sha256"
 
 jobs:
   lint-and-type-check:
