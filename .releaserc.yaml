@@ -1,0 +1,68 @@
+# Semantic Release Configuration for Gitea Orchestra
+#
+# Automates version bumping, CHANGELOG generation, and GitHub releases
+# based on conventional commits.
+#
+# Usage: npx semantic-release (or via GitHub Actions)
+#
+# Required GitHub token with:
+# - contents: write (to create releases and tags)
+# - issues: write (optional, for linking issues)
+
+branches:
+  - main
+  - develop
+
+plugins:
+  # Analyze commits to determine version bump
+  - "@semantic-release/commit-analyzer"
+  # Generate release notes from commits
+  - "@semantic-release/release-notes-generator"
+  # Update CHANGELOG.md
+  - "@semantic-release/changelog"
+  # Publish to GitHub Releases
+  - "@semantic-release/github"
+    # GitHub token (provided via GITHUB_TOKEN env var)
+  # Optional: Publish to npm (not used for Python)
+  # - "@semantic-release/npm"
+
+# Configuration
+repositoryUrl: "https://github.com/TakahashiNg/Gitea_orchestra"
+
+# Commit message format (conventional commits)
+commitAnalyzer:
+  # Use conventional commits format
+  preset: "conventionalcommits"
+  # Custom parser options
+  parserOpts:
+    noteKeywords:
+      - "BREAKING CHANGE"
+      - "BREAKING CHANGES"
+      - "BREAKING"
+
+# Release notes generation
+releaseNotes:
+  # Use conventional commits format
+  preset: "conventionalcommits"
+  # Include commit links in release notes
+  writerOpts:
+    commitGroupsSort: "title"
+    commitsSort: ["scope", "subject"]
+    noteKeywords:
+      - "BREAKING CHANGE"
+      - "BREAKING CHANGES"
+      - "BREAKING"
+
+# CHANGELOG configuration
+changelog:
+  # Path to CHANGELOG file
+  changelogFile: "CHANGELOG.md"
+  # Preserve existing CHANGELOG content
+  preserveExisting: true
+
+# GitHub release configuration
+github:
+  # Use the repository from package.json or git remote
+  # assetPaths:
+  #   - "dist/*.whl"
+  #   - "dist/*.tar.gz"

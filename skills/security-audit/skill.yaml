@@ -1,0 +1,28 @@
+name: security-audit
+version: 1.0.0
+description: Security vulnerability scanning and compliance checking for code and infrastructure
+author: AI Orchestra Team
+category: security
+tags:
+  - security
+  - vulnerability
+  - audit
+  - compliance
+  - owasp
+  - sast
+  - dast
+  - secrets
+compatible_agents:
+  - security
+  - devops
+  - reviewer
+triggers:
+  - "/security"
+  - "@security"
+  - "vulnerability"
+  - "security audit"
+  - "compliance"
+  - "owasp"
+  - "secrets"
+dependencies: []
+config_schema: {}

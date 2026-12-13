@@ -1,0 +1,239 @@
+"""Base Agent Class.
+
+Abstract base class for all specialized agents.
+All classes and functions use strict typing with full type annotations and Google-style docstrings.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
+
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+from pydantic.v1 import SecretStr as V1SecretStr
+
+from src.config import settings
+from src.observability.logging import get_logger
+from src.orchestra.state.agent_output import AgentOutput
+
+if TYPE_CHECKING:
+    from src.orchestra.state.agent_role import AgentRole
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.skills.loader import SkillLoader
+    from src.webhook.models import AnyPayload
+
+logger = get_logger(__name__)
+
+
+class BaseAgent(ABC):
+    """Base class for all specialized agents.
+
+    Attributes:
+        role: The agent's role.
+        skill_loader: Skill loader instance.
+        model_name: LLM model name.
+        temperature: LLM temperature.
+    """
+
+    def __init__(
+        self,
+        role: AgentRole,
+        skill_loader: SkillLoader,
+        model: str | None = None,
+        temperature: float = 0.3,
+    ) -> None:
+        """Initialize the base agent.
+
+        Args:
+            role: Agent role.
+            skill_loader: Skill loader instance.
+            model: LLM model name. Defaults to settings.OPENAI_MODEL.
+            temperature: LLM temperature.
+        """
+        self.role = role
+        self.skill_loader = skill_loader
+        self.model_name = model or settings.OPENAI_MODEL
+        self.temperature = temperature
+        self._llm: ChatOpenAI | None = None
+        self._loaded_skills: list[str] = []
+        self._skill_context: str = ""
+
+    @property
+    def llm(self) -> ChatOpenAI:
+        """Lazy initialization of LLM.
+
+        Returns:
+            ChatOpenAI instance.
+        """
+        if self._llm is None:
+            self._llm = ChatOpenAI(
+                model=self.model_name,
+                temperature=self.temperature,
+                api_key=V1SecretStr(settings.OPENAI_API_KEY),
+                max_tokens=4000,
+            )
+        return self._llm
+
+    @property
+    @abstractmethod
+    def system_prompt(self) -> str:
+        """System prompt defining the agent's role and behavior.
+
+        Returns:
+            System prompt string.
+        """
+        pass
+
+    @property
+    @abstractmethod
+    def skill_categories(self) -> list[str]:
+        """Categories of skills this agent can use.
+
+        Returns:
+            List of skill category strings.
+        """
+        pass
+
+    def load_skills(self, trigger: str | None, payload: AnyPayload) -> None:
+        """Load relevant skills for the current task.
+
+        Args:
+            trigger: Trigger keyword.
+            payload: Task payload.
+        """
+        self._loaded_skills = self.skill_loader.get_skills_for_agent(
+            self.role.value,
+            self.skill_categories,
+            trigger,
+            payload,
+        )
+        self._skill_context = self.skill_loader.format_skills_for_prompt(self._loaded_skills)
+        logger.info(
+            "Loaded skills for agent",
+            role=self.role.value,
+            skills=self._loaded_skills,
+        )
+
+    def _build_messages(self, state: OrchestraState) -> list[BaseMessage]:
+        """Build messages for LLM invocation.
+
+        Args:
+            state: Current orchestra state.
+
+        Returns:
+            List of messages for LLM.
+        """
+        messages: list[BaseMessage] = [SystemMessage(content=self.system_prompt)]
+
+        # Add skill context if available
+        if self._skill_context:
+            messages.append(SystemMessage(content=f"Available Skills:\n{self._skill_context}"))
+
+        # Add context from previous agents
+        if state.agent_outputs:
+            context_parts = ["Previous Agent Analyses:"]
+            for role, output in state.agent_outputs.items():
+                context_parts.append(f"\n--- {role.value.upper()} ---")
+                context_parts.append(output.analysis)
+                if output.recommendations:
+                    context_parts.append("Recommendations: " + "; ".join(output.recommendations))
+                if output.risks:
+                    context_parts.append("Risks: " + "; ".join(output.risks))
+            messages.append(HumanMessage(content="\n".join(context_parts)))
+
+        # Add current task
+        task = self._build_task_prompt(state)
+        messages.append(HumanMessage(content=task))
+
+        return messages
+
+    @abstractmethod
+    def _build_task_prompt(self, state: OrchestraState) -> str:
+        """Build the task-specific prompt for this agent.
+
+        Args:
+            state: Current orchestra state.
+
+        Returns:
+            Task prompt string.
+        """
+        pass
+
+    async def run(self, state: OrchestraState) -> AgentOutput:
+        """Run the agent and return output.
+
+        Args:
+            state: Current orchestra state.
+
+        Returns:
+            AgentOutput with analysis, recommendations, and risks.
+        """
+        logger.info("Agent starting", role=self.role.value)
+
+        try:
+            messages = self._build_messages(state)
+            response = await self.llm.ainvoke(messages)
+
+            # Parse response into structured output
+            content = response.content
+            content_str = content if isinstance(content, str) else str(content)
+            output = self._parse_response(content_str, state)
+
+        except Exception as e:
+            logger.exception("Agent failed", role=self.role.value, error=str(e))
+            return AgentOutput(
+                role=self.role,
+                analysis=f"Agent failed: {e!s}",
+                confidence=0.0,
+                metadata={"error": str(e)},
+            )
+        else:
+            logger.info("Agent completed", role=self.role.value, confidence=output.confidence)
+            return output
+
+    def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
+        """Parse LLM response into AgentOutput. Override for custom parsing.
+
+        Args:
+            content: LLM response content.
+            _state: Current orchestra state (unused in base; kept for LSP compatibility).
+
+        Returns:
+            Parsed AgentOutput.
+        """
+        # Default parsing - extract sections
+        analysis = content
+        recommendations: list[str] = []
+        risks: list[str] = []
+
+        # Simple section extraction
+        lines = content.split("\n")
+        current_section: str | None = None
+        for line in lines:
+            line_lower = line.lower().strip()
+            if "recommendation" in line_lower or "proposal" in line_lower:
+                current_section = "recommendations"
+            elif "risk" in line_lower or "concern" in line_lower:
+                current_section = "risks"
+            elif line.strip() and current_section:
+                if current_section == "recommendations":
+                    recommendations.append(line.strip())
+                elif current_section == "risks":
+                    risks.append(line.strip())
+
+        return AgentOutput(
+            role=self.role,
+            analysis=analysis,
+            recommendations=recommendations,
+            risks=risks,
+            confidence=0.8,
+        )
+
+    def get_skill_context(self) -> str:
+        """Get formatted skill context for prompts.
+
+        Returns:
+            Formatted skill context string.
+        """
+        return self._skill_context

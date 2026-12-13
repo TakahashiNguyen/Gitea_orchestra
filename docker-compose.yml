@@ -1,0 +1,122 @@
+services:
+  # Gitea Git Server with SQLite (embedded)
+  gitea:
+    image: gitea/gitea:28.4
+    container_name: gitea
+    restart: unless-stopped
+    environment:
+      - USER_UID=1000
+      - USER_GID=1000
+      - GITEA__database__DB_TYPE=sqlite3
+      - GITEA__database__PATH=/data/gitea/gitea.db
+      - GITEA__server__DOMAIN=${GITEA_DOMAIN:-localhost}
+      - GITEA__server__HTTP_PORT=3000
+      - GITEA__server__ROOT_URL=${GITEA_ROOT_URL:-http://localhost:3000/}
+      - GITEA__server__SSH_DOMAIN=${GITEA_DOMAIN:-localhost}
+      - GITEA__server__SSH_PORT=22
+      - GITEA__server__LFS_START_SERVER=true
+      - GITEA__webhook__ALLOWED_HOST_LIST=*
+      - GITEA__webhook__SKIP_TLS_VERIFY=true
+      - GITEA__webhook__DELIVER_TIMEOUT=10
+      - GITEA__webhook__PROXY_URL=
+      - GITEA__security__INSTALL_LOCK=true
+      - GITEA__security__SECRET_KEY=${GITEA_SECRET_KEY}
+      - GITEA__security__INTERNAL_TOKEN=${GITEA_INTERNAL_TOKEN}
+      - GITEA__service__DISABLE_REGISTRATION=false
+      - GITEA__service__REQUIRE_SIGNIN_VIEW=false
+      - GITEA__service__DEFAULT_KEEP_EMAIL_PRIVATE=false
+      - GITEA__service__DEFAULT_ALLOW_CREATE_ORGANIZATION=true
+      - GITEA__service__DEFAULT_ENABLE_TIMETRACKING=true
+      - GITEA__log__MODE=console
+      - GITEA__log__LEVEL=info
+    volumes:
+      - gitea-data:/data
+      - gitea-config:/etc/gitea
+    ports:
+      - "3000:3000"
+      - "2222:22"
+    networks:
+      - orchestra-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Redis for distributed locking, task queue, and pub/sub
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - orchestra-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # AI Orchestra Runner - Webhook listener & Agent Orchestrator
+  ai-orchestra-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-orchestra-runner
+    restart: unless-stopped
+    environment:
+      - PYTHONUNBUFFERED=1
+      - GITEA_URL=http://gitea:3000
+      - GITEA_TOKEN=${GITEA_RUNNER_TOKEN}
+      - GITEA_RUNNER_TOKEN=${GITEA_RUNNER_TOKEN}
+      - GITEA_WEBHOOK_SECRET=${GITEA_WEBHOOK_SECRET}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o}
+      - REDIS_URL=redis://redis:6379/0
+      - RUNNER_HOST=0.0.0.0
+      - RUNNER_PORT=8080
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - SANDBOX_RUNTIME=runsc
+      - SANDBOX_WORKSPACE=/workspace
+      - SANDBOX_TIMEOUT=300
+      - SANDBOX_MEMORY=512M
+      - SANDBOX_CPUS=1.0
+      - SANDBOX_KEEP_ON_FAILURE=false
+      - LOG_FORMAT=json
+      - OTEL_ENABLED=false
+      - OTEL_CONSOLE_EXPORT=false
+      - WORKSPACE_ROOT=/workspace
+    volumes:
+      - runner-workspace:/workspace
+      - ./skills:/app/skills:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "8080:8080"
+    networks:
+      - orchestra-network
+    depends_on:
+      gitea:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  gitea-data:
+  gitea-config:
+  redis-data:
+  runner-workspace:
+
+networks:
+  orchestra-network:
+    driver: bridge
