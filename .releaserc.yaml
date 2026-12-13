@@ -27,7 +27,7 @@ plugins:
   # - "@semantic-release/npm"
 
 # Configuration
-repositoryUrl: "https://github.com/TakahashiNg/Gitea_orchestra"
+repositoryUrl: "https://github.com/TakahashiNguyen/Gitea_orchestra"
 
 # Commit message format (conventional commits)
 commitAnalyzer:
