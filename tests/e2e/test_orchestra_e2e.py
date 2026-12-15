@@ -109,10 +109,18 @@ def _get_compose_services() -> list[dict[str, Any]]:
     )
     if result.returncode != 0:
         return []
-    try:
-        return json.loads(result.stdout) if result.stdout else []
-    except json.JSONDecodeError:
-        return []
+    # docker compose ps --format json emits NDJSON (one JSON object per line),
+    # not a single JSON array — parse each line separately.
+    services: list[dict[str, Any]] = []
+    for raw_line in result.stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            services.append(json.loads(line))
+        except json.JSONDecodeError:
+            return []
+    return services
 
 
 def _services_healthy(services: list[dict[str, Any]]) -> bool:

@@ -305,7 +305,7 @@ jobs:
       - name: Wait for services to be healthy
         run: |
           for i in {1..15}; do
-            if docker compose -f docker-compose.yml ps --format json | jq -e '.[] | select(.Service=="gitea" or .Service=="ai-orchestra-runner") | .Health == "healthy" or .Health == ""' > /dev/null; then
+            if docker compose -f docker-compose.yml ps --format json | jq -e -s 'map(select(.Service=="gitea" or .Service=="ai-orchestra-runner")) | length == 2 and all(.[]; .Health == "healthy" or .Health == "")' > /dev/null; then
               echo "All services healthy"
               break
             fi
