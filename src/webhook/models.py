@@ -6,7 +6,7 @@ All models use strict typing with full type annotations and Google-style docstri
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime  # noqa: TC003
 from enum import StrEnum
 from typing import Any
 
@@ -78,7 +78,7 @@ class User(BaseModel):
         full_name: Full name (optional).
         email: Email address (optional).
         avatar_url: Avatar image URL (optional).
-        html_url: Profile page URL.
+        html_url: Profile page URL (optional in webhook payloads).
         type: User type (typically "User").
         site_admin: Whether user is a site administrator.
     """
@@ -88,7 +88,7 @@ class User(BaseModel):
     full_name: str | None = None
     email: str | None = None
     avatar_url: str | None = None
-    html_url: str
+    html_url: str | None = None
     type: str = "User"
     site_admin: bool = False
 
@@ -102,13 +102,13 @@ class Repository(BaseModel):
         full_name: Full name (owner/repo).
         description: Repository description (optional).
         private: Whether repository is private.
-        html_url: Repository web URL.
-        clone_url: HTTPS clone URL.
-        ssh_url: SSH clone URL.
+        html_url: Repository web URL (optional in webhook payloads).
+        clone_url: HTTPS clone URL (optional in webhook payloads).
+        ssh_url: SSH clone URL (optional in webhook payloads).
         default_branch: Default branch name.
-        owner: Repository owner.
-        created_at: Creation timestamp.
-        updated_at: Last update timestamp.
+        owner: Repository owner (can be string login in webhook payloads).
+        created_at: Creation timestamp (optional in webhook payloads).
+        updated_at: Last update timestamp (optional in webhook payloads).
         language: Primary language (optional).
     """
 
@@ -117,13 +117,13 @@ class Repository(BaseModel):
     full_name: str
     description: str | None = None
     private: bool = False
-    html_url: str
-    clone_url: str
-    ssh_url: str
+    html_url: str | None = None
+    clone_url: str | None = None
+    ssh_url: str | None = None
     default_branch: str = "main"
-    owner: User
-    created_at: datetime
-    updated_at: datetime
+    owner: User | str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
     language: str | None = None
 
 
@@ -154,13 +154,13 @@ class Issue(BaseModel):
         state: Issue state (open, closed).
         labels: List of labels.
         assignee: Primary assignee (optional).
-        assignees: List of assignees.
+        assignees: List of assignees (can be null from Gitea API).
         milestone: Milestone data (optional).
         comments: Number of comments.
         created_at: Creation timestamp.
         updated_at: Last update timestamp.
         closed_at: Close timestamp (optional).
-        author: Issue author.
+        author: Issue author (Gitea uses 'user' field).
         repository: Parent repository.
         html_url: Issue web URL.
     """
@@ -172,15 +172,15 @@ class Issue(BaseModel):
     state: str
     labels: list[Label] = Field(default_factory=list)
     assignee: User | None = None
-    assignees: list[User] = Field(default_factory=list)
+    assignees: list[User] | None = None
     milestone: dict[str, Any] | None = None
     comments: int = 0
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None = None
-    author: User
+    author: User | None = Field(default=None, alias="user")
     repository: Repository
-    html_url: str
+    html_url: str | None = None
 
 
 class PullRequest(BaseModel):
@@ -236,9 +236,9 @@ class PullRequest(BaseModel):
     closed_at: datetime | None = None
     author: User
     repository: Repository
-    html_url: str
-    diff_url: str
-    patch_url: str
+    html_url: str | None = None
+    diff_url: str | None = None
+    patch_url: str | None = None
 
 
 class Comment(BaseModel):
@@ -249,7 +249,7 @@ class Comment(BaseModel):
         body: Comment body text.
         created_at: Creation timestamp.
         updated_at: Last update timestamp.
-        author: Comment author.
+        author: Comment author (Gitea uses 'user' field, optional in webhooks).
         issue_url: Related issue URL (optional).
         html_url: Comment web URL.
     """
@@ -258,9 +258,9 @@ class Comment(BaseModel):
     body: str
     created_at: datetime
     updated_at: datetime
-    author: User
+    author: User | None = Field(default=None, alias="user")
     issue_url: str | None = None
-    html_url: str
+    html_url: str | None = None
 
 
 class Commit(BaseModel):

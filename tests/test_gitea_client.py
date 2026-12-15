@@ -1,11 +1,9 @@
-"""
-Tests for Gitea client.
-"""
+"""Tests for Gitea client."""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 import httpx
+import pytest
 
 from src.gitea_client.client import GiteaClient, ListIssuesParams, ListPRsParams
 

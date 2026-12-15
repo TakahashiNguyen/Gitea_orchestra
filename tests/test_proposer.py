@@ -1,9 +1,7 @@
-"""
-Tests for proposer module.
-"""
+"""Tests for proposer module."""
 
 from datetime import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -115,8 +113,6 @@ class TestSolutionProposer:
     def test_proposer_initialization(self, proposer):
         """Test SolutionProposer initialization."""
         assert proposer is not None
-        assert proposer.model_name == "gpt-4o"
-        assert proposer.temperature == 0.4
 
     @pytest.mark.asyncio
     async def test_generate_proposals(self, proposer, sample_state):

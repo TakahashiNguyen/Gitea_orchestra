@@ -1,7 +1,7 @@
 """Playwright E2E tests for Gitea login and admin token verification.
 
-These tests require a running Gitea instance and the admin user to be created
-via the setup_gitea_admin.sh script.
+These tests require a running Gitea instance with the admin user created
+via the TUI setup script (scripts/orchestra_setup_tui.py).
 """
 
 from __future__ import annotations

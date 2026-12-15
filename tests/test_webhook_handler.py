@@ -1,14 +1,9 @@
-"""
-Tests for webhook handler.
-"""
+"""Tests for webhook handler."""
 
-import hmac
-import hashlib
 import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 
 class TestWebhookHandler:
@@ -51,14 +46,14 @@ class TestWebhookHandler:
 
     @pytest.mark.asyncio
     async def test_webhook_valid_hmac(self, async_client, sample_issue_payload, webhook_headers):
-        """Test webhook with valid HMAC signature."""
+        """Test webhook with a valid HMAC signature (sha256= prefix)."""
         headers = webhook_headers(sample_issue_payload)
         headers["X-Gitea-Event"] = "issues"
 
         body = json.dumps(sample_issue_payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 
@@ -69,8 +64,29 @@ class TestWebhookHandler:
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_invalid_hmac(self, async_client, sample_issue_payload):
-        """Test webhook with invalid HMAC signature."""
+    async def test_webhook_valid_raw_hex(
+        self, async_client, sample_issue_payload, webhook_headers_raw
+    ):
+        """Test webhook with a valid raw hex HMAC signature (no prefix)."""
+        headers = webhook_headers_raw(sample_issue_payload)
+        headers["X-Gitea-Event"] = "issues"
+
+        body = json.dumps(sample_issue_payload).encode()
+
+        with patch(
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+        ) as mock_process:
+            response = await async_client.post("/webhook/", content=body, headers=headers)
+
+        assert response.status_code == 202
+        data = response.json()
+        assert data["status"] == "accepted"
+        assert data["event_type"] == "issues"
+        mock_process.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_webhook_invalid_signature(self, async_client, sample_issue_payload):
+        """Test webhook with an invalid HMAC signature."""
         headers = {
             "X-Gitea-Event": "issues",
             "X-Gitea-Signature": "sha256=invalid",
@@ -86,7 +102,7 @@ class TestWebhookHandler:
 
     @pytest.mark.asyncio
     async def test_webhook_missing_signature(self, async_client, sample_issue_payload):
-        """Test webhook with missing signature header."""
+        """Test webhook with a missing signature header."""
         headers = {
             "X-Gitea-Event": "issues",
             "X-Gitea-Delivery": "test-delivery-123",
@@ -113,7 +129,7 @@ class TestWebhookHandler:
         body = json.dumps(bot_payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 
@@ -232,8 +248,8 @@ class TestWebhookHandler:
                     "type": "User",
                     "site_admin": False,
                 },
-                "created_at": "2024-01-01T00:00:00Z",
-                "updated_at": "2024-01-01T00:00:00Z",
+                "created_at": "2024-01-01T00:01:00Z",
+                "updated_at": "2024-01-01T00:01:00Z",
                 "language": "Python",
             },
             "sender": {
@@ -253,7 +269,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 
@@ -356,8 +372,8 @@ class TestWebhookHandler:
                     "type": "User",
                     "site_admin": False,
                 },
-                "created_at": "2024-01-01T00:00:00Z",
-                "updated_at": "2024-01-01T00:00:00Z",
+                "created_at": "2024-01-01T00:01:00Z",
+                "updated_at": "2024-01-01T00:01:00Z",
                 "language": "Python",
             },
             "sender": {
@@ -377,7 +393,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post("/webhook/", content=body, headers=headers)
 

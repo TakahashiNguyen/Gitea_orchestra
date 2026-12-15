@@ -1,30 +1,36 @@
 """Gitea Webhook Handler.
 
 Handles incoming webhooks from Gitea with HMAC verification.
+Accepts both ``X-Gitea-Signature: sha256=<hex>`` and the raw ``<hex>``
+format that some Gitea versions send when the secret is set via API.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
+from dataclasses import dataclass
+from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+import structlog
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from pydantic import ValidationError
 
 from src.config import settings
 from src.observability.logging import get_logger
+from src.orchestra.locks import lock_registry
+from src.orchestra.router import get_supervisor
 from src.orchestra.webhook_processor import process_webhook_event
 from src.webhook.models import (
     IssueCommentPayload,
     PullRequestCommentPayload,
+    User,
     parse_webhook_payload,
 )
 
 logger = get_logger(__name__)
 
 router = APIRouter()
-
-# The only signature algorithm Gitea supports.
-_SIGNATURE_ALGORITHM: str = "sha256"
 
 
 async def verify_webhook_signature(
@@ -33,13 +39,26 @@ async def verify_webhook_signature(
 ) -> bytes:
     """Verify Gitea webhook HMAC signature.
 
-    Gitea sends the signature in the X-Gitea-Signature header as:
-    sha256=<hex_digest>
+    Gitea normally sends the signature as ``sha256=<hex_digest>``.
+    Some versions (e.g., 1.22 with API-set secret) send just the raw
+    hex digest without the ``sha256=`` prefix.
+
+    Args:
+        request: Incoming request (for the raw body).
+        x_gitea_signature: Value of the ``X-Gitea-Signature`` header.
+
+    Returns:
+        The raw request body once the signature is verified.
+
+    Raises:
+        HTTPException: 401 when the secret is configured but the
+            signature header is missing or invalid.
     """
     body = await request.body()
 
+    # No secret configured -> local dev, accept without verification.
     if not settings.GITEA_WEBHOOK_SECRET:
-        logger.warning("Webhook secret not configured, skipping verification")
+        logger.debug("Webhook secret not configured, skipping verification")
         return body
 
     if not x_gitea_signature:
@@ -49,31 +68,28 @@ async def verify_webhook_signature(
             detail="Missing webhook signature",
         )
 
-    # Parse signature
-    try:
-        algo, signature = x_gitea_signature.split("=", 1)
-    except ValueError:
-        logger.warning("Invalid signature format")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid signature format",
-        ) from None
-
-    if algo != _SIGNATURE_ALGORITHM:
-        logger.warning("Unsupported signature algorithm", algorithm=algo)
+    # Parse signature: accept both "sha256=<hex>" and raw "<hex>"
+    if x_gitea_signature.startswith("sha256="):
+        signature = x_gitea_signature[7:]  # strip "sha256="
+    elif "=" in x_gitea_signature:
+        # Some other algorithm prefix - reject
+        logger.warning("Unsupported signature algorithm", prefix=x_gitea_signature.split("=")[0])
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Unsupported signature algorithm",
         )
+    else:
+        # Raw hex digest (no prefix)
+        signature = x_gitea_signature
 
-    # Compute expected signature
+    # Compute expected HMAC-SHA256
     expected_signature = hmac.new(
         settings.GITEA_WEBHOOK_SECRET.encode(),
         body,
         hashlib.sha256,
     ).hexdigest()
 
-    # Compare signatures (constant time comparison)
+    # Constant-time comparison
     if not hmac.compare_digest(signature, expected_signature):
         logger.warning("Invalid webhook signature")
         raise HTTPException(
@@ -138,6 +154,13 @@ def extract_trigger_command(body: str) -> str | None:
         "/abort",
         "/help",
         "/skill",
+        "/architect",
+        "/coder",
+        "/reviewer",
+        "/security",
+        "/devops",
+        "/hello_world",
+        "/hello",
     ]
     for cmd in slash_commands:
         if body.startswith(cmd):
@@ -150,17 +173,75 @@ def extract_trigger_command(body: str) -> str | None:
     return None
 
 
+@dataclass
+class _WebhookTaskParams:
+    """Parameters for background webhook processing."""
+
+    event_type: str
+    payload_dict: dict[str, Any]
+    trigger_command: str | None
+    delivery_id: str
+    lock: asyncio.Lock | None = None
+    lock_owner: str | None = None
+    lock_repo: str | None = None
+    lock_issue: int | None = None
+
+
+async def _process_webhook_background(params: _WebhookTaskParams) -> None:
+    """Background task to process webhook event.
+
+    This runs independently after returning 202 to the client.
+    Uses MCP Gitea for repo interactions instead of waiting.
+    """
+    logger = structlog.get_logger(__name__)
+
+    try:
+        payload = parse_webhook_payload(params.event_type, params.payload_dict)
+    except ValidationError as e:
+        logger.exception(
+            "Background: Payload validation failed",
+            error=str(e),
+            event_type=params.event_type,
+            delivery_id=params.delivery_id,
+        )
+        return
+
+    try:
+        await process_webhook_event(
+            event_type=params.event_type,
+            payload=payload,
+            trigger_command=params.trigger_command,
+            delivery_id=params.delivery_id,
+        )
+    except Exception as e:
+        logger.exception(
+            "Background: Failed to process webhook event",
+            error=str(e),
+            delivery_id=params.delivery_id,
+        )
+    finally:
+        # Release deduplication lock
+        if (
+            params.lock is not None
+            and params.lock_owner
+            and params.lock_repo
+            and params.lock_issue is not None
+        ):
+            lock_registry.release(params.lock_owner, params.lock_repo, params.lock_issue)
+
+
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def handle_webhook(
     _request: Request,
+    background_tasks: BackgroundTasks,
     x_gitea_event: str | None = Header(None, alias="X-Gitea-Event"),
     x_gitea_delivery: str | None = Header(None, alias="X-Gitea-Delivery"),
     body: bytes = Depends(verify_webhook_signature),
-) -> dict[str, str | None]:
+) -> dict[str, str | bool | None]:
     """Handle incoming Gitea webhook.
 
     Returns 202 Accepted immediately to acknowledge receipt,
-    then processes the event asynchronously.
+    then processes the event asynchronously in background.
     """
     event_type = x_gitea_event or "unknown"
     delivery_id = x_gitea_delivery or "unknown"
@@ -181,7 +262,7 @@ async def handle_webhook(
             detail="Invalid JSON payload",
         ) from e
 
-    # Parse payload based on event type
+    # Parse payload based on event type (validate early)
     try:
         payload = parse_webhook_payload(event_type, payload_dict)
     except ValidationError as e:
@@ -205,19 +286,56 @@ async def handle_webhook(
             logger.info("No trigger command found in comment", comment_id=payload.comment.id)
             return {"status": "ignored", "reason": "no_trigger"}
 
-    # Process the webhook event asynchronously
-    # In production, this would be queued to a background worker
-    try:
-        await process_webhook_event(
-            event_type=event_type,
-            payload=payload,
-            trigger_command=trigger_command,
-            delivery_id=delivery_id,
-        )
-    except Exception as e:
-        logger.exception("Failed to process webhook event", error=str(e))
-        # Don't raise - we already returned 202
-        # In production, this would go to a dead letter queue
+    # Extract lock key (owner, repo, issue_number) from payload
+    owner = None
+    repo = None
+    issue_number = None
+
+    def _extract_repo_info(
+        payload_obj: IssueCommentPayload | PullRequestCommentPayload,
+    ) -> tuple[str | None, str | None]:
+        if not payload_obj.repository:
+            return None, None
+        repo_owner = payload_obj.repository.owner
+        owner_val = repo_owner.login if isinstance(repo_owner, User) else str(repo_owner)
+        return owner_val, payload_obj.repository.name
+
+    if isinstance(payload, IssueCommentPayload):
+        owner, repo = _extract_repo_info(payload)
+        if payload.issue:
+            issue_number = payload.issue.number
+    elif isinstance(payload, PullRequestCommentPayload):
+        owner, repo = _extract_repo_info(payload)
+        if payload.pull_request:
+            issue_number = payload.pull_request.number
+
+    # Try to acquire deduplication lock
+    lock = None
+    if owner and repo and issue_number is not None:
+        lock = await lock_registry.acquire(owner, repo, issue_number)
+        if lock is None:
+            logger.warning(
+                "Orchestra lock held, rejecting duplicate",
+                owner=owner,
+                repo=repo,
+                issue=issue_number,
+            )
+            # Post friendly comment (fire-and-forget)
+            _ = asyncio.create_task(_post_locked_comment(owner, repo, issue_number))  # noqa: RUF006
+            return {"status": "rejected", "reason": "orchestra_running"}
+
+    # Queue background processing - returns 202 immediately
+    task_params = _WebhookTaskParams(
+        event_type=event_type,
+        payload_dict=payload_dict,
+        trigger_command=trigger_command,
+        delivery_id=delivery_id,
+        lock=lock,
+        lock_owner=owner,
+        lock_repo=repo,
+        lock_issue=issue_number,
+    )
+    background_tasks.add_task(_process_webhook_background, task_params)
 
     return {
         "status": "accepted",
@@ -225,6 +343,27 @@ async def handle_webhook(
         "delivery_id": delivery_id,
         "trigger": trigger_command,
     }
+
+
+async def _post_locked_comment(owner: str, repo: str, issue_number: int) -> None:
+    """Post a comment indicating orchestra is already running.
+
+    Best-effort: logs error but doesn't raise.
+    """
+    try:
+        supervisor = get_supervisor()
+        async with supervisor.gitea_client as client:
+            await client.create_issue_comment(
+                owner=owner,
+                repo=repo,
+                issue_number=issue_number,
+                body=(
+                    "⏳ Orchestra đang chạy trên issue/PR này. "
+                    "Vui lòng đợi hoàn tất hoặc thử lại sau."
+                ),
+            )
+    except Exception as e:
+        logger.warning("Failed to post lock comment", error=str(e))
 
 
 @router.get("/test", tags=["webhook"])

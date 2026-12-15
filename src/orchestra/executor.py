@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING, Any
 from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.state.execution_result import ExecutionResult
+from src.webhook.models import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.orchestra.state.solution_proposal import SolutionProposal
-    from src.webhook.models import AnyPayload
 
 logger = get_logger(__name__)
 
@@ -130,7 +130,10 @@ class SandboxExecutor:
         sandbox_dir.mkdir(parents=True, exist_ok=True)
 
         # Clone repository
-        repo_url = self._get_repo_clone_url(state.payload)
+        payload = state.payload
+        if payload is not None and not isinstance(payload, AnyPayload):
+            payload = None
+        repo_url = self._get_repo_clone_url(payload)
         repo_dir = sandbox_dir / "repo"
 
         logger.info("Cloning repository", url=repo_url, target=str(repo_dir))
@@ -150,7 +153,7 @@ class SandboxExecutor:
 
         if proc.returncode != 0:
             # Try with token authentication
-            auth_url = self._get_authenticated_clone_url(state.payload)
+            auth_url = self._get_authenticated_clone_url(payload)
             proc = await asyncio.create_subprocess_exec(
                 "git",
                 "clone",
@@ -167,7 +170,7 @@ class SandboxExecutor:
                 raise RuntimeError(_MSG_CLONE_FAILED + stderr.decode())
 
         # Checkout relevant branch
-        branch = self._get_target_branch(state.payload)
+        branch = self._get_target_branch(payload)
         if branch and branch != "main":
             proc = await asyncio.create_subprocess_exec(
                 "git",
@@ -192,29 +195,29 @@ class SandboxExecutor:
         dry_run_script.write_text(dry_run_content)
         dry_run_script.chmod(0o755)
 
-    def _get_repo_clone_url(self, payload: AnyPayload) -> str:
+    def _get_repo_clone_url(self, payload: AnyPayload | None) -> str:
         """Get repository clone URL from payload.
 
         Args:
-            payload: Webhook payload object.
+            payload: Webhook payload object or None.
 
         Returns:
             Repository clone URL string.
         """
-        if hasattr(payload, "repository") and payload.repository:
+        if payload and hasattr(payload, "repository") and payload.repository:
             return str(payload.repository.clone_url)
         return ""
 
-    def _get_authenticated_clone_url(self, payload: AnyPayload) -> str:
+    def _get_authenticated_clone_url(self, payload: AnyPayload | None) -> str:
         """Get authenticated clone URL using Gitea token.
 
         Args:
-            payload: Webhook payload object.
+            payload: Webhook payload object or None.
 
         Returns:
             Authenticated clone URL string.
         """
-        if hasattr(payload, "repository") and payload.repository:
+        if payload and hasattr(payload, "repository") and payload.repository:
             clone_url = str(payload.repository.clone_url)
             # Insert token into URL
             if clone_url.startswith("https://"):
@@ -222,18 +225,18 @@ class SandboxExecutor:
                 return clone_url.replace("https://", f"https://oauth2:{token}@")
         return ""
 
-    def _get_target_branch(self, payload: AnyPayload) -> str | None:
+    def _get_target_branch(self, payload: AnyPayload | None) -> str | None:
         """Get target branch from payload.
 
         Args:
-            payload: Webhook payload object.
+            payload: Webhook payload object or None.
 
         Returns:
             Target branch name or None.
         """
-        if hasattr(payload, "pull_request") and payload.pull_request:
+        if payload and hasattr(payload, "pull_request") and payload.pull_request:
             return str(payload.pull_request.head.ref)
-        if hasattr(payload, "repository") and payload.repository:
+        if payload and hasattr(payload, "repository") and payload.repository:
             return str(payload.repository.default_branch)
         return None
 

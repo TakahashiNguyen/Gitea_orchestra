@@ -12,17 +12,21 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
-from pydantic.v1 import SecretStr as V1SecretStr
+    from src.orchestra.state.agent_output import AgentOutput
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.webhook.models import AnyPayload
 
-from src.config import settings
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from src.config import get_settings
 from src.observability.logging import get_logger
+from src.orchestra.models.claude_code import (
+    ClaudeSDKOptions,
+    messages_to_prompt,
+    run_claude_sdk,
+)
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.solution_proposal import SolutionProposal
-
-if TYPE_CHECKING:
-    from src.orchestra.state.orchestra_state import OrchestraState
 
 logger = get_logger(__name__)
 
@@ -37,39 +41,7 @@ class SolutionProposer:
     """Generates multiple solution proposals from agent analyses.
 
     Each proposal includes pros, cons, risks, and implementation details.
-
-    Attributes:
-        model_name: OpenAI model name to use.
-        temperature: LLM temperature for generation.
-        _llm: Cached ChatOpenAI instance.
     """
-
-    def __init__(self, model: str | None = None, temperature: float = 0.4) -> None:
-        """Initialize the solution proposer.
-
-        Args:
-            model: OpenAI model name (defaults to settings.OPENAI_MODEL).
-            temperature: LLM temperature (default 0.4).
-        """
-        self.model_name: str = model or settings.OPENAI_MODEL
-        self.temperature: float = temperature
-        self._llm: ChatOpenAI | None = None
-
-    @property
-    def llm(self) -> ChatOpenAI:
-        """Get or create the LLM instance.
-
-        Returns:
-            ChatOpenAI instance.
-        """
-        if self._llm is None:
-            self._llm = ChatOpenAI(
-                model=self.model_name,
-                temperature=self.temperature,
-                api_key=V1SecretStr(settings.OPENAI_API_KEY),
-                max_tokens=4000,
-            )
-        return self._llm
 
     async def generate_proposals(self, state: OrchestraState) -> list[SolutionProposal]:
         """Generate solution proposals from agent outputs.
@@ -116,28 +88,53 @@ class SolutionProposer:
 
         for role in AgentRole:
             if role in state.agent_outputs:
-                output = state.agent_outputs[role]
-                parts.append(f"### {role.value.upper()}")
-                parts.append(f"**Analysis:** {output.analysis}")
-
-                if output.recommendations:
-                    parts.append("**Recommendations:**")
-                    for rec in output.recommendations:
-                        parts.append(f"  - {rec}")
-
-                if output.risks:
-                    parts.append("**Risks:**")
-                    for risk in output.risks:
-                        parts.append(f"  - {risk}")
-
-                parts.append("")
+                parts.append(self._format_agent_output(role, state.agent_outputs[role]))
 
         # Add trigger context
         if state.trigger_command:
             parts.append(f"**Trigger:** {state.trigger_command}")
 
         # Add issue/PR context
-        payload = state.payload
+        parts.extend(self._format_payload_context(state.payload))
+
+        return "\n".join(parts)
+
+    def _format_agent_output(self, role: AgentRole, output: AgentOutput) -> str:
+        """Format a single agent's output.
+
+        Args:
+            role: Agent role.
+            output: Agent output object.
+
+        Returns:
+            Formatted string for the agent output.
+        """
+        parts = [f"### {role.value.upper()}", f"**Analysis:** {output.analysis}"]
+
+        if output.recommendations:
+            parts.append("**Recommendations:**")
+            parts.extend(f"  - {rec}" for rec in output.recommendations)
+
+        if output.risks:
+            parts.append("**Risks:**")
+            parts.extend(f"  - {risk}" for risk in output.risks)
+
+        parts.append("")
+        return "\n".join(parts)
+
+    def _format_payload_context(self, payload: AnyPayload | None) -> list[str]:
+        """Format issue/PR context from payload.
+
+        Args:
+            payload: Webhook payload.
+
+        Returns:
+            List of formatted context lines.
+        """
+        if payload is None:
+            return []
+
+        parts = []
         if hasattr(payload, "issue") and payload.issue:
             issue = payload.issue
             parts.append(f"**Issue #{issue.number}:** {issue.title}")
@@ -149,7 +146,7 @@ class SolutionProposer:
             if pr.body:
                 parts.append(f"**Description:** {pr.body[:500]}")
 
-        return "\n".join(parts)
+        return parts
 
     async def _generate_with_llm(
         self,
@@ -226,19 +223,33 @@ Return ONLY valid JSON matching the specified format."""
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await self.llm.ainvoke(messages)
-            content = response.content
+            settings = get_settings()
+            prompt = messages_to_prompt(messages)
+
+            # Use SDK for streaming
+            content_parts = []
+            async for chunk in run_claude_sdk(
+                prompt=prompt,
+                options=ClaudeSDKOptions(
+                    model=settings.ANTHROPIC_MODEL,
+                    anthropic_base_url=settings.ANTHROPIC_BASE_URL,
+                    api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
+                    allowed_tools=["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Task"],
+                    permission_mode="acceptEdits",
+                ),
+            ):
+                if chunk["type"] == "text":
+                    content_parts.append(chunk["content"])
+
+            content = "\n".join(content_parts) if content_parts else ""
 
             # Parse JSON response
             # Extract JSON from response (handle markdown code blocks)
-            if isinstance(content, str):
-                if "```json" in content:
-                    content = content.split("```json")[1].split("```")[0]
-                elif "```" in content:
-                    content = content.split("```")[1].split("```")[0]
-                data = json.loads(content.strip())
-            else:
-                data = {"proposals": []}
+            if "```json" in content:
+                content = content.split("```json")[1].split("```")[0]
+            elif "```" in content:
+                content = content.split("```")[1].split("```")[0]
+            data = json.loads(content.strip())
             proposals = []
 
             for i, p in enumerate(data.get("proposals", [])):

@@ -1,12 +1,6 @@
-"""
-Tests for orchestra router endpoints.
-"""
-
-import json
-from unittest.mock import AsyncMock, patch
+"""Tests for orchestra router endpoints."""
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 
 class TestOrchestraRouter:
@@ -14,6 +8,7 @@ class TestOrchestraRouter:
 
     @pytest.fixture(autouse=True)
     def set_client(self, async_client):
+        """Set async client for test methods."""
         self.async_client = async_client
 
     @pytest.mark.asyncio
@@ -41,8 +36,9 @@ class TestOrchestraRouter:
     @pytest.mark.asyncio
     async def test_orchestra_resume_endpoint(self, async_client):
         """Test orchestra resume endpoint."""
+        # Use the new format: owner/repo/type/number
         payload = {
-            "delivery_id": "test-delivery-123",
+            "delivery_id": "owner/repo/issue/123",
             "action": "execute",
             "index": 0,
             "dry_run": False,
@@ -50,11 +46,10 @@ class TestOrchestraRouter:
         response = await async_client.post("/orchestra/resume", json=payload)
         assert response.status_code == 200
         data = response.json()
-        assert data["status"] == "received"
-        assert data["delivery_id"] == "test-delivery-123"
-        assert data["action"] == "execute"
-        assert data["index"] == 0
-        assert data["dry_run"] is False
+        # Since no state exists in comments, we get an error (expected)
+        assert data["status"] == "error"
+        assert data["delivery_id"] == "owner/repo/issue/123"
+        assert data["error"] == "No orchestration state found in comments"
 
     @pytest.mark.asyncio
     async def test_orchestra_resume_missing_fields(self, async_client):

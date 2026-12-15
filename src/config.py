@@ -8,7 +8,7 @@ Usage:
     from src.config import get_settings
 
     settings = get_settings()
-    print(settings.GITEA_URL)
+    print(settings.GITEA_ROOT_URL)
 """
 
 from __future__ import annotations
@@ -29,10 +29,9 @@ class SettingsValidationError(ValueError):
 
 
 # Named error message constants (TRY003: long messages must not be inline).
-_MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
+_MSG_GITEA_ROOT_URL: str = "GITEA_ROOT_URL must start with http:// or https:// and end with /"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
-_MSG_OPENAI_KEY: str = "OPENAI_API_KEY must start with 'sk-'"
 _MSG_REDIS_URL: str = "REDIS_URL must start with redis:// or rediss://"
 _MSG_RUNNER_PORT: str = "RUNNER_PORT must be between 1 and 65535"
 _MSG_SBX_TIMEOUT: str = "SANDBOX_TIMEOUT must be between 1 and 3600 seconds"
@@ -45,14 +44,13 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
-_MSG_OPENAI_WEBHOOK_SECRET: str = "OPENAI_WEBHOOK_SECRET must be at least 32 characters"
+_MSG_ANTHROPIC_URL: str = "ANTHROPIC_BASE_URL must start with http:// or https://"
 
 
 # Named constants for configuration validation.
 _URL_PREFIXES: tuple[str, str] = ("http://", "https://")
 _MIN_WEBHOOK_SECRET_LENGTH: int = 32
 _MIN_RUNNER_TOKEN_LENGTH: int = 16
-_OPENAI_KEY_PREFIX: str = "sk-"
 _REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
 _MIN_PORT: int = 1
 _MAX_PORT: int = 65535
@@ -71,7 +69,6 @@ _MAX_RETRIES: int = 10
 _MIN_RETRY_DELAY: float = 0.1
 _MAX_RETRY_DELAY: float = 60.0
 _VALID_LOG_FORMATS: frozenset[str] = frozenset({"json", "console"})
-_MIN_WEBHOOK_SECRET_LENGTH_OPENAI: int = 32
 
 
 class Settings(BaseSettings):
@@ -81,14 +78,12 @@ class Settings(BaseSettings):
     a ValidationError preventing application startup.
 
     Attributes:
-        GITEA_URL: Gitea base URL (must be valid HTTP/HTTPS URL).
+        GITEA_ROOT_URL: Gitea root URL (must be valid HTTP/HTTPS URL with trailing slash).
         GITEA_TOKEN: Gitea Personal Access Token for API access.
         GITEA_WEBHOOK_SECRET: Webhook secret for HMAC verification (min 32 chars).
         GITEA_RUNNER_TOKEN: Runner token for Gitea API (min 16 chars).
-        OPENAI_API_KEY: OpenAI API Key (must start with 'sk-').
-        OPENAI_MODEL: OpenAI model to use.
-        OPENAI_BASE_URL: Custom OpenAI base URL (optional).
-        OPENAI_ORG_ID: OpenAI Organization ID (optional).
+        MCP_GITEA_TOKEN: gitea-mcp access token for PR/issue interaction.
+        MCP_GITEA_SCOPES: gitea-mcp tool scopes (comma-separated, default: issue,pull_request).
         REDIS_URL: Redis connection URL (must be valid Redis URL).
         RUNNER_HOST: Runner host address.
         RUNNER_PORT: Runner port (1-65535).
@@ -121,20 +116,16 @@ class Settings(BaseSettings):
     )
 
     # Gitea Configuration
-    GITEA_URL: Annotated[
+    GITEA_ROOT_URL: Annotated[
         str,
         Field(
-            default="http://gitea:3000",
-            description="Gitea base URL (must be valid HTTP/HTTPS URL)",
+            default="http://localhost:3000/",
+            description="Gitea root URL (must be valid HTTP/HTTPS URL with trailing slash)",
         ),
     ]
     GITEA_TOKEN: Annotated[
         str,
-        Field(
-            default="",
-            description="Gitea Personal Access Token for API access",
-            validation_alias="GITEA_RUNNER_TOKEN",
-        ),
+        Field(default="", description="Gitea Personal Access Token for API access"),
     ]
     GITEA_WEBHOOK_SECRET: Annotated[
         str,
@@ -150,13 +141,9 @@ class Settings(BaseSettings):
             description="Runner token for Gitea API (minimum 16 characters)",
         ),
     ]
-    GITEA_DOMAIN: Annotated[
-        str,
-        Field(default="localhost", description="Gitea domain name"),
-    ]
-    GITEA_ROOT_URL: Annotated[
-        str,
-        Field(default="http://localhost:3000/", description="Gitea root URL"),
+    GITEA_HTTP_PORT: Annotated[
+        int,
+        Field(default=3000, description="Gitea HTTP host port (docker compose)"),
     ]
     GITEA_SECRET_KEY: Annotated[
         str,
@@ -166,29 +153,15 @@ class Settings(BaseSettings):
         str,
         Field(default="", description="Gitea internal token (minimum 32 characters)"),
     ]
-
-    # OpenAI Configuration
-    OPENAI_API_KEY: Annotated[
-        str,
-        Field(default="", description="OpenAI API Key (must start with 'sk-')"),
-    ]
-    OPENAI_MODEL: Annotated[
-        str,
-        Field(default="gpt-4o", description="OpenAI model to use"),
-    ]
-    OPENAI_BASE_URL: Annotated[
+    MCP_GITEA_TOKEN: Annotated[
         str | None,
-        Field(default=None, description="Custom OpenAI base URL (optional)"),
+        Field(default=None, description="gitea-mcp access token for PR/issue interaction"),
     ]
-    OPENAI_ORG_ID: Annotated[
-        str | None,
-        Field(default=None, description="OpenAI Organization ID (optional)"),
-    ]
-    OPENAI_WEBHOOK_SECRET: Annotated[
+    MCP_GITEA_SCOPES: Annotated[
         str,
         Field(
-            default="",
-            description="OpenAI webhook secret for HMAC verification (minimum 32 characters)",
+            default="issue,pull_request",
+            description="gitea-mcp tool scopes (comma-separated, e.g. issue,pull_request)",
         ),
     ]
 
@@ -302,13 +275,46 @@ class Settings(BaseSettings):
         Field(default=None, description="Git commit SHA for version tracking (optional)"),
     ]
 
+    # Anthropic Configuration
+    ANTHROPIC_BASE_URL: Annotated[
+        str | None,
+        Field(default=None, description="Custom Anthropic API base URL (optional)"),
+    ]
+    ANTHROPIC_API_KEY_HELPER: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "Shell command Claude Code runs to fetch the API key "
+                "(apiKeyHelper settings hook), e.g. 'cat /run/secrets/anthropic-api-key'"
+            ),
+        ),
+    ]
+    ANTHROPIC_MODEL: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Claude Code model name (optional, e.g., claude-sonnet-5-5)",
+        ),
+    ]
+    LLM_MOCK: Annotated[
+        bool,
+        Field(
+            default=False,
+            description=(
+                "Serve canned responses instead of calling the Claude CLI, so "
+                "the graph/proposer/hook run instantly with no API key"
+            ),
+        ),
+    ]
+
     # Validators
-    @field_validator("GITEA_URL")
+    @field_validator("GITEA_ROOT_URL")
     @classmethod
-    def validate_gitea_url(cls, v: str) -> str:
-        """Validate Gitea URL is a valid HTTP/HTTPS URL."""
-        if not v.startswith(_URL_PREFIXES):
-            raise SettingsValidationError(_MSG_GITEA_URL)
+    def validate_gitea_root_url(cls, v: str) -> str:
+        """Validate Gitea root URL is a valid HTTP/HTTPS URL with trailing slash."""
+        if not v.startswith(_URL_PREFIXES) or not v.endswith("/"):
+            raise SettingsValidationError(_MSG_GITEA_ROOT_URL)
         return v
 
     @field_validator("GITEA_WEBHOOK_SECRET")
@@ -325,22 +331,6 @@ class Settings(BaseSettings):
         """Validate runner token has minimum length."""
         if len(v) < _MIN_RUNNER_TOKEN_LENGTH:
             raise SettingsValidationError(_MSG_RUNNER_TOKEN)
-        return v
-
-    @field_validator("OPENAI_API_KEY")
-    @classmethod
-    def validate_openai_key(cls, v: str) -> str:
-        """Validate OpenAI API key format."""
-        if not v.startswith(_OPENAI_KEY_PREFIX):
-            raise SettingsValidationError(_MSG_OPENAI_KEY)
-        return v
-
-    @field_validator("OPENAI_WEBHOOK_SECRET")
-    @classmethod
-    def validate_openai_webhook_secret(cls, v: str) -> str:
-        """Validate OpenAI webhook secret has minimum length."""
-        if len(v) < _MIN_WEBHOOK_SECRET_LENGTH_OPENAI:
-            raise SettingsValidationError(_MSG_OPENAI_WEBHOOK_SECRET)
         return v
 
     @field_validator("REDIS_URL")
@@ -444,6 +434,14 @@ class Settings(BaseSettings):
             raise SettingsValidationError(
                 _MSG_LOG_FORMAT + " " + ", ".join(sorted(_VALID_LOG_FORMATS))
             )
+        return v
+
+    @field_validator("ANTHROPIC_BASE_URL")
+    @classmethod
+    def validate_anthropic_base_url(cls, v: str | None) -> str | None:
+        """Validate Anthropic base URL if provided."""
+        if v is not None and not v.startswith(_URL_PREFIXES):
+            raise SettingsValidationError(_MSG_ANTHROPIC_URL)
         return v
 
 

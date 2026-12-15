@@ -2,3 +2,6 @@
 **/.env
 *.egg-info
 .mypy_cache
+**/.coverage
+secret/
+plans/

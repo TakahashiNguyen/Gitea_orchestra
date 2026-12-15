@@ -1,0 +1,214 @@
+"""Tests for the Claude hook server (src/webhook/claude_hook.py)."""
+
+from __future__ import annotations
+
+import json
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from src.orchestra.models.claude_code import ClaudeSDKError as ClaudeCLIError
+
+
+class TestClaudeHook:
+    """Gitea -> Claude CLI round-trip tests for the hook server."""
+
+    @pytest.mark.asyncio
+    async def test_simulate_round_trip(
+        self, async_client, sample_issue_payload, webhook_headers
+    ) -> None:
+        """A signed Gitea event is forwarded to the CLI and its reply is returned."""
+        headers = webhook_headers(sample_issue_payload)
+        headers["X-Gitea-Event"] = "issues"
+        body = json.dumps(sample_issue_payload).encode()
+
+        with patch(
+            "src.webhook.claude_hook.run_claude_cli",
+            new_callable=AsyncMock,
+            return_value="proposal A",
+        ) as mock_cli:
+            response = await async_client.post(
+                "/claude-webhook/simulate", content=body, headers=headers
+            )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "ok"
+        assert data["event_type"] == "issues"
+        assert data["ai_response"] == "proposal A"
+        mock_cli.assert_awaited_once()
+        assert "login" in mock_cli.await_args.args[0]  # issue body reached the CLI
+
+    @pytest.mark.asyncio
+    async def test_simulate_issue_comment(self, async_client, webhook_headers) -> None:
+        """Comment payloads are reduced to the comment body for the CLI."""
+        payload = {
+            "action": "created",
+            "issue": {
+                "id": 1,
+                "number": 1,
+                "title": "Test Issue",
+                "body": "Some issue",
+                "state": "open",
+                "labels": [],
+                "assignee": None,
+                "assignees": [],
+                "milestone": None,
+                "comments": 1,
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "closed_at": None,
+                "author": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
+                "html_url": "http://gitea/testuser/test-repo/issues/1",
+            },
+            "comment": {
+                "id": 1,
+                "body": "Explain this bug",
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "author": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "issue_url": "http://gitea/testuser/test-repo/issues/1",
+                "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
+            },
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "testuser",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/testuser",
+                "type": "User",
+                "site_admin": False,
+            },
+        }
+
+        headers = webhook_headers(payload)
+        headers["X-Gitea-Event"] = "issue_comment"
+        body = json.dumps(payload).encode()
+
+        with patch(
+            "src.webhook.claude_hook.run_claude_cli",
+            new_callable=AsyncMock,
+            return_value="fix: the off-by-one",
+        ) as mock_cli:
+            response = await async_client.post(
+                "/claude-webhook/simulate", content=body, headers=headers
+            )
+
+        assert response.status_code == 200
+        assert response.json()["ai_response"] == "fix: the off-by-one"
+        assert "Explain this bug" in mock_cli.await_args.args[0]
+
+    @pytest.mark.asyncio
+    async def test_simulate_cli_failure(
+        self, async_client, sample_issue_payload, webhook_headers
+    ) -> None:
+        """CLI failures surface as 502, not 500."""
+        headers = webhook_headers(sample_issue_payload)
+        headers["X-Gitea-Event"] = "issues"
+        body = json.dumps(sample_issue_payload).encode()
+
+        with patch(
+            "src.webhook.claude_hook.run_claude_cli",
+            new_callable=AsyncMock,
+            side_effect=ClaudeCLIError("Claude Code CLI not found on PATH"),
+        ):
+            response = await async_client.post(
+                "/claude-webhook/simulate", content=body, headers=headers
+            )
+
+        assert response.status_code == 502
+        assert "Claude CLI failed" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_simulate_invalid_signature(self, async_client, sample_issue_payload) -> None:
+        """Unsigned or badly authenticated events are rejected before reaching the CLI."""
+        headers = {
+            "X-Gitea-Event": "issues",
+            "Authorization": "Bearer invalid",
+            "Content-Type": "application/json",
+        }
+        body = json.dumps(sample_issue_payload).encode()
+
+        with patch("src.webhook.claude_hook.run_claude_cli", new_callable=AsyncMock) as mock_cli:
+            response = await async_client.post(
+                "/claude-webhook/simulate", content=body, headers=headers
+            )
+
+        assert response.status_code == 401
+        mock_cli.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_reachability_endpoint(self, async_client) -> None:
+        """GET /test reports reachability and CLI presence without calling it."""
+        response = await async_client.get("/claude-webhook/test")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "ok"
+        assert "claude_cli_available" in data

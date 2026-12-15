@@ -1,83 +1,61 @@
-"""
-Pytest configuration and fixtures for AI Orchestra Runner tests.
-"""
+"""Pytest configuration and fixtures for AI Orchestra Runner tests."""
 
 import hashlib
 import hmac
 import json
 import os
 import sys
+from collections.abc import AsyncGenerator, Callable, Generator
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 # Add project root to path so we can import src as a package
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-# Set test environment variables before importing app
-os.environ.setdefault("GITEA_URL", "http://localhost:3000")
-os.environ.setdefault("GITEA_TOKEN", "test-token")
-os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
-os.environ.setdefault("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
-os.environ.setdefault("OPENAI_API_KEY", "sk-test-key")
-os.environ.setdefault("OPENAI_MODEL", "gpt-4o")
-os.environ.setdefault("OPENAI_WEBHOOK_SECRET", "test-openai-webhook-secret-32-chars-long")
-os.environ.setdefault("LOG_LEVEL", "DEBUG")
-os.environ.setdefault("SANDBOX_RUNTIME", "runsc")
-os.environ.setdefault("SANDBOX_WORKSPACE", "/tmp/workspace")
-os.environ.setdefault("SANDBOX_TIMEOUT", "300")
-os.environ.setdefault("SANDBOX_MEMORY", "512M")
-os.environ.setdefault("SANDBOX_CPUS", "1.0")
-os.environ.setdefault("SANDBOX_KEEP_ON_FAILURE", "false")
-os.environ.setdefault("LOG_FORMAT", "json")
-os.environ.setdefault("OTEL_ENABLED", "false")
-os.environ.setdefault("OTEL_CONSOLE_EXPORT", "false")
-os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
-os.environ.setdefault("RUNNER_HOST", "0.0.0.0")
-os.environ.setdefault("RUNNER_PORT", "8080")
-os.environ.setdefault("WORKSPACE_ROOT", "/workspace")
-os.environ.setdefault("SKILLS_DIR", "/app/skills")
+# Set test environment variables BEFORE importing any src modules
+# (use direct assignment to override .env)
+os.environ["GITEA_URL"] = "http://localhost:3000"
+os.environ["GITEA_TOKEN"] = "test-token"
+os.environ["GITEA_WEBHOOK_SECRET"] = "test-webhook-secret-32-chars-long"
+os.environ["GITEA_RUNNER_TOKEN"] = "test-runner-token-16-chars"
+os.environ["LOG_LEVEL"] = "DEBUG"
+os.environ["SANDBOX_RUNTIME"] = "runsc"
+os.environ["SANDBOX_WORKSPACE"] = "/tmp/workspace"
+os.environ["SANDBOX_TIMEOUT"] = "300"
+os.environ["SANDBOX_MEMORY"] = "512M"
+os.environ["SANDBOX_CPUS"] = "1.0"
+os.environ["SANDBOX_KEEP_ON_FAILURE"] = "false"
+os.environ["LOG_FORMAT"] = "json"
+os.environ["OTEL_ENABLED"] = "false"
+os.environ["OTEL_CONSOLE_EXPORT"] = "false"
+os.environ["REDIS_URL"] = "redis://localhost:6379/0"
+os.environ["RUNNER_HOST"] = "0.0.0.0"
+os.environ["RUNNER_PORT"] = "8080"
+os.environ["WORKSPACE_ROOT"] = "/workspace"
+os.environ["SKILLS_DIR"] = "/app/skills"
+
+# Clear the settings cache so the new env vars are picked up
+from src.config import get_settings
+
+get_settings.cache_clear()
+
+from src.main import app as fastapi_app
 
 
 @pytest.fixture
-def mock_settings():
-    """Mock settings for testing."""
-    with patch("src.config.settings") as mock:
-        mock.GITEA_WEBHOOK_SECRET = "test-webhook-secret-32-chars-long"
-        mock.OPENAI_API_KEY = "sk-test-key"
-        mock.OPENAI_MODEL = "gpt-4o"
-        mock.LOG_LEVEL = "DEBUG"
-        mock.SANDBOX_RUNTIME = "runsc"
-        mock.SANDBOX_WORKSPACE = "/tmp/workspace"
-        mock.SANDBOX_TIMEOUT = 300
-        mock.SANDBOX_MEMORY = "512M"
-        mock.SANDBOX_CPUS = 1.0
-        mock.SANDBOX_KEEP_ON_FAILURE = False
-        mock.LOG_FORMAT = "json"
-        mock.OTEL_ENABLED = False
-        mock.OTEL_CONSOLE_EXPORT = False
-        mock.REDIS_URL = "redis://localhost:6379/0"
-        mock.GITEA_URL = "http://localhost:3000"
-        mock.GITEA_TOKEN = "test-token"
-        mock.RUNNER_HOST = "0.0.0.0"
-        mock.RUNNER_PORT = 8080
-        mock.WORKSPACE_ROOT = "/workspace"
-        yield mock
-
-
-@pytest.fixture
-def app(mock_settings):
+def app() -> FastAPI:
     """Create FastAPI app for testing."""
-    from src.main import app as fastapi_app
-
     return fastapi_app
 
 
 @pytest_asyncio.fixture
-async def async_client(app):
+async def async_client(app: FastAPI) -> AsyncGenerator[AsyncClient, None]:
     """Create async HTTP client for testing."""
     transport = ASGITransport(app=app)
     async with AsyncClient(
@@ -87,7 +65,7 @@ async def async_client(app):
 
 
 @pytest.fixture
-def sample_issue_payload():
+def sample_issue_payload() -> dict[str, Any]:
     """Sample issue webhook payload."""
     return {
         "action": "opened",
@@ -179,7 +157,7 @@ def sample_issue_payload():
 
 
 @pytest.fixture
-def sample_pr_payload():
+def sample_pr_payload() -> dict[str, Any]:
     """Sample pull request webhook payload."""
     return {
         "action": "opened",
@@ -300,11 +278,14 @@ def sample_pr_payload():
     }
 
 
-@pytest.fixture
-def webhook_headers():
-    """Generate valid webhook headers with HMAC signature."""
+_TEST_SECRET = "test-webhook-secret-32-chars-long"
 
-    def _make_headers(payload: dict, secret: str = "test-webhook-secret-32-chars-long") -> dict:
+
+@pytest.fixture
+def webhook_headers() -> Callable[[dict[str, Any], str], dict[str, str]]:
+    """Generate valid webhook headers with HMAC signature (sha256= prefix)."""
+
+    def _make_headers(payload: dict[str, Any], secret: str = _TEST_SECRET) -> dict[str, str]:
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
         return {
@@ -317,17 +298,23 @@ def webhook_headers():
 
 
 @pytest.fixture
-def mock_llm():
-    """Mock LLM for testing agents without API calls."""
-    with patch("langchain_openai.ChatOpenAI") as mock:
-        mock_instance = AsyncMock()
-        mock_instance.ainvoke = AsyncMock(return_value=MagicMock(content="Test response"))
-        mock.return_value = mock_instance
-        yield mock_instance
+def webhook_headers_raw() -> Callable[[dict[str, Any], str], dict[str, str]]:
+    """Generate valid webhook headers with raw HMAC signature (no prefix)."""
+
+    def _make_headers(payload: dict[str, Any], secret: str = _TEST_SECRET) -> dict[str, str]:
+        body = json.dumps(payload).encode()
+        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        return {
+            "X-Gitea-Signature": signature,
+            "X-Gitea-Delivery": "test-delivery-123",
+            "Content-Type": "application/json",
+        }
+
+    return _make_headers
 
 
 @pytest.fixture
-def mock_gitea_client():
+def mock_gitea_client() -> Generator[AsyncMock, None, None]:
     """Mock Gitea client for testing."""
     with patch("src.gitea_client.GiteaClient") as mock:
         mock_instance = AsyncMock()

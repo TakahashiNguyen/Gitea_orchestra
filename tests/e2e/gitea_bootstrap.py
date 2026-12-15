@@ -49,16 +49,33 @@ def _basic_auth_header() -> str:
     return "Basic " + base64.b64encode(f"{ADMIN_USER}:{ADMIN_PASSWORD}".encode()).decode()
 
 
-async def _signup_admin_user(page: Page, base_url: str) -> None:
-    """Sign up the first user via the browser form (auto-promotes to site admin)."""
+async def _signup_admin_user(
+    page: Page,
+    base_url: str,
+    user_name: str | None = None,
+    password: str | None = None,
+    email: str | None = None,
+) -> None:
+    """Sign up the first user via the browser form (auto-promotes to site admin).
+
+    Args:
+        page: Playwright page to drive.
+        base_url: Gitea base URL.
+        user_name: Username (defaults to GITEA_ADMIN_USER).
+        password: Password (defaults to GITEA_ADMIN_PASSWORD).
+        email: Email (defaults to GITEA_ADMIN_EMAIL).
+    """
+    user_name = user_name or ADMIN_USER
+    password = password or ADMIN_PASSWORD
+    email = email or ADMIN_EMAIL
     await page.goto(f"{base_url}/user/sign_up")
     await page.wait_for_selector('input[name="user_name"]', timeout=10000)
 
     # Gitea 28.4 sign-up fields: user_name, email, password, retype (no __csrf)
-    await page.fill('input[name="user_name"]', ADMIN_USER)
-    await page.fill('input[name="email"]', ADMIN_EMAIL)
-    await page.fill('input[name="password"]', ADMIN_PASSWORD)
-    await page.fill('input[name="retype"]', ADMIN_PASSWORD)
+    await page.fill('input[name="user_name"]', user_name)
+    await page.fill('input[name="email"]', email)
+    await page.fill('input[name="password"]', password)
+    await page.fill('input[name="retype"]', password)
 
     # Gitea 28.4 submit button text is "Register Account"
     await page.click('button.ui.primary.button:has-text("Register Account")')
@@ -67,7 +84,7 @@ async def _signup_admin_user(page: Page, base_url: str) -> None:
     # keeps polling (heatmap/repo search) so networkidle never settles
     await page.wait_for_url(f"{base_url}/", timeout=30000)
     await page.wait_for_selector("[role='menu'][aria-label*='Profile and Settings']", timeout=10000)
-    print(f"Admin user '{ADMIN_USER}' created and logged in")
+    print(f"Admin user '{user_name}' created and logged in")
 
 
 async def _create_access_token(api: APIRequestContext) -> None:

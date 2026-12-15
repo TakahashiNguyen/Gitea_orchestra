@@ -12,7 +12,6 @@ from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExport
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
-from opentelemetry.instrumentation.redis import RedisInstrumentor
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
@@ -76,7 +75,6 @@ def setup_tracing(
         # 0.67b1 instrumentation ships no type stubs; ignores keep mypy strict clean
         FastAPIInstrumentor().instrument()  # type: ignore[no-untyped-call]
         HTTPXClientInstrumentor().instrument()  # type: ignore[no-untyped-call]
-        RedisInstrumentor().instrument()  # type: ignore[no-untyped-call]
         LoggingInstrumentor().instrument(set_logging_format=True)  # type: ignore[no-untyped-call]
         structlog.get_logger(__name__).info("Auto-instrumentation enabled")
     except Exception as e:

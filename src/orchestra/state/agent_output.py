@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from src.orchestra.state.agent_role import AgentRole
+from src.orchestra.state.agent_role import AgentRole  # noqa: TC001
 
 
 class AgentOutput(BaseModel):

@@ -15,7 +15,6 @@ import re
 from typing import Final
 
 import pytest
-import pytest_asyncio
 from playwright.async_api import Page, expect
 
 # Configuration from environment with fallback defaults

@@ -6,12 +6,10 @@ All models use strict typing with full type annotations and Google-style docstri
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from datetime import datetime  # noqa: TC003
+from typing import Any
 
 from pydantic import BaseModel, Field
-
-if TYPE_CHECKING:
-    from datetime import datetime
 
 
 class GiteaUser(BaseModel):

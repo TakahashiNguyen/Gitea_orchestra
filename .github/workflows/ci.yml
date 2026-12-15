@@ -76,8 +76,6 @@ jobs:
       - name: Run unit tests
         env:
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_MODEL: gpt-4o
           LOG_LEVEL: DEBUG
           SANDBOX_RUNTIME: runsc
           SANDBOX_WORKSPACE: /tmp/workspace
@@ -142,8 +140,6 @@ jobs:
       - name: Run integration tests
         env:
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_MODEL: gpt-4o
           LOG_LEVEL: DEBUG
           SANDBOX_RUNTIME: runsc
           SANDBOX_WORKSPACE: /tmp/workspace
@@ -195,8 +191,6 @@ jobs:
           docker run --rm \
             -e GITEA_WEBHOOK_SECRET=test-webhook-secret-32-chars-long \
             -e GITEA_RUNNER_TOKEN=test-runner-token-16-chars \
-            -e OPENAI_API_KEY=sk-test-key \
-            -e OPENAI_WEBHOOK_SECRET=test-openai-webhook-secret-32-chars-long \
             ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
 
   docker-compose:
@@ -216,14 +210,11 @@ jobs:
       - name: Check required env vars in .env.example
         run: |
           required_vars=(
-            "GITEA_DOMAIN"
             "GITEA_ROOT_URL"
             "GITEA_SECRET_KEY"
             "GITEA_INTERNAL_TOKEN"
             "GITEA_RUNNER_TOKEN"
             "GITEA_WEBHOOK_SECRET"
-            "OPENAI_API_KEY"
-            "OPENAI_MODEL"
             "LOG_LEVEL"
             "SANDBOX_RUNTIME"
             "SANDBOX_WORKSPACE"
@@ -286,30 +277,41 @@ jobs:
   e2e-tests:
     name: E2E Tests
     runs-on: ubuntu-latest
-    services:
-      gitea:
-        image: gitea/gitea:28.4
-        env:
-          GITEA__database__DB_TYPE: sqlite3
-          GITEA__server__ROOT_URL: http://localhost:3000/
-          GITEA__security__INSTALL_LOCK: "true"
-          # Deterministic first-user bootstrap: open registration, no email/captcha gates
-          GITEA__service__REGISTER_ENABLED: "true"
-          GITEA__service__REGISTER_EMAIL_CONFIRM: "false"
-          GITEA__service__REGISTER_CAPTCHA_ENABLED: "false"
-        ports:
-          - 3000:3000
-        options: >-
-          --health-cmd "wget -q -O /dev/null http://localhost:3000/api/healthz || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 12
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build runner image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: ai-orchestra-runner:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start docker compose services
+        run: |
+          docker compose -f docker-compose.yml up -d --build
+
+      - name: Wait for services to be healthy
+        run: |
+          for i in {1..60}; do
+            if docker compose -f docker-compose.yml ps --format json | jq -e '.[] | select(.Service=="gitea" or .Service=="ai-orchestra-runner") | .Health == "healthy" or .Health == ""' > /dev/null; then
+              echo "All services healthy"
+              break
+            fi
+            echo "Waiting for services... ($i/60)"
+            sleep 5
+          done
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -344,14 +346,13 @@ jobs:
       - name: Run e2e tests
         env:
           GITEA_URL: http://localhost:3000
+          RUNNER_URL: http://localhost:5647
           GITEA_ADMIN_USER: gitea_admin
           GITEA_ADMIN_PASSWORD: admin123
           GITEA_DEMO_REPO: ai-orchestra-demo
           GITEA_TOKEN_NAME: ai-orchestra-runner
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
           GITEA_RUNNER_TOKEN: test-runner-token-16-chars
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_WEBHOOK_SECRET: test-openai-webhook-secret-32-chars-long
           OTEL_ENABLED: "false"
         run: |
           # Headless Chromium is the default on Linux; no --browser flags needed

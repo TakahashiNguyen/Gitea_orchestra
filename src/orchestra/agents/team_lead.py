@@ -12,6 +12,7 @@ from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
+from src.webhook.models import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
@@ -133,9 +134,13 @@ production-ready with full typing and documentation."""
         payload = state.payload
         trigger = state.trigger_command or "general question"
 
+        # Type narrowing for mypy
+        if not isinstance(payload, AnyPayload):
+            payload = None
+
         # Extract repository context
         repo_info = ""
-        if hasattr(payload, "repository") and payload.repository:
+        if payload and hasattr(payload, "repository") and payload.repository:
             repo = payload.repository
             repo_info = f"""
 Repository: {repo.full_name}
@@ -146,7 +151,7 @@ Default Branch: {repo.default_branch}
 
         # Extract issue/PR context
         context = ""
-        if hasattr(payload, "issue") and payload.issue:
+        if payload and hasattr(payload, "issue") and payload.issue:
             issue = payload.issue
             context = f"""
 Issue #{issue.number}: {issue.title}
@@ -154,7 +159,7 @@ State: {issue.state}
 Body: {issue.body or "No description"}
 Labels: {[label.name for label in issue.labels]}
 """
-        elif hasattr(payload, "pull_request") and payload.pull_request:
+        elif payload and hasattr(payload, "pull_request") and payload.pull_request:
             pr = payload.pull_request
             context = f"""
 Pull Request #{pr.number}: {pr.title}
@@ -166,7 +171,7 @@ Labels: {[label.name for label in pr.labels]}
 
         # Extract comment context if available
         comment_context = ""
-        if hasattr(payload, "comment") and payload.comment:
+        if payload and hasattr(payload, "comment") and payload.comment:
             comment_context = f"""
 Trigger Comment: {payload.comment.body}
 """
