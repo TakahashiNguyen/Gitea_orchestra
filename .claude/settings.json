@@ -10,6 +10,16 @@
             "timeout": 30000
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"{{project_root}}/scripts/qa-check.sh\" --file \"{{file_path}}\" --fix",
+            "timeout": 120000
+          }
+        ]
       }
     ],
     "PreToolUse": [
