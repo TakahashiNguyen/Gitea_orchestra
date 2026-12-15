@@ -235,7 +235,7 @@ def gitea_base_url() -> str:
 @pytest.fixture
 def test_repo_name() -> str:
     """Test repository name."""
-    return "test-repo"
+    return "ai-orchestra-demo"
 
 
 @pytest.fixture
