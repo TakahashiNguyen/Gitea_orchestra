@@ -267,11 +267,9 @@ async def run_claude_sdk(
     Raises:
         ClaudeSDKError: If the SDK is not available or CLI fails.
     """
-    if not SDK_AVAILABLE:
-        raise ClaudeSDKError(_MSG_CLAUDE_SDK_NOT_FOUND)
-
     # Mock tier: when enabled, serve canned responses instead of spawning the
     # CLI, so the whole graph/proposer/hook runs instantly with no API key.
+    # This must run before SDK_AVAILABLE check so mock works without SDK installed.
     if get_settings().LLM_MOCK:
         yield {"type": "text", "content": _canned_mock_response(prompt)}
         yield {
@@ -284,6 +282,9 @@ async def run_claude_sdk(
             "subtype": "success",
         }
         return
+
+    if not SDK_AVAILABLE:
+        raise ClaudeSDKError(_MSG_CLAUDE_SDK_NOT_FOUND)
 
     opts = options or ClaudeSDKOptions()
 
