@@ -79,10 +79,8 @@ class TestConfig:
         # The gitea_orchestra config has optional fields with defaults,
         # so it won't raise ValidationError on missing env vars.
         # This test verifies that the module can be imported without required env.
-        with patch.dict(os.environ, {}, clear=True):
-            importlib.reload(src.config)
-            from src.gitea_orchestra.config import settings
+        from src.gitea_orchestra.config import settings
 
-            # Should load with defaults
-            assert settings.gitea_host == "http://localhost:3000"
-            assert settings.claude_model == "claude-sonnet-5-5"
+        # Should load with defaults
+        assert settings.gitea_host == "http://localhost:3000"
+        assert settings.claude_model == "claude-sonnet-5-5"

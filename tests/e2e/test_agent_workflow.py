@@ -31,7 +31,9 @@ class TestAgentWorkflow:
         await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/pulls")
 
         # Should see the PR list page
-        await expect(gitea_page).to_have_url(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/pulls")
+        await expect(gitea_page).to_have_url(
+            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/pulls"
+        )
 
     @pytest.mark.asyncio
     async def test_branches_page_accessible(
@@ -41,7 +43,9 @@ class TestAgentWorkflow:
         await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/branches")
 
         # Should see the branches page
-        await expect(gitea_page).to_have_url(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/branches")
+        await expect(gitea_page).to_have_url(
+            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/branches"
+        )
 
 
 class TestAgentIdempotency:
@@ -55,7 +59,9 @@ class TestAgentIdempotency:
         # This would require running the actual agent
         # For now, verify the issue list page loads
         await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues")
-        await expect(gitea_page).to_have_url(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues")
+        await expect(gitea_page).to_have_url(
+            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues"
+        )
 
 
 class TestAgentErrorHandling:
@@ -79,4 +85,6 @@ class TestAgentErrorHandling:
         # Would test with rate limit simulation
         # For now, verify issues page loads
         await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues")
-        await expect(gitea_page).to_have_url(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues")
+        await expect(gitea_page).to_have_url(
+            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues"
+        )
