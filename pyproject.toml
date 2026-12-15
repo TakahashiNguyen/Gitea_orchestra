@@ -42,19 +42,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest==9.0.3",
-    "pytest-asyncio==0.23.3",
-    "pytest-cov==5.0.0",
-    "pytest-mock==3.14.0",
-    "pytest-playwright-asyncio==0.10.0",
-    "playwright==1.66.0",
-    "ruff==0.4.0",
-    "mypy==1.10.0",
-    "types-python-dotenv==1.0.0",
-    "types-PyYAML==6.0.12",
-    "semantic-release==2.42.0",
-    "colorama==0.4.6",
-    "Jinja2==3.1.6",
+    "pytest>=8.2.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-cov>=4.1.0",
+    "ruff>=0.5.0",
+    "mypy>=1.10.0",
+    "playwright>=1.45.0",
 ]
 
 [tool.setuptools.packages.find]
