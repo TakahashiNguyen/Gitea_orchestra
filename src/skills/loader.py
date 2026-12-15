@@ -11,6 +11,7 @@ import importlib.util
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+# pyyaml provides runtime support but CI lacks types-PyYAML stubs
 import yaml
 from pydantic import BaseModel, Field
 
