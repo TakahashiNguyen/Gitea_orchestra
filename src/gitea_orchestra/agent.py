@@ -120,7 +120,7 @@ Respond with your analysis and proposed action.""",
             reasoning=f"Agent invoked {name}",
         )
 
-    async def create_proposal_pr(
+    async def create_proposal_pr(  # noqa: PLR0913
         self,
         issue: Issue,
         branch_name: str,

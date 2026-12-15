@@ -96,7 +96,7 @@ line-length = 100
 
 [tool.ruff.lint]
 select = [
-    "E", "F", "W", "I", "UP", "ANN", "D", "TID", "C4", "B", "SIM", "ARG", "PTH", "ERA", "PL", "TRY", "NPY", "TCH", "TC", "RUF",
+    "E", "F", "W", "I", "UP", "ANN", "D", "TID", "C4", "B", "SIM", "ARG", "PTH", "ERA", "PL", "TRY", "NPY", "TCH", "RUF",
 ]
 
 ignore = [
@@ -110,11 +110,11 @@ ignore = [
 # runtime import here even though it is only used in annotations (TCH003).
 "src/webhook/models.py" = ["TCH003"]
 # AgentRole used as runtime type annotation in Pydantic model fields (TC001)
-"src/orchestra/state/solution_proposal.py" = ["TC001"]
+"src/orchestra/state/solution_proposal.py" = ["TCH001"]
 # AgentRole used as runtime type annotation in Pydantic model fields (TC001)
-"src/orchestra/state/agent_output.py" = ["TC001"]
+"src/orchestra/state/agent_output.py" = ["TCH001"]
 # AgentRole used as runtime type annotation in Pydantic model fields (TC001)
-"src/orchestra/state/orchestra_state.py" = ["TC001"]
+"src/orchestra/state/orchestra_state.py" = ["TCH001"]
 # Webhook processor imports inside function to break circular import
 "src/orchestra/webhook_processor.py" = ["PLC0415"]
 
