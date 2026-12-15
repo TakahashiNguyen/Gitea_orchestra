@@ -32,7 +32,7 @@ class SettingsValidationError(ValueError):
 _MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
-_MSG_OPENAI_KEY: str = "OPENAI_API_KEY must start with 'sk-'"
+_MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must start with 'sk-ant-'"
 _MSG_REDIS_URL: str = "REDIS_URL must start with redis:// or rediss://"
 _MSG_RUNNER_PORT: str = "RUNNER_PORT must be between 1 and 65535"
 _MSG_SBX_TIMEOUT: str = "SANDBOX_TIMEOUT must be between 1 and 3600 seconds"
@@ -45,14 +45,13 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
-_MSG_OPENAI_WEBHOOK_SECRET: str = "OPENAI_WEBHOOK_SECRET must be at least 32 characters"
 
 
 # Named constants for configuration validation.
 _URL_PREFIXES: tuple[str, str] = ("http://", "https://")
 _MIN_WEBHOOK_SECRET_LENGTH: int = 32
 _MIN_RUNNER_TOKEN_LENGTH: int = 16
-_OPENAI_KEY_PREFIX: str = "sk-"
+_ANTHROPIC_KEY_PREFIX: str = "sk-ant-"
 _REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
 _MIN_PORT: int = 1
 _MAX_PORT: int = 65535
@@ -71,7 +70,6 @@ _MAX_RETRIES: int = 10
 _MIN_RETRY_DELAY: float = 0.1
 _MAX_RETRY_DELAY: float = 60.0
 _VALID_LOG_FORMATS: frozenset[str] = frozenset({"json", "console"})
-_MIN_WEBHOOK_SECRET_LENGTH_OPENAI: int = 32
 
 
 class Settings(BaseSettings):
@@ -168,28 +166,17 @@ class Settings(BaseSettings):
     ]
 
     # OpenAI Configuration
-    OPENAI_API_KEY: Annotated[
+    ANTHROPIC_API_KEY: Annotated[
         str,
-        Field(default="", description="OpenAI API Key (must start with 'sk-')"),
+        Field(default="", description="Anthropic API Key (must start with 'sk-ant-')"),
     ]
-    OPENAI_MODEL: Annotated[
+    CLAUDE_MODEL: Annotated[
         str,
-        Field(default="gpt-4o", description="OpenAI model to use"),
+        Field(default="claude-sonnet-5-5", description="Claude model to use"),
     ]
-    OPENAI_BASE_URL: Annotated[
-        str | None,
-        Field(default=None, description="Custom OpenAI base URL (optional)"),
-    ]
-    OPENAI_ORG_ID: Annotated[
-        str | None,
-        Field(default=None, description="OpenAI Organization ID (optional)"),
-    ]
-    OPENAI_WEBHOOK_SECRET: Annotated[
-        str,
-        Field(
-            default="",
-            description="OpenAI webhook secret for HMAC verification (minimum 32 characters)",
-        ),
+    CLAUDE_MAX_TOKENS: Annotated[
+        int,
+        Field(default=4096, description="Max tokens for Claude responses"),
     ]
 
     # Redis Configuration
@@ -327,20 +314,12 @@ class Settings(BaseSettings):
             raise SettingsValidationError(_MSG_RUNNER_TOKEN)
         return v
 
-    @field_validator("OPENAI_API_KEY")
+    @field_validator("ANTHROPIC_API_KEY")
     @classmethod
-    def validate_openai_key(cls, v: str) -> str:
-        """Validate OpenAI API key format."""
-        if not v.startswith(_OPENAI_KEY_PREFIX):
-            raise SettingsValidationError(_MSG_OPENAI_KEY)
-        return v
-
-    @field_validator("OPENAI_WEBHOOK_SECRET")
-    @classmethod
-    def validate_openai_webhook_secret(cls, v: str) -> str:
-        """Validate OpenAI webhook secret has minimum length."""
-        if len(v) < _MIN_WEBHOOK_SECRET_LENGTH_OPENAI:
-            raise SettingsValidationError(_MSG_OPENAI_WEBHOOK_SECRET)
+    def validate_anthropic_key(cls, v: str) -> str:
+        """Validate Anthropic API key format."""
+        if not v.startswith(_ANTHROPIC_KEY_PREFIX):
+            raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
         return v
 
     @field_validator("REDIS_URL")
