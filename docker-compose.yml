@@ -30,13 +30,18 @@ services:
       - GITEA__service__DEFAULT_KEEP_EMAIL_PRIVATE=false
       - GITEA__service__DEFAULT_ALLOW_CREATE_ORGANIZATION=true
       - GITEA__service__DEFAULT_ENABLE_TIMETRACKING=true
+      - GITEA__admin__CREATE_ADMIN=true
+      - GITEA__admin__ADMIN_NAME=gitea_admin
+      - GITEA__admin__ADMIN_PASSWORD=gitea_admin
+      - GITEA__admin__ADMIN_EMAIL=admin@local.test
       - GITEA__log__MODE=console
       - GITEA__log__LEVEL=info
     volumes:
       - gitea-data:/data
       - gitea-config:/etc/gitea
     ports:
-      - "3000:3000"
+      - "0:3000"
+      - "0:22"
     networks:
       - orchestra-network
     healthcheck:
@@ -45,6 +50,24 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+
+  # Redis for distributed locking, task queue, and pub/sub
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    ports:
+      - "0:6379"
+    networks:
+      - orchestra-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   # AI Orchestra Runner - Webhook listener & Agent Orchestrator
   ai-orchestra-runner:
@@ -60,6 +83,10 @@ services:
       - GITEA_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_RUNNER_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_WEBHOOK_SECRET=${GITEA_WEBHOOK_SECRET}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-sonnet-5-5}
+      - CLAUDE_MAX_TOKENS=${CLAUDE_MAX_TOKENS:-4096}
+      - REDIS_URL=redis://redis:6379/0
       - RUNNER_HOST=0.0.0.0
       - RUNNER_PORT=5647
       - LOG_LEVEL=${LOG_LEVEL}
@@ -87,7 +114,8 @@ services:
       - runner-workspace:/workspace
       - ./skills:/app/skills:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./secret/anthropic-api-key:/run/secrets/anthropic-api-key:ro
+    ports:
+      - "0:8080"
     networks:
       - orchestra-network
     depends_on:

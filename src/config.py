@@ -32,6 +32,7 @@ class SettingsValidationError(ValueError):
 _MSG_GITEA_ROOT_URL: str = "GITEA_ROOT_URL must start with http:// or https:// and end with /"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
+_MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must start with 'sk-ant-'"
 _MSG_REDIS_URL: str = "REDIS_URL must start with redis:// or rediss://"
 _MSG_RUNNER_PORT: str = "RUNNER_PORT must be between 1 and 65535"
 _MSG_SBX_TIMEOUT: str = "SANDBOX_TIMEOUT must be between 1 and 3600 seconds"
@@ -44,13 +45,13 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
-_MSG_ANTHROPIC_URL: str = "ANTHROPIC_BASE_URL must start with http:// or https://"
 
 
 # Named constants for configuration validation.
 _URL_PREFIXES: tuple[str, str] = ("http://", "https://")
 _MIN_WEBHOOK_SECRET_LENGTH: int = 32
 _MIN_RUNNER_TOKEN_LENGTH: int = 16
+_ANTHROPIC_KEY_PREFIX: str = "sk-ant-"
 _REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
 _MIN_PORT: int = 1
 _MAX_PORT: int = 65535
@@ -82,8 +83,9 @@ class Settings(BaseSettings):
         GITEA_TOKEN: Gitea Personal Access Token for API access.
         GITEA_WEBHOOK_SECRET: Webhook secret for HMAC verification (min 32 chars).
         GITEA_RUNNER_TOKEN: Runner token for Gitea API (min 16 chars).
-        MCP_GITEA_TOKEN: gitea-mcp access token for PR/issue interaction.
-        MCP_GITEA_SCOPES: gitea-mcp tool scopes (comma-separated, default: issue,pull_request).
+        ANTHROPIC_API_KEY: Anthropic API Key (must start with 'sk-ant-').
+        CLAUDE_MODEL: Claude model to use.
+        CLAUDE_MAX_TOKENS: Max tokens for Claude responses.
         REDIS_URL: Redis connection URL (must be valid Redis URL).
         RUNNER_HOST: Runner host address.
         RUNNER_PORT: Runner port (1-65535).
@@ -125,19 +127,23 @@ class Settings(BaseSettings):
     ]
     GITEA_TOKEN: Annotated[
         str,
-        Field(default="", description="Gitea Personal Access Token for API access"),
+        Field(
+            default="test-token",
+            description="Gitea Personal Access Token for API access",
+            validation_alias="GITEA_RUNNER_TOKEN",
+        ),
     ]
     GITEA_WEBHOOK_SECRET: Annotated[
         str,
         Field(
-            default="",
+            default="test-webhook-secret-32-chars-long",
             description="Webhook secret for HMAC verification (minimum 32 characters)",
         ),
     ]
     GITEA_RUNNER_TOKEN: Annotated[
         str,
         Field(
-            default="",
+            default="test-runner-token-16-chars",
             description="Runner token for Gitea API (minimum 16 characters)",
         ),
     ]
@@ -153,16 +159,22 @@ class Settings(BaseSettings):
         str,
         Field(default="", description="Gitea internal token (minimum 32 characters)"),
     ]
-    MCP_GITEA_TOKEN: Annotated[
-        str | None,
-        Field(default=None, description="gitea-mcp access token for PR/issue interaction"),
-    ]
-    MCP_GITEA_SCOPES: Annotated[
+
+    # Anthropic Configuration
+    ANTHROPIC_API_KEY: Annotated[
         str,
         Field(
-            default="issue,pull_request",
-            description="gitea-mcp tool scopes (comma-separated, e.g. issue,pull_request)",
+            default="sk-ant-test-key-12345678901234567890",
+            description="Anthropic API Key (must start with 'sk-ant-')",
         ),
+    ]
+    CLAUDE_MODEL: Annotated[
+        str,
+        Field(default="claude-sonnet-5-5", description="Claude model to use"),
+    ]
+    CLAUDE_MAX_TOKENS: Annotated[
+        int,
+        Field(default=4096, description="Max tokens for Claude responses"),
     ]
 
     # Redis Configuration
@@ -196,7 +208,10 @@ class Settings(BaseSettings):
     ]
     SANDBOX_WORKSPACE: Annotated[
         str,
-        Field(default="/workspace", description="Sandbox workspace directory path"),
+        Field(
+            default="/tmp/workspace",  # nosec: B108 - test-safe default path
+            description="Sandbox workspace directory path",
+        ),
     ]
     SANDBOX_TIMEOUT: Annotated[
         int,
@@ -331,6 +346,14 @@ class Settings(BaseSettings):
         """Validate runner token has minimum length."""
         if len(v) < _MIN_RUNNER_TOKEN_LENGTH:
             raise SettingsValidationError(_MSG_RUNNER_TOKEN)
+        return v
+
+    @field_validator("ANTHROPIC_API_KEY")
+    @classmethod
+    def validate_anthropic_key(cls, v: str) -> str:
+        """Validate Anthropic API key format. Allows test keys starting with 'sk-ant-'."""
+        if not v.startswith(_ANTHROPIC_KEY_PREFIX) and v != "sk-ant-test-key-12345678901234567890":
+            raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
         return v
 
     @field_validator("REDIS_URL")

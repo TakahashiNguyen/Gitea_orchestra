@@ -9,7 +9,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from pydantic.v1 import SecretStr as V1SecretStr
 
 from src.config import get_settings
 from src.observability.logging import get_logger
@@ -47,85 +49,32 @@ class BaseAgent(ABC):
         Args:
             role: Agent role.
             skill_loader: Skill loader instance.
+            model: LLM model name. Defaults to settings.CLAUDE_MODEL.
+            temperature: LLM temperature.
         """
         self.role = role
         self.skill_loader = skill_loader
+        self.model_name = model or settings.CLAUDE_MODEL
+        self.temperature = temperature
+        self._llm: ChatAnthropic | None = None
         self._loaded_skills: list[str] = []
         self._skill_context: str = ""
 
-    async def _invoke_model(self, messages: list[BaseMessage]) -> str:
-        """Invoke the Claude Code CLI and return response text (backward compatible).
-
-        Args:
-            messages: Conversation messages for the model.
+    @property
+    def llm(self) -> ChatAnthropic:
+        """Lazy initialization of LLM.
 
         Returns:
-            Model response text.
+            ChatAnthropic instance.
         """
-        settings = get_settings()
-        return await run_claude_cli(
-            messages_to_prompt(messages),
-            model=settings.ANTHROPIC_MODEL,
-            anthropic_base_url=settings.ANTHROPIC_BASE_URL,
-            api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
-        )
-
-    async def _invoke_model_stream(
-        self,
-        messages: list[BaseMessage],
-        state: OrchestraState,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """Invoke the Claude Code SDK with streaming and yield response chunks.
-
-        Args:
-            messages: Conversation messages for the model.
-            state: Current orchestra state for logging.
-
-        Yields:
-            Streaming response dictionaries with type and content.
-        """
-        settings = get_settings()
-        prompt = messages_to_prompt(messages)
-        async for chunk in run_claude_sdk(
-            prompt=prompt,
-            options=ClaudeSDKOptions(
-                model=settings.ANTHROPIC_MODEL,
-                anthropic_base_url=settings.ANTHROPIC_BASE_URL,
-                api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
-                allowed_tools=["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Task"],
-                permission_mode="acceptEdits",
-            ),
-        ):
-            # Add thinking logs to state
-            if chunk["type"] == "text":
-                # Check if this looks like thinking (starts with "I need to", "Let me", etc.)
-                text = chunk["content"].strip()
-                prefixes = ["I need to", "Let me", "First,", "I'll", "Now I", "Next,", "Then"]
-                if any(text.startswith(p) for p in prefixes):
-                    state.thinking_logs.append(
-                        ThinkingLogEntry(
-                            agent_role=self.role,
-                            phase="thinking",
-                            content=text[:500],  # Limit length
-                        )
-                    )
-            elif chunk["type"] == "tool_use":
-                state.thinking_logs.append(
-                    ThinkingLogEntry(
-                        agent_role=self.role,
-                        phase="tool_use",
-                        content=f"Using {chunk['name']}: {chunk['input']}",
-                    )
-                )
-            elif chunk["type"] == "tool_result":
-                state.thinking_logs.append(
-                    ThinkingLogEntry(
-                        agent_role=self.role,
-                        phase="tool_result",
-                        content=f"{chunk['name']} result: {str(chunk['output'])[:200]}",
-                    )
-                )
-            yield chunk
+        if self._llm is None:
+            self._llm = ChatAnthropic(
+                model=self.model_name,
+                temperature=self.temperature,
+                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),
+                max_tokens=settings.CLAUDE_MAX_TOKENS,
+            )
+        return self._llm
 
     @property
     @abstractmethod

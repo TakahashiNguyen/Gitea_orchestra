@@ -55,7 +55,9 @@ class TestWebhookHandler:
         with patch(
             "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
-            response = await async_client.post("/webhook/", content=body, headers=headers)
+            response = await async_client.post(
+                "/webhook", content=body, headers=headers, follow_redirects=False
+            )
 
         assert response.status_code == 202
         data = response.json()
@@ -95,7 +97,9 @@ class TestWebhookHandler:
         }
         body = json.dumps(sample_issue_payload).encode()
 
-        response = await async_client.post("/webhook/", content=body, headers=headers)
+        response = await async_client.post(
+            "/webhook", content=body, headers=headers, follow_redirects=False
+        )
 
         assert response.status_code == 401
         assert "Invalid webhook signature" in response.json()["detail"]
@@ -110,7 +114,9 @@ class TestWebhookHandler:
         }
         body = json.dumps(sample_issue_payload).encode()
 
-        response = await async_client.post("/webhook/", content=body, headers=headers)
+        response = await async_client.post(
+            "/webhook", content=body, headers=headers, follow_redirects=False
+        )
 
         assert response.status_code == 401
         assert "Missing webhook signature" in response.json()["detail"]
@@ -131,7 +137,9 @@ class TestWebhookHandler:
         with patch(
             "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
-            response = await async_client.post("/webhook/", content=body, headers=headers)
+            response = await async_client.post(
+                "/webhook", content=body, headers=headers, follow_redirects=False
+            )
 
         assert response.status_code == 202
         data = response.json()
@@ -150,7 +158,9 @@ class TestWebhookHandler:
         }
         body = b"not valid json"
 
-        response = await async_client.post("/webhook/", content=body, headers=headers)
+        response = await async_client.post(
+            "/webhook", content=body, headers=headers, follow_redirects=False
+        )
 
         assert response.status_code == 401  # Invalid signature is checked first
         assert "Invalid webhook signature" in response.json()["detail"]
@@ -271,7 +281,9 @@ class TestWebhookHandler:
         with patch(
             "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
-            response = await async_client.post("/webhook/", content=body, headers=headers)
+            response = await async_client.post(
+                "/webhook", content=body, headers=headers, follow_redirects=False
+            )
 
         assert response.status_code == 202
         data = response.json()
@@ -395,7 +407,9 @@ class TestWebhookHandler:
         with patch(
             "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
-            response = await async_client.post("/webhook/", content=body, headers=headers)
+            response = await async_client.post(
+                "/webhook", content=body, headers=headers, follow_redirects=False
+            )
 
         assert response.status_code == 202
         data = response.json()

@@ -12,11 +12,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from src.orchestra.state.agent_output import AgentOutput
-    from src.orchestra.state.orchestra_state import OrchestraState
-    from src.webhook.models import AnyPayload
-
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic.v1 import SecretStr as V1SecretStr
 
 from src.config import get_settings
 from src.observability.logging import get_logger
@@ -41,7 +39,39 @@ class SolutionProposer:
     """Generates multiple solution proposals from agent analyses.
 
     Each proposal includes pros, cons, risks, and implementation details.
+
+    Attributes:
+        model_name: Anthropic model name to use.
+        temperature: LLM temperature for generation.
+        _llm: Cached ChatAnthropic instance.
     """
+
+    def __init__(self, model: str | None = None, temperature: float = 0.4) -> None:
+        """Initialize the solution proposer.
+
+        Args:
+            model: Anthropic model name (defaults to settings.CLAUDE_MODEL).
+            temperature: LLM temperature (default 0.4).
+        """
+        self.model_name: str = model or settings.CLAUDE_MODEL
+        self.temperature: float = temperature
+        self._llm: ChatAnthropic | None = None
+
+    @property
+    def llm(self) -> ChatAnthropic:
+        """Get or create the LLM instance.
+
+        Returns:
+            ChatAnthropic instance.
+        """
+        if self._llm is None:
+            self._llm = ChatAnthropic(
+                model=self.model_name,
+                temperature=self.temperature,
+                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),
+                max_tokens=settings.CLAUDE_MAX_TOKENS,
+            )
+        return self._llm
 
     async def generate_proposals(self, state: OrchestraState) -> list[SolutionProposal]:
         """Generate solution proposals from agent outputs.
