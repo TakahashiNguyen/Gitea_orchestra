@@ -38,6 +38,7 @@ dependencies = [
     "email-validator==2.4.0",
     "jinja2==3.1.6",
     "markdown==3.11.4",
+    "mcp==1.6.1",
 ]
 
 [project.optional-dependencies]
@@ -55,6 +56,7 @@ dev = [
     "semantic-release==2.42.0",
     "colorama==0.4.6",
     "Jinja2==3.1.6",
+    "mcp==1.6.1",
 ]
 
 [tool.setuptools.packages.find]
