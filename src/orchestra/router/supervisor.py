@@ -307,7 +307,7 @@ class MultiAgentSupervisor:
                 return [role]
 
         # Multi-agent triggers (full pipeline)
-        multi_triggers = ["@ai-orchestra", "@orchestra", "/propose", "/ai propose"]
+        multi_triggers = ["@ai-orchestra", "@orchestra", "/orchestra", "/propose", "/ai propose"]
         if any(t in trigger_lower for t in multi_triggers):
             return [
                 AgentRole.ARCHITECT,

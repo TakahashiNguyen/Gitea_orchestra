@@ -253,13 +253,28 @@ Return ONLY valid JSON matching the specified format."""
             proposals = []
 
             for i, p in enumerate(data.get("proposals", [])):
+                # Normalize risks - LLM may return objects, convert to strings
+                risks = p.get("risks", [])
+                normalized_risks = []
+                for risk in risks:
+                    if isinstance(risk, dict):
+                        # Extract risk description from object
+                        if "risk" in risk:
+                            normalized_risks.append(risk["risk"])
+                        elif "description" in risk:
+                            normalized_risks.append(risk["description"])
+                        else:
+                            normalized_risks.append(str(risk))
+                    else:
+                        normalized_risks.append(str(risk))
+
                 proposal = SolutionProposal(
                     index=i,
                     title=p.get("title", f"Proposal {i + 1}"),
                     description=p.get("description", ""),
                     pros=p.get("pros", []),
                     cons=p.get("cons", []),
-                    risks=p.get("risks", []),
+                    risks=normalized_risks,
                     implementation_plan=p.get("implementation_plan", []),
                     estimated_effort=p.get("estimated_effort", "medium"),
                     required_skills=p.get("required_skills", []),

@@ -3,20 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-import base64
+import os
 
 from playwright.async_api import APIRequestContext, async_playwright
 
-GITEA_URL = "http://localhost:57124"
+GITEA_URL = "http://localhost:63760"
 USER = "gitea_admin2"
-PASSWORD = "admin123"
+TOKEN = "231efb728db11043c4aa347f3accb6fecd0fb45a"
 REPO = "ai-orchestra-demo"
 
 
 async def main() -> None:
-    auth = base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
     headers = {
-        "Authorization": f"Basic {auth}",
+        "Authorization": f"token {TOKEN}",
         "Content-Type": "application/json",
         "Accept": "application/json",
     }

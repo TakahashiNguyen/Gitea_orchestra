@@ -19,7 +19,7 @@ RUN pip install --no-cache-dir --user .
 # Runtime stage
 FROM python:3.12-slim
 
-# Install runtime dependencies including gVisor (runsc)
+# Install runtime dependencies including gVisor (runsc) and Node.js (for Claude Code CLI)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     curl \
@@ -31,6 +31,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     | tee /etc/apt/sources.list.d/gvisor.list > /dev/null \
     && apt-get update && apt-get install -y --no-install-recommends runsc \
     && rm -rf /var/lib/apt/lists/*
+
+# Install Node.js (needed for Claude Code CLI)
+RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Claude Code CLI globally
+RUN npm install -g @anthropic-ai/claude-code
 
 # Configure runsc
 RUN runsc install
