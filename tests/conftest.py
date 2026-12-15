@@ -211,15 +211,35 @@ def sample_issue_payload() -> dict:
 @pytest.fixture
 def webhook_headers() -> callable:
     """Generate webhook headers with valid HMAC signature for a given payload."""
+    from src.config import settings as app_settings
 
     def _headers(payload: dict) -> dict[str, str]:
-        # Use the same secret as in CI env (GITEA_WEBHOOK_SECRET)
-        secret = "test-webhook-secret-32-chars-long"
+        # Use the secret from app settings (src.config which the app uses)
+        secret = app_settings.GITEA_WEBHOOK_SECRET
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
         return {
             "X-Gitea-Signature": f"sha256={signature}",
+            "X-Gitea-Delivery": "test-delivery-123",
+            "Content-Type": "application/json",
+        }
+
+    return _headers
+
+
+@pytest.fixture
+def webhook_headers_raw() -> callable:
+    """Generate webhook headers with raw hex HMAC signature (no sha256= prefix)."""
+    from src.config import settings as app_settings
+
+    def _headers(payload: dict) -> dict[str, str]:
+        secret = app_settings.GITEA_WEBHOOK_SECRET
+        body = json.dumps(payload).encode()
+        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+        return {
+            "X-Gitea-Signature": signature,  # raw hex, no prefix
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }

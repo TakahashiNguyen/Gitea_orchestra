@@ -12,6 +12,10 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from src.orchestra.state.agent_output import AgentOutput
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.webhook.models import AnyPayload
+
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic.v1 import SecretStr as V1SecretStr
@@ -27,6 +31,7 @@ from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.solution_proposal import SolutionProposal
 
 logger = get_logger(__name__)
+settings = get_settings()
 
 # Constants for proposal generation
 _MIN_PROPOSALS: int = 2

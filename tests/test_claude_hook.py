@@ -37,7 +37,10 @@ class TestClaudeHook:
         assert data["event_type"] == "issues"
         assert data["ai_response"] == "proposal A"
         mock_cli.assert_awaited_once()
-        assert "login" in mock_cli.await_args.args[0]  # issue body reached the CLI
+        # Check that the issue title and body reached the CLI
+        called_with = mock_cli.await_args.args[0]
+        assert "Test Issue" in called_with
+        assert "Test issue body" in called_with
 
     @pytest.mark.asyncio
     async def test_simulate_issue_comment(self, async_client, webhook_headers) -> None:

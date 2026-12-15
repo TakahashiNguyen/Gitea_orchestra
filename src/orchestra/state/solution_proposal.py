@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from src.orchestra.state.agent_role import AgentRole  # noqa: TC001
+from src.orchestra.state.agent_role import AgentRole
 
 
 class SolutionProposal(BaseModel):

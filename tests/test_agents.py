@@ -167,17 +167,13 @@ class TestBaseAgent:
         agent = ArchitectAgent(mock_skill_loader)
 
         # Create an async iterator that yields the expected chunks
-        async def mock_sdk_stream(
-            *args: object, **kwargs: object
+        async def mock_invoke_model_stream(
+            messages: list, state: object
         ) -> "AsyncIterator[dict[str, str]]":
             yield {"type": "text", "content": "Test analysis response"}
-            return
-            yield  # Make it an async generator
+            yield {"type": "result", "content": ""}
 
-        with patch(
-            "src.orchestra.agents.base.run_claude_sdk",
-            new=mock_sdk_stream,
-        ):
+        with patch.object(agent, "_invoke_model_stream", new=mock_invoke_model_stream):
             result = await agent.run(sample_state)
 
         assert result is not None

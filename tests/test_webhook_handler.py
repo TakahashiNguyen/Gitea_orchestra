@@ -78,7 +78,7 @@ class TestWebhookHandler:
         with patch(
             "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
-            response = await async_client.post("/webhook/", content=body, headers=headers)
+            response = await async_client.post("/webhook", content=body, headers=headers)
 
         assert response.status_code == 202
         data = response.json()

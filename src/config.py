@@ -45,6 +45,7 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
+_MSG_ANTHROPIC_URL: str = "ANTHROPIC_BASE_URL must start with http:// or https://"
 
 
 # Named constants for configuration validation.
@@ -352,7 +353,10 @@ class Settings(BaseSettings):
     @classmethod
     def validate_anthropic_key(cls, v: str) -> str:
         """Validate Anthropic API key format. Allows test keys starting with 'sk-ant-'."""
-        if not v.startswith(_ANTHROPIC_KEY_PREFIX) and v != "sk-ant-test-key-12345678901234567890":
+        # Accept sk-ant-* (production), sk-... (Claude Code format), and test key
+        is_valid_prefix = v.startswith(_ANTHROPIC_KEY_PREFIX) or v.startswith("sk-")
+        is_test_key = v == "sk-ant-test-key-12345678901234567890"
+        if not (is_valid_prefix or is_test_key):
             raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
         return v
 

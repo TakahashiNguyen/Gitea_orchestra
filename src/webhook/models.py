@@ -6,7 +6,7 @@ All models use strict typing with full type annotations and Google-style docstri
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 

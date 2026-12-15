@@ -9,30 +9,25 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic.v1 import SecretStr as V1SecretStr
 
 from src.config import get_settings
 from src.observability.logging import get_logger
-from src.orchestra.models.claude_code import (
-    ClaudeSDKOptions,
-    messages_to_prompt,
-    run_claude_cli,
-    run_claude_sdk,
-)
 from src.orchestra.state.agent_output import AgentOutput
-from src.orchestra.state.orchestra_state import ThinkingLogEntry
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
-
     from src.orchestra.state.agent_role import AgentRole
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.skills.loader import SkillLoader
     from src.webhook.models import AnyPayload
 
 logger = get_logger(__name__)
+settings = get_settings()
 
 
 class BaseAgent(ABC):
@@ -43,7 +38,13 @@ class BaseAgent(ABC):
         skill_loader: Skill loader instance.
     """
 
-    def __init__(self, role: AgentRole, skill_loader: SkillLoader) -> None:
+    def __init__(
+        self,
+        role: AgentRole,
+        skill_loader: SkillLoader,
+        model: str | None = None,
+        temperature: float | None = None,
+    ) -> None:
         """Initialize the base agent.
 
         Args:
@@ -55,7 +56,7 @@ class BaseAgent(ABC):
         self.role = role
         self.skill_loader = skill_loader
         self.model_name = model or settings.CLAUDE_MODEL
-        self.temperature = temperature
+        self.temperature = temperature or 0.0
         self._llm: ChatAnthropic | None = None
         self._loaded_skills: list[str] = []
         self._skill_context: str = ""
@@ -148,6 +149,23 @@ class BaseAgent(ABC):
         messages.append(HumanMessage(content=task))
 
         return messages
+
+    async def _invoke_model_stream(
+        self, messages: list[BaseMessage], _state: OrchestraState
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        """Stream LLM response chunks.
+
+        Args:
+            messages: Messages to send to LLM.
+            state: Current orchestra state.
+
+        Yields:
+            Dict with 'type' (text/result) and 'content'.
+        """
+        async for chunk in self.llm.astream(messages):
+            if chunk.content:
+                yield {"type": "text", "content": chunk.content}
+        yield {"type": "result", "content": ""}
 
     @abstractmethod
     def _build_task_prompt(self, state: OrchestraState) -> str:

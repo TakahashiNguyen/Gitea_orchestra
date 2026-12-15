@@ -40,8 +40,8 @@ services:
       - gitea-data:/data
       - gitea-config:/etc/gitea
     ports:
-      - "0:3000"
-      - "0:22"
+      - "3000:3000"
+      - "22:22"
     networks:
       - orchestra-network
     healthcheck:
@@ -88,7 +88,7 @@ services:
       - CLAUDE_MAX_TOKENS=${CLAUDE_MAX_TOKENS:-4096}
       - REDIS_URL=redis://redis:6379/0
       - RUNNER_HOST=0.0.0.0
-      - RUNNER_PORT=5647
+      - RUNNER_PORT=8080
       - LOG_LEVEL=${LOG_LEVEL}
       - SANDBOX_RUNTIME=runsc
       - SANDBOX_WORKSPACE=/workspace
@@ -115,14 +115,14 @@ services:
       - ./skills:/app/skills:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
-      - "0:8080"
+      - "5647:5647"
     networks:
       - orchestra-network
     depends_on:
       gitea:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:5647/healthz"]
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
