@@ -33,8 +33,8 @@ async def process_webhook_event(
         delivery_id: Unique delivery identifier for tracking.
     """
     # Import here to avoid circular import
-    from src.orchestra.router import get_supervisor
-    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.orchestra.router import get_supervisor  # noqa: PLC0415  # circular import avoidance
+    from src.orchestra.state.orchestra_state import OrchestraState  # noqa: PLC0415  # circular import avoidance
 
     supervisor = get_supervisor()
 

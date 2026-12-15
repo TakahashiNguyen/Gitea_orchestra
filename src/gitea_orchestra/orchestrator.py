@@ -5,10 +5,10 @@ import contextlib
 import signal
 from typing import cast
 
-from .agent import GiteaOrchestraAgent
-from .config import settings
-from .mcp_client import GiteaMCPClient
-from .models import AgentAction, Issue
+from gitea_orchestra.agent import GiteaOrchestraAgent  # type: ignore[import-untyped]  # local package missing py.typed
+from gitea_orchestra.config import settings  # type: ignore[import-untyped]  # local package missing py.typed
+from gitea_orchestra.mcp_client import GiteaMCPClient  # type: ignore[import-untyped]  # local package missing py.typed
+from gitea_orchestra.models import AgentAction, Issue  # type: ignore[import-untyped]  # local package missing py.typed
 
 
 class GiteaOrchestrator:
@@ -20,6 +20,13 @@ class GiteaOrchestrator:
         repo: str,
         mcp_client: GiteaMCPClient | None = None,
     ) -> None:
+        """Initialize the orchestrator.
+
+        Args:
+            owner: Repository owner.
+            repo: Repository name.
+            mcp_client: Optional MCP client (created if not provided).
+        """
         self.owner = owner
         self.repo = repo
         self.mcp_client = mcp_client or GiteaMCPClient()
@@ -147,9 +154,11 @@ async def run_orchestrator(owner: str, repo: str) -> None:
 
     # Set up signal handlers
     loop = asyncio.get_event_loop()
+    _shutdown_task: asyncio.Task[None] | None = None
 
     def signal_handler() -> None:
-        asyncio.create_task(orchestrator.stop())  # noqa: RUF006
+        nonlocal _shutdown_task
+        _shutdown_task = asyncio.create_task(orchestrator.stop())
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         with contextlib.suppress(NotImplementedError):

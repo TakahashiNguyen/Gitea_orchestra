@@ -5,15 +5,20 @@ from datetime import datetime
 from anthropic import AsyncAnthropic
 from anthropic.types.beta import BetaUserMessageParam
 
-from .config import settings
-from .mcp_client import GiteaMCPClient
-from .models import AgentAction, AgentState, Issue, MCPToolResult
+from gitea_orchestra.config import settings  # type: ignore[import-untyped]  # local package missing py.typed
+from gitea_orchestra.mcp_client import CreatePullRequestParams, GiteaMCPClient  # type: ignore[import-untyped]  # local package missing py.typed
+from gitea_orchestra.models import AgentAction, AgentState, Issue, MCPToolResult  # type: ignore[import-untyped]  # local package missing py.typed
 
 
 class GiteaOrchestraAgent:
     """AI Agent that monitors Gitea issues and creates PR proposals."""
 
     def __init__(self, mcp_client: GiteaMCPClient) -> None:
+        """Initialize the agent with an MCP client.
+
+        Args:
+            mcp_client: Connected GiteaMCPClient instance.
+        """
         self.mcp_client = mcp_client
         self.anthropic = AsyncAnthropic(api_key=settings.anthropic_api_key)
         self.state = AgentState()
@@ -131,15 +136,20 @@ Respond with your analysis and proposed action.""",
         """Create a PR with the proposed changes."""
         # First create the branch (via draft PR or direct branch creation)
         # Then create the actual PR
-        result = await self.mcp_client.create_pull_request(
-            owner=issue.repository.split("/")[0],
-            repo=issue.repository.split("/")[1],
+        parts = issue.repository.split("/")
+        owner = parts[0] if len(parts) > 1 else "unknown"
+        repo = parts[1] if len(parts) > 1 else parts[0]
+
+        params = CreatePullRequestParams(
+            owner=owner,
+            repo=repo,
             title=pr_title,
             body=pr_body,
             head=branch_name,
             base=base_branch,
             draft=False,
         )
+        result = await self.mcp_client.create_pull_request(params)
         return result
 
     async def comment_on_issue(self, issue: Issue, comment: str) -> MCPToolResult:

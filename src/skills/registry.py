@@ -296,7 +296,7 @@ def get_skill_registry() -> SkillRegistry:
     Returns:
         Global SkillRegistry instance.
     """
-    global _registry  # noqa: PLW0603
+    global _registry  # noqa: PLW0603  # singleton pattern
     if _registry is None:
         _registry = SkillRegistry()
     return _registry

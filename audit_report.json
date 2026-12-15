@@ -1,0 +1,621 @@
+{
+  "config_ignores": [
+    {
+      "file": "pyproject.toml",
+      "tool": "mypy",
+      "type": "override",
+      "config": "[[tool.mypy.overrides]]",
+      "modules": [
+        "langgraph.*",
+        "langchain_core.*",
+        "langchain_anthropic.*",
+        "cryptography.*",
+        "prometheus_client.*",
+        "opentelemetry.*",
+        "yaml"
+      ],
+      "setting": "ignore_missing_imports = true",
+      "description": "Mypy ignore_missing_imports for external libraries lacking stubs"
+    },
+    {
+      "file": "pyproject.toml",
+      "tool": "ruff",
+      "type": "global_ignore",
+      "setting": "ignore",
+      "codes": [
+        "D100",
+        "D104",
+        "D107",
+        "ANN101",
+        "ANN102",
+        "TID252",
+        "TRY301"
+      ],
+      "description": "Global Ruff ignore codes"
+    },
+    {
+      "file": "pyproject.toml",
+      "tool": "ruff",
+      "type": "per_file_ignores",
+      "setting": "per-file-ignores",
+      "entries": [
+        {
+          "pattern": "tests/*",
+          "codes": [
+            "D100",
+            "D101",
+            "D102",
+            "D103",
+            "D104",
+            "D107",
+            "D200",
+            "D212",
+            "ANN101",
+            "ANN102",
+            "ANN201",
+            "ANN001",
+            "ARG001",
+            "I001",
+            "S101",
+            "F401",
+            "PLR2004",
+            "B017",
+            "F841",
+            "SIM117",
+            "PTH110",
+            "PTH108",
+            "PLC0415",
+            "E501",
+            "PLR0913",
+            "PLR0917",
+            "W292"
+          ]
+        },
+        {
+          "pattern": "src/config.py",
+          "codes": [
+            "TID251"
+          ]
+        },
+        {
+          "pattern": "src/webhook/models.py",
+          "codes": [
+            "TCH003"
+          ]
+        },
+        {
+          "pattern": "src/orchestra/state/solution_proposal.py",
+          "codes": [
+            "TCH001"
+          ]
+        },
+        {
+          "pattern": "src/orchestra/state/agent_output.py",
+          "codes": [
+            "TCH001"
+          ]
+        },
+        {
+          "pattern": "src/orchestra/state/orchestra_state.py",
+          "codes": [
+            "TCH001"
+          ]
+        },
+        {
+          "pattern": "src/orchestra/webhook_processor.py",
+          "codes": [
+            "PLC0415"
+          ]
+        }
+      ],
+      "description": "Per-file Ruff ignores for specific patterns"
+    },
+    {
+      "file": "pytest.ini",
+      "tool": "pytest",
+      "type": "filterwarnings",
+      "setting": "filterwarnings",
+      "entries": [
+        "ignore::DeprecationWarning",
+        "ignore::PendingDeprecationWarning"
+      ],
+      "description": "Pytest warning filters suppressing deprecation warnings"
+    }
+  ],
+  "inline_ignores": [
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 311,
+      "type": "type_ignore",
+      "code": "arg-type",
+      "comment": "# type: ignore[arg-type]",
+      "context": "httpx request call with dynamic kwargs"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 344,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 356,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 371,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 397,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 424,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 446,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 471,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 496,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 529,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 549,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 589,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 614,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 633,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 659,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 684,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 707,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 731,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 754,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 792,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 821,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 834,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 854,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_client/client.py",
+      "line": 866,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "response.json() return type"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 92,
+      "type": "noqa",
+      "code": "SIM117",
+      "comment": "# noqa: SIM117",
+      "context": "async with stdio_client - nested context manager"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 107,
+      "type": "noqa",
+      "code": "SIM117",
+      "comment": "# noqa: SIM117",
+      "context": "async with stdio_client - nested context manager"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 181,
+      "type": "noqa",
+      "code": "PLR0913, PLR0917",
+      "comment": "# noqa: PLR0913, PLR0917",
+      "context": "create_issue function with many arguments"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 253,
+      "type": "noqa",
+      "code": "PLR0913, PLR0917",
+      "comment": "# noqa: PLR0913, PLR0917",
+      "context": "create_pull_request function with many arguments"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 308,
+      "type": "type_ignore",
+      "code": "arg-type",
+      "comment": "# type: ignore[arg-type]",
+      "context": "IssueState enum construction"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 309,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "labels list comprehension"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 310,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "assignees list comprehension"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 311,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "author field extraction"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 312,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "repository field extraction"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 326,
+      "type": "type_ignore",
+      "code": "arg-type",
+      "comment": "# type: ignore[arg-type]",
+      "context": "PRState enum construction"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 327,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "head_branch field extraction"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 328,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "base_branch field extraction"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 329,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "author field extraction"
+    },
+    {
+      "file": "src/gitea_orchestra/mcp_client.py",
+      "line": 330,
+      "type": "type_ignore",
+      "code": "attr-defined",
+      "comment": "# type: ignore[attr-defined]",
+      "context": "repository field extraction"
+    },
+    {
+      "file": "src/gitea_orchestra/orchestrator.py",
+      "line": 152,
+      "type": "noqa",
+      "code": "RUF006",
+      "comment": "# noqa: RUF006",
+      "context": "asyncio.create_task without await"
+    },
+    {
+      "file": "src/observability/logging.py",
+      "line": 120,
+      "type": "type_ignore",
+      "code": "no-any-return",
+      "comment": "# type: ignore[no-any-return]",
+      "context": "structlog.get_logger return type"
+    },
+    {
+      "file": "src/observability/tracing.py",
+      "line": 77,
+      "type": "type_ignore",
+      "code": "no-untyped-call",
+      "comment": "# type: ignore[no-untyped-call]",
+      "context": "FastAPIInstrumentor().instrument()"
+    },
+    {
+      "file": "src/observability/tracing.py",
+      "line": 78,
+      "type": "type_ignore",
+      "code": "no-untyped-call",
+      "comment": "# type: ignore[no-untyped-call]",
+      "context": "HTTPXClientInstrumentor().instrument()"
+    },
+    {
+      "file": "src/observability/tracing.py",
+      "line": 79,
+      "type": "type_ignore",
+      "code": "no-untyped-call",
+      "comment": "# type: ignore[no-untyped-call]",
+      "context": "RedisInstrumentor().instrument()"
+    },
+    {
+      "file": "src/observability/tracing.py",
+      "line": 80,
+      "type": "type_ignore",
+      "code": "no-untyped-call",
+      "comment": "# type: ignore[no-untyped-call]",
+      "context": "LoggingInstrumentor().instrument()"
+    },
+    {
+      "file": "src/orchestra/router.py",
+      "line": 645,
+      "type": "noqa",
+      "code": "PLW0603",
+      "comment": "# noqa: PLW0603 - singleton pattern requires global",
+      "context": "global _supervisor variable"
+    },
+    {
+      "file": "src/orchestra/router.py",
+      "line": 653,
+      "type": "noqa",
+      "code": "PLW0603",
+      "comment": "# noqa: PLW0603 - singleton pattern requires global",
+      "context": "global _supervisor variable"
+    },
+    {
+      "file": "src/skills/loader.py",
+      "line": 441,
+      "type": "noqa",
+      "code": "PLW0603",
+      "comment": "# noqa: PLW0603",
+      "context": "global _skill_loader variable"
+    },
+    {
+      "file": "src/skills/registry.py",
+      "line": 299,
+      "type": "noqa",
+      "code": "PLW0603",
+      "comment": "# noqa: PLW0603",
+      "context": "global _registry variable"
+    },
+    {
+      "file": "tests/conftest.py",
+      "line": 27,
+      "type": "type_ignore",
+      "code": "assignment",
+      "comment": "# type: ignore[assignment]",
+      "context": "async_playwright = None"
+    },
+    {
+      "file": "tests/conftest.py",
+      "line": 28,
+      "type": "type_ignore",
+      "code": "assignment",
+      "comment": "# type: ignore[assignment]",
+      "context": "Browser = _NoPlaywright"
+    },
+    {
+      "file": "tests/conftest.py",
+      "line": 29,
+      "type": "type_ignore",
+      "code": "assignment",
+      "comment": "# type: ignore[assignment]",
+      "context": "BrowserContext = _NoPlaywright"
+    },
+    {
+      "file": "tests/conftest.py",
+      "line": 30,
+      "type": "type_ignore",
+      "code": "assignment",
+      "comment": "# type: ignore[assignment]",
+      "context": "Page = _NoPlaywright"
+    },
+    {
+      "file": "tests/conftest.py",
+      "line": 46,
+      "type": "type_ignore",
+      "code": "union-attr",
+      "comment": "# type: ignore[union-attr]",
+      "context": "async with async_playwright()"
+    },
+    {
+      "file": "tests/e2e/test_gitea_interaction.py",
+      "line": 24,
+      "type": "noqa",
+      "code": "TRY300",
+      "comment": "# noqa: TRY300",
+      "context": "f-string in return statement"
+    }
+  ],
+  "by_file": {
+    "pyproject.toml": [
+      "mypy overrides: ignore_missing_imports for 7 external modules",
+      "ruff global ignore: 6 codes (D100, D104, D107, ANN101, ANN102, TID252, TRY301)",
+      "ruff per-file-ignores: 6 file patterns with 24+ codes"
+    ],
+    "pytest.ini": [
+      "filterwarnings: ignore DeprecationWarning and PendingDeprecationWarning"
+    ],
+    "src/gitea_client/client.py": [
+      "25 type: ignore[no-any-return] on response.json() calls",
+      "1 type: ignore[arg-type] on httpx request call"
+    ],
+    "src/gitea_orchestra/mcp_client.py": [
+      "2 noqa: SIM117 for nested async context managers",
+      "2 noqa: PLR0913, PLR0917 for functions with many arguments",
+      "10 type: ignore[arg-type/attr-defined] for dynamic dict access"
+    ],
+    "src/gitea_orchestra/orchestrator.py": [
+      "1 noqa: RUF006 for unawaited asyncio.create_task"
+    ],
+    "src/observability/logging.py": [
+      "1 type: ignore[no-any-return] for structlog.get_logger"
+    ],
+    "src/observability/tracing.py": [
+      "4 type: ignore[no-untyped-call] for OpenTelemetry instrumentors"
+    ],
+    "src/orchestra/router.py": [
+      "2 noqa: PLW0603 for global singleton pattern"
+    ],
+    "src/skills/loader.py": [
+      "1 noqa: PLW0603 for global singleton pattern"
+    ],
+    "src/skills/registry.py": [
+      "1 noqa: PLW0603 for global singleton pattern"
+    ],
+    "tests/conftest.py": [
+      "4 type: ignore[assignment] for Playwright placeholder types",
+      "1 type: ignore[union-attr] for async_playwright context manager"
+    ],
+    "tests/e2e/test_gitea_interaction.py": [
+      "1 noqa: TRY300 for f-string in return"
+    ]
+  },
+  "summary": {
+    "total_config_ignores": 4,
+    "total_inline_ignores": 62,
+    "by_category": {
+      "type_ignore": 48,
+      "noqa": 14,
+      "mypy_override": 1,
+      "ruff_global_ignore": 1,
+      "ruff_per_file_ignore": 6,
+      "pytest_filterwarnings": 1
+    },
+    "by_tool": {
+      "mypy": 49,
+      "ruff": 21,
+      "pytest": 1
+    },
+    "files_with_ignores": 13
+  }
+}

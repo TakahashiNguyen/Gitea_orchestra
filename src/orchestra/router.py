@@ -28,7 +28,7 @@ from src.orchestra.state.orchestra_state import OrchestraState
 from src.skills.loader import SkillLoader
 
 if TYPE_CHECKING:
-    from langgraph.graph.graph import CompiledGraph
+    from langgraph.graph.graph import CompiledGraph  # type: ignore[import-not-found]  # LangGraph missing stubs
 
 logger = get_logger(__name__)
 
@@ -642,7 +642,7 @@ def get_supervisor() -> MultiAgentSupervisor:
     Returns:
         MultiAgentSupervisor singleton instance.
     """
-    global _supervisor  # noqa: PLW0603 - singleton pattern requires global
+    global _supervisor  # noqa: PLW0603  # singleton pattern
     if _supervisor is None:
         _supervisor = MultiAgentSupervisor()
     return _supervisor
@@ -650,7 +650,7 @@ def get_supervisor() -> MultiAgentSupervisor:
 
 def _reset_supervisor() -> None:
     """Reset the global supervisor instance (for testing)."""
-    global _supervisor  # noqa: PLW0603 - singleton pattern requires global
+    global _supervisor  # noqa: PLW0603  # singleton pattern
     _supervisor = None
 
 

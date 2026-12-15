@@ -2,6 +2,7 @@
 
 import json
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -10,8 +11,8 @@ from anthropic.lib.tools.mcp import async_mcp_tool
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from .config import settings
-from .models import (
+from gitea_orchestra.config import settings  # type: ignore[import-untyped]  # local package missing py.typed
+from gitea_orchestra.models import (  # type: ignore[import-untyped]  # local package missing py.typed
     Issue,
     IssueState,
     MCPToolResult,
@@ -21,6 +22,31 @@ from .models import (
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
+
+@dataclass
+class CreateIssueParams:
+    """Parameters for creating an issue."""
+
+    owner: str
+    repo: str
+    title: str
+    body: str
+    labels: list[str] | None = None
+    assignees: list[str] | None = None
+
+
+@dataclass
+class CreatePullRequestParams:
+    """Parameters for creating a pull request."""
+
+    owner: str
+    repo: str
+    title: str
+    body: str
+    head: str
+    base: str = "main"
+    draft: bool = False
 
 
 def _load_mcp_config() -> dict[str, Any]:
@@ -79,6 +105,7 @@ class GiteaMCPClient:
     """Wrapper for Gitea MCP server using Anthropic SDK's async_mcp_tool."""
 
     def __init__(self) -> None:
+        """Initialize the MCP client."""
         self._mcp_client: ClientSession | None = None
         self._stdio_context: Any | None = None
         self._tools: list[Any] = []
@@ -89,35 +116,22 @@ class GiteaMCPClient:
         """Connect to the Gitea MCP server using config from .mcp.json."""
         server_params = _get_gitea_mcp_params()
 
-        async with stdio_client(server_params) as (read, write):  # noqa: SIM117
-            async with ClientSession(read, write) as mcp_client:
-                await mcp_client.initialize()
-                self._mcp_client = mcp_client
+        async with (
+            stdio_client(server_params) as (read, write),
+            ClientSession(read, write) as mcp_client,
+        ):
+            await mcp_client.initialize()
+            self._mcp_client = mcp_client
 
-                # List available tools
-                tools_result = await mcp_client.list_tools()
-                self._tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
+            # List available tools
+            tools_result = await mcp_client.list_tools()
+            self._tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
 
-                try:
-                    yield self
-                finally:
-                    self._mcp_client = None
-                    self._tools = []
-
-        async with stdio_client(server_params) as (read, write):  # noqa: SIM117
-            async with ClientSession(read, write) as mcp_client:
-                await mcp_client.initialize()
-                self._mcp_client = mcp_client
-
-                # List available tools
-                tools_result = await mcp_client.list_tools()
-                self._tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
-
-                try:
-                    yield self
-                finally:
-                    self._mcp_client = None
-                    self._tools = []
+            try:
+                yield self
+            finally:
+                self._mcp_client = None
+                self._tools = []
 
     def get_tools(self) -> list[Any]:
         """Get the list of MCP tools converted for Anthropic SDK."""
@@ -178,25 +192,17 @@ class GiteaMCPClient:
             },
         )
 
-    async def create_issue(  # noqa: PLR0913, PLR0917
-        self,
-        owner: str,
-        repo: str,
-        title: str,
-        body: str,
-        labels: list[str] | None = None,
-        assignees: list[str] | None = None,
-    ) -> MCPToolResult:
+    async def create_issue(self, params: CreateIssueParams) -> MCPToolResult:
         """Create a new issue."""
         return await self._call_tool(
             "issue_write",
             {
-                "owner": owner,
-                "repo": repo,
-                "title": title,
-                "body": body,
-                "labels": labels or [],
-                "assignees": assignees or [],
+                "owner": params.owner,
+                "repo": params.repo,
+                "title": params.title,
+                "body": params.body,
+                "labels": params.labels or [],
+                "assignees": params.assignees or [],
             },
         )
 
@@ -250,27 +256,18 @@ class GiteaMCPClient:
             },
         )
 
-    async def create_pull_request(  # noqa: PLR0913, PLR0917
-        self,
-        owner: str,
-        repo: str,
-        title: str,
-        body: str,
-        head: str,
-        base: str = "main",
-        draft: bool = False,
-    ) -> MCPToolResult:
+    async def create_pull_request(self, params: CreatePullRequestParams) -> MCPToolResult:
         """Create a new pull request."""
         return await self._call_tool(
             "pull_request_write",
             {
-                "owner": owner,
-                "repo": repo,
-                "title": title,
-                "body": body,
-                "head": head,
-                "base": base,
-                "draft": draft,
+                "owner": params.owner,
+                "repo": params.repo,
+                "title": params.title,
+                "body": params.body,
+                "head": params.head,
+                "base": params.base,
+                "draft": params.draft,
             },
         )
 
@@ -299,17 +296,16 @@ class GiteaMCPClient:
 
     def parse_issue(self, data: dict[str, object]) -> Issue:
         """Parse MCP issue data into Issue model."""
-        # Type ignores due to dynamic MCP data structure
         return Issue(
             id=data.get("id", 0),
             number=data.get("number", 0),
             title=data.get("title", ""),
             body=data.get("body"),
-            state=IssueState(data.get("state", "open")),  # type: ignore[arg-type]
-            labels=[lbl.get("name", "") for lbl in data.get("labels", [])],  # type: ignore[attr-defined]
-            assignees=[assignee.get("login", "") for assignee in data.get("assignees", [])],  # type: ignore[attr-defined]
-            author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]
-            repository=data.get("repository", {}).get("full_name", ""),  # type: ignore[attr-defined]
+            state=IssueState(data.get("state", "open")),
+            labels=[lbl.get("name", "") for lbl in data.get("labels", [])],  # type: ignore[attr-defined]  # MCP dynamic structure
+            assignees=[assignee.get("login", "") for assignee in data.get("assignees", [])],  # type: ignore[attr-defined]  # MCP dynamic structure
+            author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
+            repository=data.get("repository", {}).get("full_name", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
             url=data.get("html_url", ""),
@@ -317,17 +313,16 @@ class GiteaMCPClient:
 
     def parse_pull_request(self, data: dict[str, object]) -> PullRequest:
         """Parse MCP PR data into PullRequest model."""
-        # Type ignores due to dynamic MCP data structure
         return PullRequest(
             id=data.get("id", 0),
             number=data.get("number", 0),
             title=data.get("title", ""),
             body=data.get("body"),
-            state=PRState(data.get("state", "open")),  # type: ignore[arg-type]
-            head_branch=data.get("head", {}).get("ref", ""),  # type: ignore[attr-defined]
-            base_branch=data.get("base", {}).get("ref", "main"),  # type: ignore[attr-defined]
-            author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]
-            repository=data.get("base", {}).get("repo", {}).get("full_name", ""),  # type: ignore[attr-defined]
+            state=PRState(data.get("state", "open")),
+            head_branch=data.get("head", {}).get("ref", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
+            base_branch=data.get("base", {}).get("ref", "main"),  # type: ignore[attr-defined]  # MCP dynamic structure
+            author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
+            repository=data.get("base", {}).get("repo", {}).get("full_name", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
             merged_at=data.get("merged_at"),
