@@ -83,10 +83,9 @@ class Settings(BaseSettings):
         GITEA_TOKEN: Gitea Personal Access Token for API access.
         GITEA_WEBHOOK_SECRET: Webhook secret for HMAC verification (min 32 chars).
         GITEA_RUNNER_TOKEN: Runner token for Gitea API (min 16 chars).
-        OPENAI_API_KEY: OpenAI API Key (must start with 'sk-').
-        OPENAI_MODEL: OpenAI model to use.
-        OPENAI_BASE_URL: Custom OpenAI base URL (optional).
-        OPENAI_ORG_ID: OpenAI Organization ID (optional).
+        ANTHROPIC_API_KEY: Anthropic API Key (must start with 'sk-ant-').
+        CLAUDE_MODEL: Claude model to use.
+        CLAUDE_MAX_TOKENS: Max tokens for Claude responses.
         REDIS_URL: Redis connection URL (must be valid Redis URL).
         RUNNER_HOST: Runner host address.
         RUNNER_PORT: Runner port (1-65535).
@@ -165,7 +164,7 @@ class Settings(BaseSettings):
         Field(default="", description="Gitea internal token (minimum 32 characters)"),
     ]
 
-    # OpenAI Configuration
+    # Anthropic Configuration
     ANTHROPIC_API_KEY: Annotated[
         str,
         Field(default="", description="Anthropic API Key (must start with 'sk-ant-')"),

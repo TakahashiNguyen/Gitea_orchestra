@@ -76,8 +76,8 @@ jobs:
       - name: Run unit tests
         env:
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_MODEL: gpt-4o
+          ANTHROPIC_API_KEY: sk-ant-test-key
+          CLAUDE_MODEL: claude-sonnet-5-5
           LOG_LEVEL: DEBUG
           SANDBOX_RUNTIME: runsc
           SANDBOX_WORKSPACE: /tmp/workspace
@@ -142,8 +142,8 @@ jobs:
       - name: Run integration tests
         env:
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_MODEL: gpt-4o
+          ANTHROPIC_API_KEY: sk-ant-test-key
+          CLAUDE_MODEL: claude-sonnet-5-5
           LOG_LEVEL: DEBUG
           SANDBOX_RUNTIME: runsc
           SANDBOX_WORKSPACE: /tmp/workspace
@@ -195,8 +195,7 @@ jobs:
           docker run --rm \
             -e GITEA_WEBHOOK_SECRET=test-webhook-secret-32-chars-long \
             -e GITEA_RUNNER_TOKEN=test-runner-token-16-chars \
-            -e OPENAI_API_KEY=sk-test-key \
-            -e OPENAI_WEBHOOK_SECRET=test-openai-webhook-secret-32-chars-long \
+            -e ANTHROPIC_API_KEY=sk-ant-test-key \
             ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
 
   docker-compose:
@@ -222,8 +221,8 @@ jobs:
             "GITEA_INTERNAL_TOKEN"
             "GITEA_RUNNER_TOKEN"
             "GITEA_WEBHOOK_SECRET"
-            "OPENAI_API_KEY"
-            "OPENAI_MODEL"
+            "ANTHROPIC_API_KEY"
+            "CLAUDE_MODEL"
             "LOG_LEVEL"
             "SANDBOX_RUNTIME"
             "SANDBOX_WORKSPACE"
@@ -350,8 +349,7 @@ jobs:
           GITEA_TOKEN_NAME: ai-orchestra-runner
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
           GITEA_RUNNER_TOKEN: test-runner-token-16-chars
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_WEBHOOK_SECRET: test-openai-webhook-secret-32-chars-long
+          ANTHROPIC_API_KEY: sk-ant-test-key
           OTEL_ENABLED: "false"
         run: |
           # Headless Chromium is the default on Linux; no --browser flags needed

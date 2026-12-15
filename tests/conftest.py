@@ -1,29 +1,54 @@
 """Playwright async fixtures for E2E testing."""
 
+from __future__ import annotations
+
 import asyncio
 import hmac
 import hashlib
 import json
-from collections.abc import AsyncGenerator
+from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+    from playwright.async_api import Browser, BrowserContext, Page
+    from playwright.async_api import async_playwright as _async_playwright
+
+try:
+    from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
+
+    class _NoPlaywright:
+        """Placeholder when playwright is not installed (CI unit-test job)."""
+
+    async_playwright = None  # type: ignore[assignment]
+    Browser = _NoPlaywright  # type: ignore[assignment]
+    BrowserContext = _NoPlaywright  # type: ignore[assignment]
+    Page = _NoPlaywright  # type: ignore[assignment]
 
 from src.gitea_orchestra.config import settings
 from src.main import app
 
 
+def _playwright_required() -> None:
+    """Skip when playwright is not installed (e.g. CI unit-test job)."""
+    if async_playwright is None:
+        pytest.skip("playwright is not installed; e2e tests require playwright")
+
+
 @pytest_asyncio.fixture(scope="function")
 async def playwright() -> AsyncGenerator:
     """Playwright instance for each test."""
-    async with async_playwright() as pw:
+    _playwright_required()
+    async with async_playwright() as pw:  # type: ignore[union-attr]
         yield pw
 
 
 @pytest_asyncio.fixture(scope="function")
-async def browser(playwright) -> AsyncGenerator[Browser, None]:
+async def browser(playwright: object) -> AsyncGenerator[Browser, None]:
     """Browser instance for each test."""
     browser = await playwright.chromium.launch(
         headless=settings.playwright_headless,
@@ -91,7 +116,7 @@ async def async_client() -> AsyncGenerator[AsyncClient, None]:
 
 
 @pytest.fixture
-def sample_issue_payload():
+def sample_issue_payload() -> dict:
     """Sample issue payload for webhook testing."""
     return {
         "action": "opened",
@@ -183,10 +208,10 @@ def sample_issue_payload():
 
 
 @pytest.fixture
-def webhook_headers():
+def webhook_headers() -> callable:
     """Generate webhook headers with valid HMAC signature for a given payload."""
 
-    def _headers(payload) -> dict[str, str]:
+    def _headers(payload: dict) -> dict[str, str]:
         # Use the same secret as in .env and test_config
         secret = "5526f5a18ec4628007c3e88948b091b6e99cdef6dc38ed7a3b6420e031c68714"
         body = json.dumps(payload).encode()
