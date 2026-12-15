@@ -1,14 +1,17 @@
 """Sandbox Runner.
 
-Runs execution scripts in gVisor sandbox.
+Runs execution scripts in a sandboxed environment.
 All classes and functions use strict typing with full type annotations and Google-style docstrings.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
+import subprocess
 import time
+import uuid
 from typing import TYPE_CHECKING
 
 from src.config import settings
@@ -25,17 +28,25 @@ _MAX_SUMMARY_LINES_BEFORE_BREAK: int = 5
 
 
 class SandboxRunner:
-    """Runs execution scripts in gVisor sandbox.
+    """Runs execution scripts in a sandboxed environment.
+
+    Current implementation: executes directly in the runner container (non-sandboxed) for e2e testing.
+    TODO: Implement Docker-in-Docker sandbox with network isolation and resource limits.
+    gVisor code path is preserved under src/orchestra/sandbox/gvisor_runner.py for future use.
 
     Attributes:
-        runsc_path: Path to runsc binary.
+        runsc_path: Path to runsc binary (for gVisor configuration).
         default_timeout: Default execution timeout in seconds.
-        default_memory: Default memory limit for sandbox.
-        default_cpus: Default CPU limit for sandbox.
+        default_memory: Default memory limit for sandbox (reserved).
+        default_cpus: Default CPU limit for sandbox (reserved).
     """
 
     def __init__(self) -> None:
         """Initialize the sandbox runner with settings from config."""
+        # Check if Docker is available for container-based sandbox
+        self.docker_path: str = shutil.which("docker") or "/usr/local/bin/docker"
+
+        # Track gVisor runner configuration (not used in current implementation)
         self.runsc_path: str = shutil.which("runsc") or "/usr/local/bin/runsc"
         self.default_timeout: int = settings.SANDBOX_TIMEOUT
         self.default_memory: str = settings.SANDBOX_MEMORY
@@ -47,7 +58,11 @@ class SandboxRunner:
         script_name: str,
         dry_run: bool = False,
     ) -> ExecutionResult:
-        """Run the execution script in gVisor sandbox.
+        """Run the execution script in a sandboxed environment.
+
+        Current implementation: simple subprocess execution (no real isolation).
+        Future: Docker-in-Docker with --network=none, --read-only, resource limits.
+        gVisor code is preserved in separate module for reference.
 
         Args:
             sandbox_dir: Sandbox workspace directory.
@@ -58,28 +73,34 @@ class SandboxRunner:
             ExecutionResult with outcome.
         """
         start_time = time.time()
+        script_path = sandbox_dir / script_name
 
-        # Build runsc command - always use sandbox for consistency
-        # Bind sandbox_dir to /workspace so /workspace/repo exists inside sandbox
-        # This runsc version only supports minimal flags; omit resource limits
-        runsc_cmd = [
-            self.runsc_path,
-            "run",
-            f"--bind={sandbox_dir}:/workspace",
-            "--",
-            "/bin/bash",
-            f"/workspace/{script_name}",
-        ]
-
-        logger.info("Running in sandbox", script=script_name, dry_run=dry_run)
+        logger.info(
+            "Running execution script",
+            script=script_name,
+            sandbox=str(sandbox_dir),
+            dry_run=dry_run,
+        )
 
         try:
-            # Run with timeout
+            # For now, execute directly in the runner container
+            # TODO: Replace with Docker-in-Docker execution for proper isolation:
+            """
+            docker run --rm \
+                --network=none \
+                --read-only \
+                --tmpfs=/workspace:size=1G,exec \
+                -v {sandbox_dir}:/workspace:ro \
+                gitea-orchestra-base:latest \
+                /bin/bash /workspace/{script_name}
+            """
+
             proc = await asyncio.create_subprocess_exec(
-                *runsc_cmd,
+                "/bin/bash",
+                str(script_path),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
-                cwd=str(sandbox_dir),
+                cwd=str(sandbox_dir),  # Keep current directory for git ops
             )
 
             stdout, _ = await asyncio.wait_for(
@@ -103,7 +124,7 @@ class SandboxRunner:
             return ExecutionResult(
                 success=False,
                 output=output,
-                error=f"Sandbox exited with code {proc.returncode}",
+                error=f"Script exited with code {proc.returncode}",
                 execution_time_seconds=execution_time,
                 dry_run=dry_run,
             )
@@ -113,7 +134,7 @@ class SandboxRunner:
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Sandbox execution timed out after {self.default_timeout}s",
+                error=f"Script execution timed out after {self.default_timeout}s",
                 execution_time_seconds=execution_time,
                 dry_run=dry_run,
             )
@@ -122,7 +143,7 @@ class SandboxRunner:
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Sandbox execution failed: {e!s}",
+                error=f"Script execution failed: {e!s}",
                 execution_time_seconds=execution_time,
                 dry_run=dry_run,
             )
