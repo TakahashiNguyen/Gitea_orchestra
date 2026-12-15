@@ -35,10 +35,8 @@ services:
     volumes:
       - gitea-data:/data
       - gitea-config:/etc/gitea
-    # No fixed host port: Docker assigns a random host port for Gitea HTTP.
-    # Retrieve the assigned host port with: docker compose port gitea 3000
     ports:
-      - "3000"
+      - "3000:3000"
     networks:
       - orchestra-network
     healthcheck:
