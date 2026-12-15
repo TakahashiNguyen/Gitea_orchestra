@@ -7,7 +7,7 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -253,20 +253,7 @@ Return ONLY valid JSON matching the specified format."""
             proposals = []
 
             for i, p in enumerate(data.get("proposals", [])):
-                # Normalize risks - LLM may return objects, convert to strings
-                risks = p.get("risks", [])
-                normalized_risks = []
-                for risk in risks:
-                    if isinstance(risk, dict):
-                        # Extract risk description from object
-                        if "risk" in risk:
-                            normalized_risks.append(risk["risk"])
-                        elif "description" in risk:
-                            normalized_risks.append(risk["description"])
-                        else:
-                            normalized_risks.append(str(risk))
-                    else:
-                        normalized_risks.append(str(risk))
+                normalized_risks = self._normalize_risks(p.get("risks", []))
 
                 proposal = SolutionProposal(
                     index=i,
@@ -289,6 +276,29 @@ Return ONLY valid JSON matching the specified format."""
             return [self._create_fallback_proposal(state)]
         else:
             return proposals
+
+    @staticmethod
+    def _normalize_risks(risks: list[Any]) -> list[str]:
+        """Normalize risk objects to strings for SolutionProposal.
+
+        Args:
+            risks: Raw risk entries from LLM (may be dicts or strings).
+
+        Returns:
+            List of risk description strings.
+        """
+        normalized: list[str] = []
+        for risk in risks:
+            if isinstance(risk, dict):
+                if "risk" in risk:
+                    normalized.append(str(risk["risk"]))
+                elif "description" in risk:
+                    normalized.append(str(risk["description"]))
+                else:
+                    normalized.append(str(risk))
+            else:
+                normalized.append(str(risk))
+        return normalized
 
     def _create_fallback_proposal(self, _state: OrchestraState) -> SolutionProposal:
         """Create a basic fallback proposal when LLM fails.

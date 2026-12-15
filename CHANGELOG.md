@@ -19,7 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release of Gitea Orchestra AI Runner
 - Multi-agent orchestration system (Architect, Coder, Reviewer, DevOps, Security)
 - Gitea webhook integration with HMAC verification
-- OpenAI webhook handler with signature validation
 - Secure sandbox execution with gVisor
 - Playwright E2E tests with Edge browser
 - Comprehensive CI/CD pipeline

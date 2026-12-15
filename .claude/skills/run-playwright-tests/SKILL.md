@@ -34,4 +34,3 @@ Runs the Playwright E2E test suite with Microsoft Edge browser configuration.
 
 - `tests/e2e/test_gitea_login_playwright.py` - Login flow tests (8 tests with parametrization)
 - `tests/e2e/test_gitea_admin_flow.py` - Full admin flow tests (44 tests with parametrization)
-- `tests/e2e/test_openai_webhook.py` - OpenAI webhook integration tests (5 tests)

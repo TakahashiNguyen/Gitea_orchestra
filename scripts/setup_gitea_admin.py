@@ -399,7 +399,6 @@ async def _load_settings() -> Settings:
         logger.warning("Settings validation failed, using defaults", error=str(e))
         os.environ.setdefault("GITEA_URL", DEFAULT_GITEA_URL)
         os.environ.setdefault("GITEA_WEBHOOK_SECRET", "a" * 32)
-        os.environ.setdefault("OPENAI_API_KEY", "sk-test-key-for-setup")
         os.environ.setdefault("GITEA_RUNNER_TOKEN", "initial-token-for-setup")
         return Settings()
 

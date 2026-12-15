@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
-from src.orchestra.webhook_processor import process_webhook_event
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.webhook.models import IssueCommentPayload, ActionType, Issue, Comment, User, Repository
 from datetime import datetime
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from src.orchestra.state.orchestra_state import OrchestraState
+from src.orchestra.webhook_processor import process_webhook_event
+from src.webhook.models import ActionType, Comment, Issue, IssueCommentPayload, Repository, User
 
 
 @pytest.mark.asyncio
@@ -17,10 +19,30 @@ async def test_choose_index_parsing(mock_find_state):
     # Use real OrchestraState for state, mock the serialization
     payload = IssueCommentPayload(
         action=ActionType.CREATED,
-        issue=Issue(id=1, number=1, title="test", state="open", html_url="", user=User(id=1, login="owner"), created_at=datetime.now(), updated_at=datetime.now(), repository=Repository(id=1, name="test", owner=User(id=1, login="owner"), full_name="owner/test")),
-        comment=Comment(id=1, body="/choose 1", user=User(id=1, login="owner"), created_at=datetime.now(), updated_at=datetime.now()),
-        repository=Repository(id=1, name="test", owner=User(id=1, login="owner"), full_name="owner/test"),
-        sender=User(id=1, login="owner")
+        issue=Issue(
+            id=1,
+            number=1,
+            title="test",
+            state="open",
+            html_url="",
+            user=User(id=1, login="owner"),
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            repository=Repository(
+                id=1, name="test", owner=User(id=1, login="owner"), full_name="owner/test"
+            ),
+        ),
+        comment=Comment(
+            id=1,
+            body="/choose 1",
+            user=User(id=1, login="owner"),
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+        ),
+        repository=Repository(
+            id=1, name="test", owner=User(id=1, login="owner"), full_name="owner/test"
+        ),
+        sender=User(id=1, login="owner"),
     )
 
     mock_state_obj = OrchestraState(delivery_id="test", event_type="test", payload=payload)

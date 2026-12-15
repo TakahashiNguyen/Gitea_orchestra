@@ -7,11 +7,8 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import asyncio
-import json
 import shutil
-import subprocess
 import time
-import uuid
 from typing import TYPE_CHECKING
 
 from src.config import settings
@@ -30,8 +27,10 @@ _MAX_SUMMARY_LINES_BEFORE_BREAK: int = 5
 class SandboxRunner:
     """Runs execution scripts in a sandboxed environment.
 
-    Current implementation: executes directly in the runner container (non-sandboxed) for e2e testing.
-    TODO: Implement Docker-in-Docker sandbox with network isolation and resource limits.
+    Current implementation: executes directly in the runner container
+    (non-sandboxed) for e2e testing.
+    TODO: Implement Docker-in-Docker sandbox with network isolation and
+    resource limits.
     gVisor code path is preserved under src/orchestra/sandbox/gvisor_runner.py for future use.
 
     Attributes:
