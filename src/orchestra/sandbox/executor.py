@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.state.execution_result import ExecutionResult
+from src.webhook.models import User
 
 logger = get_logger(__name__)
 
@@ -202,14 +203,28 @@ class SandboxExecutor:
     def _get_repo_clone_url(self, payload: AnyPayload | None) -> str:
         """Get repository clone URL from payload.
 
+        Gitea webhook payloads may not include clone_url, so fall back to
+        constructing it from the repository owner/name and GITEA_ROOT_URL.
+
         Args:
             payload: Webhook payload object or None.
 
         Returns:
             Repository clone URL string.
         """
-        if payload and hasattr(payload, "repository") and payload.repository:
-            return str(payload.repository.clone_url)
+        if not payload or not hasattr(payload, "repository") or not payload.repository:
+            return ""
+
+        repo = payload.repository
+
+        # Always clone via the internal Docker service name. Gitea webhook payloads
+        # carry a clone_url pointing at the host-mapped localhost port (e.g.
+        # http://localhost:63760/...), which is unreachable from inside the runner
+        # container. 'gitea:3000' is reachable on the compose network.
+        owner = repo.owner.login if isinstance(repo.owner, User) else str(repo.owner or "")
+        internal_url = "http://gitea:3000"
+        if owner and repo.name:
+            return f"{internal_url}/{owner}/{repo.name}.git"
         return ""
 
     def _get_authenticated_clone_url(self, payload: AnyPayload | None) -> str:
@@ -221,12 +236,14 @@ class SandboxExecutor:
         Returns:
             Authenticated clone URL string.
         """
-        if payload and hasattr(payload, "repository") and payload.repository:
-            clone_url = str(payload.repository.clone_url)
-            # Insert token into URL
-            if clone_url.startswith("https://"):
-                token = settings.GITEA_TOKEN
-                return clone_url.replace("https://", f"https://oauth2:{token}@")
+        clone_url = self._get_repo_clone_url(payload)
+        if clone_url:
+            token = settings.GITEA_TOKEN
+            if token:
+                if clone_url.startswith("https://"):
+                    return clone_url.replace("https://", f"https://oauth2:{token}@")
+                if clone_url.startswith("http://"):
+                    return clone_url.replace("http://", f"http://oauth2:{token}@")
         return ""
 
     def _get_target_branch(self, payload: AnyPayload | None) -> str | None:

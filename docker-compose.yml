@@ -14,11 +14,11 @@ services:
       - GITEA__server__ROOT_URL=http://localhost:${GITEA_HTTP_PORT}/
       - GITEA__server__SSH_PORT=22
       - GITEA__server__LFS_START_SERVER=true
-      # Local dev: egress (webhook/OAuth2): allow non-public targets
+      # Local dev: egress (webhook/OAuth2): allow non-public targets on any Docker bridge subnet
       - GITEA__security__EGRESS_MODE=lax
-      - GITEA__security__ALLOWED_HOST_LIST=172.18.0.0/16,gitea:3000,ai-orchestra-runner:5647
-      # Local dev: allow webhooks to reach the compose-network runner (fixed subnet 172.18.0.0/16)
-      - GITEA__webhook__ALLOWED_HOST_LIST=172.18.0.0/16
+      - GITEA__security__ALLOWED_HOST_LIST=172.16.0.0/12,gitea:3000,ai-orchestra-runner:5647
+      # Local dev: allow webhooks to reach the compose-network runner on any 172.x subnet
+      - GITEA__webhook__ALLOWED_HOST_LIST=172.16.0.0/12
       - GITEA__webhook__SKIP_TLS_VERIFY=true
       - GITEA__webhook__DELIVER_TIMEOUT=10
       - GITEA__webhook__PROXY_URL=
@@ -35,10 +35,10 @@ services:
     volumes:
       - gitea-data:/data
       - gitea-config:/etc/gitea
+    # No fixed host port: Docker assigns a random host port for Gitea HTTP.
+    # Retrieve the assigned host port with: docker compose port gitea 3000
     ports:
-      - "${GITEA_HTTP_PORT}:3000"
-      # SSH port - configurable via GITEA_SSH_PORT env var, disabled by default for local dev
-      - "${GITEA_SSH_PORT:-2222}:22"
+      - "3000"
     networks:
       - orchestra-network
     healthcheck:
@@ -83,8 +83,8 @@ services:
       - ANTHROPIC_API_KEY_HELPER=cat /run/secrets/anthropic-api-key
       - ANTHROPIC_MODEL=${ANTHROPIC_MODEL}
       - LLM_MOCK=${LLM_MOCK:-true}
-    ports:
-      - "5647:5647"
+    # Runner runs internally, not exposed to the host.
+    # Gitea webhooks reach it via the compose network at ai-orchestra-runner:5647.
     volumes:
       - runner-workspace:/workspace
       - ./skills:/app/skills:ro

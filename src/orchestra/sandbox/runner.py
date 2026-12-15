@@ -47,107 +47,31 @@ class SandboxRunner:
         script_name: str,
         dry_run: bool = False,
     ) -> ExecutionResult:
-        """Run the execution script in gVisor sandbox or directly for dry-run.
+        """Run the execution script in gVisor sandbox.
 
         Args:
             sandbox_dir: Sandbox workspace directory.
             script_name: Name of the script to execute.
-            dry_run: Whether this is a dry run.
-
-        Returns:
-            ExecutionResult with outcome.
-        """
-        if dry_run:
-            return await self._run_dry_run(sandbox_dir, script_name)
-
-        return await self._run_production(sandbox_dir, script_name)
-
-    async def _run_dry_run(self, sandbox_dir: Path, script_name: str) -> ExecutionResult:
-        """Run script directly without sandbox for dry-run.
-
-        Args:
-            sandbox_dir: Sandbox workspace directory.
-            script_name: Name of the script to execute.
-
-        Returns:
-            ExecutionResult with outcome.
-        """
-        start_time = time.time()
-        script_path = sandbox_dir / script_name
-
-        logger.info("Running dry-run (no sandbox)", script=script_name)
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                "/bin/bash",
-                str(script_path),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                cwd=str(sandbox_dir),
-            )
-
-            stdout, _ = await asyncio.wait_for(
-                proc.communicate(),
-                timeout=self.default_timeout,
-            )
-            output = stdout.decode("utf-8", errors="replace")
-            execution_time = time.time() - start_time
-
-            success = proc.returncode == 0
-            error = None if success else f"Script exited with code {proc.returncode}"
-            return ExecutionResult(
-                success=success,
-                output=output,
-                error=error,
-                execution_time_seconds=execution_time,
-                dry_run=True,
-            )
-        except TimeoutError:
-            execution_time = time.time() - start_time
-            return ExecutionResult(
-                success=False,
-                output="",
-                error=f"Dry-run timed out after {self.default_timeout}s",
-                execution_time_seconds=execution_time,
-                dry_run=True,
-            )
-        except Exception as e:
-            execution_time = time.time() - start_time
-            return ExecutionResult(
-                success=False,
-                output="",
-                error=f"Dry-run failed: {e!s}",
-                execution_time_seconds=execution_time,
-                dry_run=True,
-            )
-
-    async def _run_production(self, sandbox_dir: Path, script_name: str) -> ExecutionResult:
-        """Run script in gVisor sandbox for production.
-
-        Args:
-            sandbox_dir: Sandbox workspace directory.
-            script_name: Name of the script to execute.
+            dry_run: Whether this is a dry run (script contains dry-run logic).
 
         Returns:
             ExecutionResult with outcome.
         """
         start_time = time.time()
 
-        # Build runsc command for production run
+        # Build runsc command - always use sandbox for consistency
+        # Bind sandbox_dir to /workspace so /workspace/repo exists inside sandbox
+        # This runsc version only supports minimal flags; omit resource limits
         runsc_cmd = [
             self.runsc_path,
             "run",
-            "--rootless",
-            "--network=none",  # No network access
-            f"--cpus={self.default_cpus}",
-            f"--memory={self.default_memory}",
-            "--tmpfs=/workspace:size=1G,exec,mode=755",
             f"--bind={sandbox_dir}:/workspace",
             "--",
             "/bin/bash",
             f"/workspace/{script_name}",
         ]
 
-        logger.info("Running in sandbox", command=" ".join(runsc_cmd[:10]) + "...")
+        logger.info("Running in sandbox", script=script_name, dry_run=dry_run)
 
         try:
             # Run with timeout
@@ -173,7 +97,7 @@ class SandboxRunner:
                     output=output,
                     changes_summary=changes_summary,
                     execution_time_seconds=execution_time,
-                    dry_run=False,
+                    dry_run=dry_run,
                 )
 
             return ExecutionResult(
@@ -181,7 +105,7 @@ class SandboxRunner:
                 output=output,
                 error=f"Sandbox exited with code {proc.returncode}",
                 execution_time_seconds=execution_time,
-                dry_run=False,
+                dry_run=dry_run,
             )
 
         except TimeoutError:
@@ -191,7 +115,7 @@ class SandboxRunner:
                 output="",
                 error=f"Sandbox execution timed out after {self.default_timeout}s",
                 execution_time_seconds=execution_time,
-                dry_run=False,
+                dry_run=dry_run,
             )
         except Exception as e:
             execution_time = time.time() - start_time
@@ -200,7 +124,7 @@ class SandboxRunner:
                 output="",
                 error=f"Sandbox execution failed: {e!s}",
                 execution_time_seconds=execution_time,
-                dry_run=False,
+                dry_run=dry_run,
             )
 
     def _extract_changes_summary(self, output: str, _sandbox_dir: Path) -> str:

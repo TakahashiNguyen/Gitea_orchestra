@@ -94,12 +94,13 @@ def _merge_str(
 def _merge_dict(
     existing: dict[str, Any] | None,
     new: dict[str, Any] | None,
-) -> dict[str, Any]:
-    """Merge dicts - new updates existing."""
-    result = existing or {}
-    if new:
+) -> dict[str, Any] | None:
+    """Merge dicts - new updates existing. Returns None if both are None."""
+    if new is not None:
+        result = existing or {}
         result.update(new)
-    return result
+        return result
+    return existing
 
 
 def _merge_any_payload(
