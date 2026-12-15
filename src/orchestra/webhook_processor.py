@@ -142,7 +142,12 @@ async def process_webhook_event(
                 parts = trigger_command.split()
                 if len(parts) >= _MIN_CHOOSE_PARTS:
                     try:
-                        proposal_index = int(parts[1])
+                        # Proposals are displayed 1-based ("Proposal 1"), but the
+                        # graph uses 0-based indexes (auto-select uses index 0).
+                        proposal_index = int(parts[1]) - 1
+                        if proposal_index < 0:
+                            logger.warning("Invalid /choose index (must be >= 1)", command=trigger_command)
+                            return
                         dry_run = "dry-run" in parts or "dryrun" in parts
                         initial_state.human_selection = {
                             "action": "execute",
