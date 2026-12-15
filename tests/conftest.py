@@ -212,8 +212,8 @@ def webhook_headers() -> callable:
     """Generate webhook headers with valid HMAC signature for a given payload."""
 
     def _headers(payload: dict) -> dict[str, str]:
-        # Use the same secret as in .env and test_config
-        secret = "5526f5a18ec4628007c3e88948b091b6e99cdef6dc38ed7a3b6420e031c68714"
+        # Use the same secret as in CI env (GITEA_WEBHOOK_SECRET)
+        secret = "test-webhook-secret-32-chars-long"
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
