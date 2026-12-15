@@ -78,6 +78,7 @@ jobs:
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
           ANTHROPIC_API_KEY: sk-ant-test-key
           CLAUDE_MODEL: claude-sonnet-5-5
+          GITEA_RUNNER_TOKEN: test-runner-token-16-chars
           LOG_LEVEL: DEBUG
           SANDBOX_RUNTIME: runsc
           SANDBOX_WORKSPACE: /tmp/workspace
@@ -144,6 +145,7 @@ jobs:
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
           ANTHROPIC_API_KEY: sk-ant-test-key
           CLAUDE_MODEL: claude-sonnet-5-5
+          GITEA_RUNNER_TOKEN: test-runner-token-16-chars
           LOG_LEVEL: DEBUG
           SANDBOX_RUNTIME: runsc
           SANDBOX_WORKSPACE: /tmp/workspace
