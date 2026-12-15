@@ -212,7 +212,7 @@ class Settings(BaseSettings):
     ]
     SANDBOX_WORKSPACE: Annotated[
         str,
-        Field(default="/workspace", description="Sandbox workspace directory path"),
+        Field(default="/tmp/workspace", description="Sandbox workspace directory path"),
     ]
     SANDBOX_TIMEOUT: Annotated[
         int,
