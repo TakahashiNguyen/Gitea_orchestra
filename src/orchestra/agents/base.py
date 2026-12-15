@@ -9,8 +9,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 from pydantic.v1 import SecretStr as V1SecretStr
 
 from src.config import settings
@@ -48,30 +48,30 @@ class BaseAgent(ABC):
         Args:
             role: Agent role.
             skill_loader: Skill loader instance.
-            model: LLM model name. Defaults to settings.OPENAI_MODEL.
+            model: LLM model name. Defaults to settings.CLAUDE_MODEL.
             temperature: LLM temperature.
         """
         self.role = role
         self.skill_loader = skill_loader
-        self.model_name = model or settings.OPENAI_MODEL
+        self.model_name = model or settings.CLAUDE_MODEL
         self.temperature = temperature
-        self._llm: ChatOpenAI | None = None
+        self._llm: ChatAnthropic | None = None
         self._loaded_skills: list[str] = []
         self._skill_context: str = ""
 
     @property
-    def llm(self) -> ChatOpenAI:
+    def llm(self) -> ChatAnthropic:
         """Lazy initialization of LLM.
 
         Returns:
-            ChatOpenAI instance.
+            ChatAnthropic instance.
         """
         if self._llm is None:
-            self._llm = ChatOpenAI(
+            self._llm = ChatAnthropic(
                 model=self.model_name,
                 temperature=self.temperature,
-                api_key=V1SecretStr(settings.OPENAI_API_KEY),
-                max_tokens=4000,
+                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),
+                max_tokens=settings.CLAUDE_MAX_TOKENS,
             )
         return self._llm
 

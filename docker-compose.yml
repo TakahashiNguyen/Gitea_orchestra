@@ -27,14 +27,18 @@ services:
       - GITEA__service__DEFAULT_KEEP_EMAIL_PRIVATE=false
       - GITEA__service__DEFAULT_ALLOW_CREATE_ORGANIZATION=true
       - GITEA__service__DEFAULT_ENABLE_TIMETRACKING=true
+      - GITEA__admin__CREATE_ADMIN=true
+      - GITEA__admin__ADMIN_NAME=gitea_admin
+      - GITEA__admin__ADMIN_PASSWORD=gitea_admin
+      - GITEA__admin__ADMIN_EMAIL=admin@local.test
       - GITEA__log__MODE=console
       - GITEA__log__LEVEL=info
     volumes:
       - gitea-data:/data
       - gitea-config:/etc/gitea
     ports:
-      - "3000:3000"
-      - "2222:22"
+      - "0:3000"
+      - "0:22"
     networks:
       - orchestra-network
     healthcheck:
@@ -53,7 +57,7 @@ services:
     volumes:
       - redis-data:/data
     ports:
-      - "6379:6379"
+      - "0:6379"
     networks:
       - orchestra-network
     healthcheck:
@@ -75,8 +79,9 @@ services:
       - GITEA_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_RUNNER_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_WEBHOOK_SECRET=${GITEA_WEBHOOK_SECRET}
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
-      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-sonnet-5-5}
+      - CLAUDE_MAX_TOKENS=${CLAUDE_MAX_TOKENS:-4096}
       - REDIS_URL=redis://redis:6379/0
       - RUNNER_HOST=0.0.0.0
       - RUNNER_PORT=8080
@@ -96,7 +101,7 @@ services:
       - ./skills:/app/skills:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
-      - "8080:8080"
+      - "0:8080"
     networks:
       - orchestra-network
     depends_on:

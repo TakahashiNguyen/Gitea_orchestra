@@ -115,7 +115,7 @@ class TestSolutionProposer:
     def test_proposer_initialization(self, proposer):
         """Test SolutionProposer initialization."""
         assert proposer is not None
-        assert proposer.model_name == "gpt-4o"
+        assert proposer.model_name == "claude-sonnet-5-5"
         assert proposer.temperature == 0.4
 
     @pytest.mark.asyncio

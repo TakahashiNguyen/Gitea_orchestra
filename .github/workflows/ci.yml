@@ -38,8 +38,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .
-          pip install ruff mypy pytest pytest-asyncio pytest-cov
+          pip install .[dev]
 
       - name: Run Ruff (linting)
         run: |
@@ -70,34 +69,12 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .
-          pip install pytest pytest-asyncio pytest-cov httpx
+          pip install .[dev]
 
       - name: Run unit tests
-        env:
-          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_MODEL: gpt-4o
-          LOG_LEVEL: DEBUG
-          SANDBOX_RUNTIME: runsc
-          SANDBOX_WORKSPACE: /tmp/workspace
-          SANDBOX_TIMEOUT: 300
-          SANDBOX_MEMORY: 512M
-          SANDBOX_CPUS: 1.0
-          SANDBOX_KEEP_ON_FAILURE: false
-          LOG_FORMAT: json
-          OTEL_ENABLED: false
-          OTEL_CONSOLE_EXPORT: false
-          REDIS_URL: redis://localhost:6379/0
-          GITEA_URL: http://localhost:3000
-          GITEA_TOKEN: test-token
-          RUNNER_HOST: 0.0.0.0
-          RUNNER_PORT: 8080
-          WORKSPACE_ROOT: /workspace
-          SKILLS_DIR: /app/skills
         run: |
           # e2e tests import playwright (not installed here) and need a live Gitea; skip collecting them
-          pytest tests/ --ignore=tests/e2e -v --tb=short --cov=src --cov-report=term-missing --cov-report=xml
+          python -m pytest tests/ --ignore=tests/e2e -v --tb=short --cov=src --cov-report=term-missing --cov-report=xml
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
@@ -136,34 +113,12 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .
-          pip install pytest pytest-asyncio pytest-cov httpx
+          pip install .[dev]
 
       - name: Run integration tests
-        env:
-          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_MODEL: gpt-4o
-          LOG_LEVEL: DEBUG
-          SANDBOX_RUNTIME: runsc
-          SANDBOX_WORKSPACE: /tmp/workspace
-          SANDBOX_TIMEOUT: 300
-          SANDBOX_MEMORY: 512M
-          SANDBOX_CPUS: 1.0
-          SANDBOX_KEEP_ON_FAILURE: false
-          LOG_FORMAT: json
-          OTEL_ENABLED: false
-          OTEL_CONSOLE_EXPORT: false
-          REDIS_URL: redis://localhost:6379/0
-          GITEA_URL: http://localhost:3000
-          GITEA_TOKEN: test-token
-          RUNNER_HOST: 0.0.0.0
-          RUNNER_PORT: 8080
-          WORKSPACE_ROOT: /workspace
-          SKILLS_DIR: /app/skills
         run: |
           # e2e tests import playwright (not installed here) and need a live Gitea; skip collecting them
-          pytest tests/ --ignore=tests/e2e -v --tb=short -k "not unit" --cov=src --cov-report=term-missing
+          python -m pytest tests/ --ignore=tests/e2e -v --tb=short -k "not unit" --cov=src --cov-report=term-missing
 
   docker-build:
     name: Docker Build
@@ -193,10 +148,6 @@ jobs:
         run: |
           # src/config.py validates Settings on import, so the bare container needs placeholder envs
           docker run --rm \
-            -e GITEA_WEBHOOK_SECRET=test-webhook-secret-32-chars-long \
-            -e GITEA_RUNNER_TOKEN=test-runner-token-16-chars \
-            -e OPENAI_API_KEY=sk-test-key \
-            -e OPENAI_WEBHOOK_SECRET=test-openai-webhook-secret-32-chars-long \
             ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
 
   docker-compose:
@@ -220,10 +171,8 @@ jobs:
             "GITEA_ROOT_URL"
             "GITEA_SECRET_KEY"
             "GITEA_INTERNAL_TOKEN"
-            "GITEA_RUNNER_TOKEN"
-            "GITEA_WEBHOOK_SECRET"
-            "OPENAI_API_KEY"
-            "OPENAI_MODEL"
+            "ANTHROPIC_API_KEY"
+            "CLAUDE_MODEL"
             "LOG_LEVEL"
             "SANDBOX_RUNTIME"
             "SANDBOX_WORKSPACE"
@@ -264,8 +213,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .
-          pip install bandit
+          pip install .[dev]
           # safety lives in an isolated venv: its authlib->httpx2 stack collides with the
           # project's httpx in the main env and crashes `safety check`
           python -m venv /tmp/safety-venv
@@ -321,8 +269,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install .
-          pip install pytest pytest-asyncio httpx pytest-playwright-asyncio==0.10.0 playwright==1.66.0
+          pip install .[dev]
 
       - name: Install headless Chromium
         run: python -m playwright install --with-deps chromium
@@ -346,16 +293,9 @@ jobs:
           GITEA_URL: http://localhost:3000
           GITEA_ADMIN_USER: gitea_admin
           GITEA_ADMIN_PASSWORD: admin123
-          GITEA_DEMO_REPO: ai-orchestra-demo
-          GITEA_TOKEN_NAME: ai-orchestra-runner
-          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
-          GITEA_RUNNER_TOKEN: test-runner-token-16-chars
-          OPENAI_API_KEY: sk-test-key
-          OPENAI_WEBHOOK_SECRET: test-openai-webhook-secret-32-chars-long
-          OTEL_ENABLED: "false"
         run: |
           # Headless Chromium is the default on Linux; no --browser flags needed
-          pytest tests/e2e -v --tb=short
+          python -m pytest tests/e2e -v --tb=short
 
   semantic-release:
     name: Semantic Release

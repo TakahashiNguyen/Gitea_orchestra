@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 from pydantic.v1 import SecretStr as V1SecretStr
 
 from src.config import settings
@@ -39,35 +39,35 @@ class SolutionProposer:
     Each proposal includes pros, cons, risks, and implementation details.
 
     Attributes:
-        model_name: OpenAI model name to use.
+        model_name: Anthropic model name to use.
         temperature: LLM temperature for generation.
-        _llm: Cached ChatOpenAI instance.
+        _llm: Cached ChatAnthropic instance.
     """
 
     def __init__(self, model: str | None = None, temperature: float = 0.4) -> None:
         """Initialize the solution proposer.
 
         Args:
-            model: OpenAI model name (defaults to settings.OPENAI_MODEL).
+            model: Anthropic model name (defaults to settings.CLAUDE_MODEL).
             temperature: LLM temperature (default 0.4).
         """
-        self.model_name: str = model or settings.OPENAI_MODEL
+        self.model_name: str = model or settings.CLAUDE_MODEL
         self.temperature: float = temperature
-        self._llm: ChatOpenAI | None = None
+        self._llm: ChatAnthropic | None = None
 
     @property
-    def llm(self) -> ChatOpenAI:
+    def llm(self) -> ChatAnthropic:
         """Get or create the LLM instance.
 
         Returns:
-            ChatOpenAI instance.
+            ChatAnthropic instance.
         """
         if self._llm is None:
-            self._llm = ChatOpenAI(
+            self._llm = ChatAnthropic(
                 model=self.model_name,
                 temperature=self.temperature,
-                api_key=V1SecretStr(settings.OPENAI_API_KEY),
-                max_tokens=4000,
+                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),
+                max_tokens=settings.CLAUDE_MAX_TOKENS,
             )
         return self._llm
 
