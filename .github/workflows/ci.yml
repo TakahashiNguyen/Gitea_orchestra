@@ -291,6 +291,8 @@ jobs:
       - name: Run e2e tests
         env:
           GITEA_URL: http://localhost:3000
+          GITEA_ADMIN_USER: gitea_admin
+          GITEA_ADMIN_PASSWORD: admin123
         run: |
           # Headless Chromium is the default on Linux; no --browser flags needed
           python -m pytest tests/e2e -v --tb=short

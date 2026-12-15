@@ -212,7 +212,10 @@ class Settings(BaseSettings):
     ]
     SANDBOX_WORKSPACE: Annotated[
         str,
-        Field(default="/tmp/workspace", description="Sandbox workspace directory path"),
+        Field(
+            default="/tmp/workspace",
+            description="Sandbox workspace directory path",
+        ),  # nosec: B108 - test-safe default path
     ]
     SANDBOX_TIMEOUT: Annotated[
         int,
