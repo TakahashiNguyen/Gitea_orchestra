@@ -171,7 +171,7 @@ class OrchestraState(BaseModel):
     error: Annotated[str | None, _merge_str] = None
 
     # Metadata - use merge functions
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: Annotated[datetime, _merge_str] = Field(default_factory=datetime.utcnow)
     updated_at: Annotated[datetime, _merge_str] = Field(default_factory=datetime.utcnow)
     metadata: Annotated[dict[str, Any], _merge_dict] = Field(default_factory=dict)
 
