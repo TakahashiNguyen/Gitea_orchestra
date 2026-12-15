@@ -145,7 +145,7 @@ class OrchestraState(BaseModel):
     event_type: Annotated[str, _merge_str] = ""
     payload: Annotated[AnyPayload | None, _merge_any_payload] = Field(default=None)
     trigger_command: Annotated[str | None, _merge_str] = None
-    delivery_id: str
+    delivery_id: Annotated[str | None, _merge_str] = None
 
     # Routing - use merge functions
     agent_roles: Annotated[list[AgentRole], _merge_agent_roles] = Field(default_factory=list)
