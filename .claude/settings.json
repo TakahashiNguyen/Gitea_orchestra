@@ -1,0 +1,12 @@
+{
+  "hooks": {},
+  "permissions": {
+    "allow": [
+      "Bash(python -m pytest:*)",
+      "Bash(python -m ruff:*)",
+      "Bash(python -m mypy:*)",
+      "Bash(playwright:*)",
+      "Bash(git:*)"
+    ]
+  }
+}

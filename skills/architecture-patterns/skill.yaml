@@ -1,0 +1,25 @@
+name: architecture-patterns
+version: 1.0.0
+description: Architecture pattern reference and guidance for system design decisions
+author: AI Orchestra Team
+category: architecture
+tags:
+  - architecture
+  - patterns
+  - system-design
+  - microservices
+  - event-driven
+  - domain-driven-design
+compatible_agents:
+  - architect
+  - coder
+  - devops
+triggers:
+  - "/design"
+  - "@architect"
+  - "architecture"
+  - "pattern"
+  - "microservices"
+  - "system design"
+dependencies: []
+config_schema: {}

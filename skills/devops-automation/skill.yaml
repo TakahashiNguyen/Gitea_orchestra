@@ -1,0 +1,30 @@
+name: devops-automation
+version: 1.0.0
+description: DevOps automation for CI/CD pipelines, infrastructure provisioning, and deployment strategies
+author: AI Orchestra Team
+category: devops
+tags:
+  - devops
+  - ci-cd
+  - infrastructure
+  - deployment
+  - kubernetes
+  - terraform
+  - docker
+  - monitoring
+compatible_agents:
+  - devops
+  - architect
+  - coder
+triggers:
+  - "/deploy"
+  - "@devops"
+  - "ci/cd"
+  - "pipeline"
+  - "kubernetes"
+  - "terraform"
+  - "docker"
+  - "deployment"
+  - "infrastructure"
+dependencies: []
+config_schema: {}
