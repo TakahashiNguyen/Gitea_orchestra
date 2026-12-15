@@ -1,101 +1,130 @@
-"""
-Pytest configuration and fixtures for AI Orchestra Runner tests.
-"""
+"""Playwright async fixtures for E2E testing."""
 
-import hashlib
+from __future__ import annotations
+
+import asyncio
 import hmac
+import hashlib
 import json
-import os
-import sys
-from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-# Add project root to path so we can import src as a package
-sys.path.insert(0, str(Path(__file__).parent.parent))
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+    from playwright.async_api import Browser, BrowserContext, Page
+    from playwright.async_api import async_playwright as _async_playwright
 
-# Set test environment variables before importing app
-os.environ.setdefault("GITEA_URL", "http://localhost:3000")
-os.environ.setdefault("GITEA_TOKEN", "test-token")
-os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
-os.environ.setdefault("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
-os.environ.setdefault("OPENAI_API_KEY", "sk-test-key")
-os.environ.setdefault("OPENAI_MODEL", "gpt-4o")
-os.environ.setdefault("OPENAI_WEBHOOK_SECRET", "test-openai-webhook-secret-32-chars-long")
-os.environ.setdefault("LOG_LEVEL", "DEBUG")
-os.environ.setdefault("SANDBOX_RUNTIME", "runsc")
-os.environ.setdefault("SANDBOX_WORKSPACE", "/tmp/workspace")
-os.environ.setdefault("SANDBOX_TIMEOUT", "300")
-os.environ.setdefault("SANDBOX_MEMORY", "512M")
-os.environ.setdefault("SANDBOX_CPUS", "1.0")
-os.environ.setdefault("SANDBOX_KEEP_ON_FAILURE", "false")
-os.environ.setdefault("LOG_FORMAT", "json")
-os.environ.setdefault("OTEL_ENABLED", "false")
-os.environ.setdefault("OTEL_CONSOLE_EXPORT", "false")
-os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
-os.environ.setdefault("RUNNER_HOST", "0.0.0.0")
-os.environ.setdefault("RUNNER_PORT", "8080")
-os.environ.setdefault("WORKSPACE_ROOT", "/workspace")
-os.environ.setdefault("SKILLS_DIR", "/app/skills")
+try:
+    from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
+
+    class _NoPlaywright:
+        """Placeholder when playwright is not installed (CI unit-test job)."""
+
+    async_playwright = None  # type: ignore[assignment]
+    Browser = _NoPlaywright  # type: ignore[assignment]
+    BrowserContext = _NoPlaywright  # type: ignore[assignment]
+    Page = _NoPlaywright  # type: ignore[assignment]
+
+from src.gitea_orchestra.config import settings
+from src.main import app
 
 
-@pytest.fixture
-def mock_settings():
-    """Mock settings for testing."""
-    with patch("src.config.settings") as mock:
-        mock.GITEA_WEBHOOK_SECRET = "test-webhook-secret-32-chars-long"
-        mock.OPENAI_API_KEY = "sk-test-key"
-        mock.OPENAI_MODEL = "gpt-4o"
-        mock.LOG_LEVEL = "DEBUG"
-        mock.SANDBOX_RUNTIME = "runsc"
-        mock.SANDBOX_WORKSPACE = "/tmp/workspace"
-        mock.SANDBOX_TIMEOUT = 300
-        mock.SANDBOX_MEMORY = "512M"
-        mock.SANDBOX_CPUS = 1.0
-        mock.SANDBOX_KEEP_ON_FAILURE = False
-        mock.LOG_FORMAT = "json"
-        mock.OTEL_ENABLED = False
-        mock.OTEL_CONSOLE_EXPORT = False
-        mock.REDIS_URL = "redis://localhost:6379/0"
-        mock.GITEA_URL = "http://localhost:3000"
-        mock.GITEA_TOKEN = "test-token"
-        mock.RUNNER_HOST = "0.0.0.0"
-        mock.RUNNER_PORT = 8080
-        mock.WORKSPACE_ROOT = "/workspace"
-        yield mock
+def _playwright_required() -> None:
+    """Skip when playwright is not installed (e.g. CI unit-test job)."""
+    if async_playwright is None:
+        pytest.skip("playwright is not installed; e2e tests require playwright")
 
 
-@pytest.fixture
-def app(mock_settings):
-    """Create FastAPI app for testing."""
-    from src.main import app as fastapi_app
+@pytest_asyncio.fixture(scope="function")
+async def playwright() -> AsyncGenerator:
+    """Playwright instance for each test."""
+    _playwright_required()
+    async with async_playwright() as pw:  # type: ignore[union-attr]
+        yield pw
 
-    return fastapi_app
+
+@pytest_asyncio.fixture(scope="function")
+async def browser(playwright: object) -> AsyncGenerator[Browser, None]:
+    """Browser instance for each test."""
+    browser = await playwright.chromium.launch(
+        headless=settings.playwright_headless,
+        args=["--no-sandbox", "--disable-setuid-sandbox"],
+    )
+    yield browser
+    await browser.close()
 
 
-@pytest_asyncio.fixture
-async def async_client(app):
-    """Create async HTTP client for testing."""
+@pytest_asyncio.fixture(scope="function")
+async def context(browser: Browser) -> AsyncGenerator[BrowserContext, None]:
+    """Browser context for each test."""
+    context = await browser.new_context(
+        viewport={"width": 1280, "height": 720},
+        ignore_https_errors=True,
+    )
+    yield context
+    await context.close()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def page(context: BrowserContext) -> AsyncGenerator[Page, None]:
+    """Page for each test."""
+    page = await context.new_page()
+    page.set_default_timeout(settings.playwright_timeout)
+    yield page
+    await page.close()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def gitea_page(page: Page) -> AsyncGenerator[Page, None]:
+    """Page logged into Gitea."""
+    # Navigate to Gitea
+    await page.goto(f"{settings.gitea_host}/user/login")
+
+    # Wait for login form
+    await page.wait_for_selector("#user_name", state="visible")
+
+    # Fill login form (password field has id="password")
+    await page.fill("#user_name", settings.gitea_admin_user)
+    await page.fill("#password", settings.gitea_admin_password)
+
+    # Submit - use text selector
+    await page.click('button:has-text("Sign In")')
+
+    # Wait for redirect - handle forced password change on first login
+    await page.wait_for_url(f"{settings.gitea_host}/**", wait_until="domcontentloaded")
+
+    # If forced to change password, fill the form and submit
+    if "/user/settings/change_password" in page.url:
+        await page.fill('input[name="password"]', settings.gitea_admin_password)
+        await page.fill('input[name="retype"]', settings.gitea_admin_password)
+        await page.click('button:has-text("Update Password")')
+        await page.wait_for_url(f"{settings.gitea_host}/**", wait_until="domcontentloaded")
+
+    yield page
+
+
+@pytest_asyncio.fixture(scope="function")
+async def async_client() -> AsyncGenerator[AsyncClient, None]:
+    """Async HTTP client for API testing."""
     transport = ASGITransport(app=app)
-    async with AsyncClient(
-        transport=transport, base_url="http://test", follow_redirects=True
-    ) as client:
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
 
 
 @pytest.fixture
-def sample_issue_payload():
-    """Sample issue webhook payload."""
+def sample_issue_payload() -> dict:
+    """Sample issue payload for webhook testing."""
     return {
         "action": "opened",
         "issue": {
             "id": 1,
             "number": 1,
             "title": "Test Issue",
-            "body": "/orchestra architect design a login system",
+            "body": "Test issue body",
             "state": "open",
             "labels": [],
             "assignee": None,
@@ -179,159 +208,37 @@ def sample_issue_payload():
 
 
 @pytest.fixture
-def sample_pr_payload():
-    """Sample pull request webhook payload."""
-    return {
-        "action": "opened",
-        "number": 5,
-        "pull_request": {
-            "id": 5,
-            "number": 5,
-            "title": "Add login feature",
-            "body": "/orchestra coder implement login API",
-            "state": "open",
-            "draft": False,
-            "head": {
-                "ref": "feature/login",
-                "sha": "abc123",
-                "repo": {
-                    "id": 1,
-                    "name": "test-repo",
-                    "full_name": "testuser/test-repo",
-                    "description": None,
-                    "private": False,
-                    "html_url": "http://gitea/testuser/test-repo",
-                    "clone_url": "http://gitea/testuser/test-repo.git",
-                    "ssh_url": "git@gitea:testuser/test-repo.git",
-                    "default_branch": "main",
-                    "owner": {
-                        "id": 1,
-                        "login": "testuser",
-                        "full_name": None,
-                        "email": None,
-                        "avatar_url": None,
-                        "html_url": "http://gitea/testuser",
-                        "type": "User",
-                        "site_admin": False,
-                    },
-                    "created_at": "2024-01-01T00:00:00Z",
-                    "updated_at": "2024-01-01T00:00:00Z",
-                    "language": "Python",
-                },
-            },
-            "base": {
-                "ref": "main",
-                "sha": "def456",
-                "repo": {
-                    "id": 1,
-                    "name": "test-repo",
-                    "full_name": "testuser/test-repo",
-                    "description": None,
-                    "private": False,
-                    "html_url": "http://gitea/testuser/test-repo",
-                    "clone_url": "http://gitea/testuser/test-repo.git",
-                    "ssh_url": "git@gitea:testuser/test-repo.git",
-                    "default_branch": "main",
-                    "owner": {
-                        "id": 1,
-                        "login": "testuser",
-                        "full_name": None,
-                        "email": None,
-                        "avatar_url": None,
-                        "html_url": "http://gitea/testuser",
-                        "type": "User",
-                        "site_admin": False,
-                    },
-                    "created_at": "2024-01-01T00:00:00Z",
-                    "updated_at": "2024-01-01T00:00:00Z",
-                    "language": "Python",
-                },
-            },
-            "user": {
-                "id": 1,
-                "login": "testuser",
-                "full_name": None,
-                "email": None,
-                "avatar_url": None,
-                "html_url": "http://gitea/testuser",
-                "type": "User",
-                "site_admin": False,
-            },
-            "created_at": "2024-01-01T00:00:00Z",
-            "updated_at": "2024-01-01T00:00:00Z",
-            "merged_at": None,
-            "closed_at": None,
-            "html_url": "http://gitea/testuser/test-repo/pulls/5",
-        },
-        "repository": {
-            "id": 1,
-            "name": "test-repo",
-            "full_name": "testuser/test-repo",
-            "description": None,
-            "private": False,
-            "html_url": "http://gitea/testuser/test-repo",
-            "clone_url": "http://gitea/testuser/test-repo.git",
-            "ssh_url": "git@gitea:testuser/test-repo.git",
-            "default_branch": "main",
-            "owner": {
-                "id": 1,
-                "login": "testuser",
-                "full_name": None,
-                "email": None,
-                "avatar_url": None,
-                "html_url": "http://gitea/testuser",
-                "type": "User",
-                "site_admin": False,
-            },
-            "created_at": "2024-01-01T00:00:00Z",
-            "updated_at": "2024-01-01T00:00:00Z",
-            "language": "Python",
-        },
-        "sender": {
-            "id": 1,
-            "login": "testuser",
-            "full_name": None,
-            "email": None,
-            "avatar_url": None,
-            "html_url": "http://gitea/testuser",
-            "type": "User",
-            "site_admin": False,
-        },
-    }
+def webhook_headers() -> callable:
+    """Generate webhook headers with valid HMAC signature for a given payload."""
 
-
-@pytest.fixture
-def webhook_headers():
-    """Generate valid webhook headers with HMAC signature."""
-
-    def _make_headers(payload: dict, secret: str = "test-webhook-secret-32-chars-long") -> dict:
+    def _headers(payload: dict) -> dict[str, str]:
+        # Use the same secret as in CI env (GITEA_WEBHOOK_SECRET)
+        secret = "test-webhook-secret-32-chars-long"
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
         return {
             "X-Gitea-Signature": f"sha256={signature}",
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }
 
-    return _make_headers
+    return _headers
 
 
 @pytest.fixture
-def mock_llm():
-    """Mock LLM for testing agents without API calls."""
-    with patch("langchain_openai.ChatOpenAI") as mock:
-        mock_instance = AsyncMock()
-        mock_instance.ainvoke = AsyncMock(return_value=MagicMock(content="Test response"))
-        mock.return_value = mock_instance
-        yield mock_instance
+def gitea_base_url() -> str:
+    """Gitea base URL for API calls."""
+    return settings.gitea_host
 
 
 @pytest.fixture
-def mock_gitea_client():
-    """Mock Gitea client for testing."""
-    with patch("src.gitea_client.GiteaClient") as mock:
-        mock_instance = AsyncMock()
-        mock_instance.post_comment = AsyncMock(return_value={"id": 1})
-        mock_instance.get_repository = AsyncMock(return_value={"id": 1, "name": "test-repo"})
-        mock.return_value = mock_instance
-        yield mock_instance
+def test_repo_name() -> str:
+    """Test repository name."""
+    return "ai-orchestra-demo"
+
+
+@pytest.fixture
+def test_owner() -> str:
+    """Test repository owner."""
+    return "gitea_admin"
