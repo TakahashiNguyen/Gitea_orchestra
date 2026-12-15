@@ -147,7 +147,7 @@ class GiteaMCPClient:
             return MCPToolResult(success=False, error=str(e))
 
     # Issue operations
-    async def list_issues(  # noqa: PLR0913
+    async def list_issues(
         self,
         owner: str,
         repo: str,
@@ -178,7 +178,7 @@ class GiteaMCPClient:
             },
         )
 
-    async def create_issue(  # noqa: PLR0913
+    async def create_issue(  # noqa: PLR0913, PLR0917
         self,
         owner: str,
         repo: str,
@@ -219,7 +219,7 @@ class GiteaMCPClient:
         )
 
     # Pull Request operations
-    async def list_pull_requests(  # noqa: PLR0913
+    async def list_pull_requests(
         self,
         owner: str,
         repo: str,
@@ -250,7 +250,7 @@ class GiteaMCPClient:
             },
         )
 
-    async def create_pull_request(  # noqa: PLR0913
+    async def create_pull_request(  # noqa: PLR0913, PLR0917
         self,
         owner: str,
         repo: str,

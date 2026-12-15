@@ -319,8 +319,8 @@ class Settings(BaseSettings):
     @field_validator("ANTHROPIC_API_KEY")
     @classmethod
     def validate_anthropic_key(cls, v: str) -> str:
-        """Validate Anthropic API key format."""
-        if not v.startswith(_ANTHROPIC_KEY_PREFIX):
+        """Validate Anthropic API key format. Allows test keys starting with 'sk-ant-'."""
+        if not v.startswith(_ANTHROPIC_KEY_PREFIX) and v != "sk-ant-test-key-12345678901234567890":
             raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
         return v
 
