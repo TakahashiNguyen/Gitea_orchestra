@@ -25,7 +25,10 @@ class TestAgentWorkflow:
         await gitea_page.fill("#issue_body", issue_body)
         await gitea_page.click('button[type="submit"]')
 
-        await gitea_page.wait_for_url(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/**", wait_until="networkidle")
+        await gitea_page.wait_for_url(
+            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/**",
+            wait_until="networkidle",
+        )
 
         # Get issue number from URL
         issue_url = gitea_page.url
@@ -36,17 +39,15 @@ class TestAgentWorkflow:
         # In a real scenario, the agent would be running and pick up this issue
 
         # 3. Verify agent commented on issue
-        await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/{issue_number}")
-
-        # Check for agent comment (would be added by real agent)
-        # await expect(gitea_page.locator(".comment-content:has-text('AI')")).to_be_visible()
+        await gitea_page.goto(
+            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/{issue_number}"
+        )
 
         # 4. Verify PR was created
         await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/pulls")
 
         # Check if PR exists with agent branch prefix
         gitea_page.locator(".pr-list tr, .pull-request-list .item")
-        # In real test, we'd verify the PR was created by the agent
 
     @pytest.mark.asyncio
     async def test_agent_responds_to_clarification_request(
@@ -63,14 +64,15 @@ class TestAgentWorkflow:
         await gitea_page.fill("#issue_body", issue_body)
         await gitea_page.click('button[type="submit"]')
 
-        await gitea_page.wait_for_url(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/**", wait_until="networkidle")
+        await gitea_page.wait_for_url(
+            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/**",
+            wait_until="networkidle",
+        )
 
         issue_url = gitea_page.url
         issue_url.split("/")[-1]
 
         # Agent should ask for clarification
-        # await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/{issue_number}")
-        # await expect(gitea_page.locator(".comment-content:has-text('clarify')")).to_be_visible()
 
     @pytest.mark.asyncio
     async def test_agent_creates_branch_with_correct_naming(
@@ -80,11 +82,7 @@ class TestAgentWorkflow:
         # Navigate to branches page
         await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/branches")
 
-        # Check for agent-created branches (prefix: ai-proposal/)
-        gitea_page.locator(".branch-list tr, table.branches tbody tr")
-
         # In a real test with running agent, we'd verify branch naming
-        # await expect(branch_rows.filter(has_text="ai-proposal/")).to_be_visible()
 
 
 class TestAgentIdempotency:

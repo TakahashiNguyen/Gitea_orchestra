@@ -82,6 +82,7 @@ class TestConfig:
         with patch.dict(os.environ, {}, clear=True):
             importlib.reload(src.config)
             from src.gitea_orchestra.config import settings
+
             # Should load with defaults
             assert settings.gitea_host == "http://localhost:3000"
             assert settings.claude_model == "claude-sonnet-5-5"

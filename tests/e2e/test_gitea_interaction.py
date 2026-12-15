@@ -6,20 +6,25 @@ from playwright.async_api import Page, expect
 from src.gitea_orchestra.config import settings
 import subprocess
 
+
 def get_gitea_host() -> str:
     """Get Gitea host URL from docker-compose port mapping."""
     try:
         result = subprocess.run(
             ["docker-compose", "port", "gitea", "3000"],
-            capture_output=True, text=True, check=True, cwd="."
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=".",
         )
         host_port = result.stdout.strip()
         # Replace 0.0.0.0 with localhost for browser access
         if host_port.startswith("0.0.0.0:"):
             host_port = host_port.replace("0.0.0.0:", "localhost:")
-        return f"http://{host_port}"
+        return f"http://{host_port}"  # noqa: TRY300
     except Exception:
         return settings.gitea_host
+
 
 # Override settings.gitea_host for tests
 settings.gitea_host = get_gitea_host()
@@ -36,7 +41,9 @@ class TestGiteaLogin:
         await expect(gitea_page).to_have_url(f"{settings.gitea_host}/")
 
         # Check for user avatar/dropdown in header - target the menu button with gitea_admin accessible name
-        await expect(gitea_page.get_by_role("menu", name="Profile and Settings").first).to_be_visible()
+        await expect(
+            gitea_page.get_by_role("menu", name="Profile and Settings").first
+        ).to_be_visible()
 
     @pytest.mark.asyncio
     async def test_login_page_elements(self, page: Page) -> None:

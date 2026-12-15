@@ -1,10 +1,9 @@
 """MCP Gitea client wrapper using Anthropic SDK."""
 
 import json
-from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from anthropic import AsyncAnthropic
 from anthropic.lib.tools.mcp import async_mcp_tool
@@ -19,6 +18,9 @@ from .models import (
     PRState,
     PullRequest,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 
 def _load_mcp_config() -> dict[str, Any]:
@@ -61,9 +63,12 @@ def _get_gitea_mcp_params() -> StdioServerParameters:
             "run",
             "--rm",
             "-i",
-            "-e", "GITEA_HOST",
-            "-e", "GITEA_ACCESS_TOKEN",
-            "-e", "GITEA_SCOPES",
+            "-e",
+            "GITEA_HOST",
+            "-e",
+            "GITEA_ACCESS_TOKEN",
+            "-e",
+            "GITEA_SCOPES",
             "docker.gitea.com/gitea-mcp-server:latest",
         ],
         env=env,
@@ -84,16 +89,14 @@ class GiteaMCPClient:
         """Connect to the Gitea MCP server using config from .mcp.json."""
         server_params = _get_gitea_mcp_params()
 
-        async with stdio_client(server_params) as (read, write):
+        async with stdio_client(server_params) as (read, write):  # noqa: SIM117
             async with ClientSession(read, write) as mcp_client:
                 await mcp_client.initialize()
                 self._mcp_client = mcp_client
 
                 # List available tools
                 tools_result = await mcp_client.list_tools()
-                self._tools = [
-                    async_mcp_tool(tool, mcp_client) for tool in tools_result.tools
-                ]
+                self._tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
 
                 try:
                     yield self
@@ -101,16 +104,14 @@ class GiteaMCPClient:
                     self._mcp_client = None
                     self._tools = []
 
-        async with stdio_client(server_params) as (read, write):
+        async with stdio_client(server_params) as (read, write):  # noqa: SIM117
             async with ClientSession(read, write) as mcp_client:
                 await mcp_client.initialize()
                 self._mcp_client = mcp_client
 
                 # List available tools
                 tools_result = await mcp_client.list_tools()
-                self._tools = [
-                    async_mcp_tool(tool, mcp_client) for tool in tools_result.tools
-                ]
+                self._tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
 
                 try:
                     yield self
@@ -136,9 +137,7 @@ class GiteaMCPClient:
                     break
 
             if not tool:
-                return MCPToolResult(
-                    success=False, error=f"Tool {tool_name} not found"
-                )
+                return MCPToolResult(success=False, error=f"Tool {tool_name} not found")
 
             # Call the tool
             result = await tool(arguments)
@@ -157,23 +156,29 @@ class GiteaMCPClient:
         limit: int = 20,
     ) -> MCPToolResult:
         """List issues in a repository."""
-        return await self._call_tool("list_issues", {
-            "owner": owner,
-            "repo": repo,
-            "state": state,
-            "page": page,
-            "limit": limit,
-        })
+        return await self._call_tool(
+            "list_issues",
+            {
+                "owner": owner,
+                "repo": repo,
+                "state": state,
+                "page": page,
+                "limit": limit,
+            },
+        )
 
     async def get_issue(self, owner: str, repo: str, number: int) -> MCPToolResult:
         """Get a single issue by number."""
-        return await self._call_tool("issue_read", {
-            "owner": owner,
-            "repo": repo,
-            "number": number,
-        })
+        return await self._call_tool(
+            "issue_read",
+            {
+                "owner": owner,
+                "repo": repo,
+                "number": number,
+            },
+        )
 
-    async def create_issue(
+    async def create_issue(  # noqa: PLR0913, PLR0917
         self,
         owner: str,
         repo: str,
@@ -183,14 +188,17 @@ class GiteaMCPClient:
         assignees: list[str] | None = None,
     ) -> MCPToolResult:
         """Create a new issue."""
-        return await self._call_tool("issue_write", {
-            "owner": owner,
-            "repo": repo,
-            "title": title,
-            "body": body,
-            "labels": labels or [],
-            "assignees": assignees or [],
-        })
+        return await self._call_tool(
+            "issue_write",
+            {
+                "owner": owner,
+                "repo": repo,
+                "title": title,
+                "body": body,
+                "labels": labels or [],
+                "assignees": assignees or [],
+            },
+        )
 
     async def comment_issue(
         self,
@@ -200,12 +208,15 @@ class GiteaMCPClient:
         body: str,
     ) -> MCPToolResult:
         """Add a comment to an issue."""
-        return await self._call_tool("issue_write", {
-            "owner": owner,
-            "repo": repo,
-            "number": number,
-            "body": body,
-        })
+        return await self._call_tool(
+            "issue_write",
+            {
+                "owner": owner,
+                "repo": repo,
+                "number": number,
+                "body": body,
+            },
+        )
 
     # Pull Request operations
     async def list_pull_requests(
@@ -217,25 +228,29 @@ class GiteaMCPClient:
         limit: int = 20,
     ) -> MCPToolResult:
         """List pull requests in a repository."""
-        return await self._call_tool("list_pull_requests", {
-            "owner": owner,
-            "repo": repo,
-            "state": state,
-            "page": page,
-            "limit": limit,
-        })
+        return await self._call_tool(
+            "list_pull_requests",
+            {
+                "owner": owner,
+                "repo": repo,
+                "state": state,
+                "page": page,
+                "limit": limit,
+            },
+        )
 
-    async def get_pull_request(
-        self, owner: str, repo: str, number: int
-    ) -> MCPToolResult:
+    async def get_pull_request(self, owner: str, repo: str, number: int) -> MCPToolResult:
         """Get a single pull request by number."""
-        return await self._call_tool("pull_request_read", {
-            "owner": owner,
-            "repo": repo,
-            "number": number,
-        })
+        return await self._call_tool(
+            "pull_request_read",
+            {
+                "owner": owner,
+                "repo": repo,
+                "number": number,
+            },
+        )
 
-    async def create_pull_request(
+    async def create_pull_request(  # noqa: PLR0913, PLR0917
         self,
         owner: str,
         repo: str,
@@ -246,15 +261,18 @@ class GiteaMCPClient:
         draft: bool = False,
     ) -> MCPToolResult:
         """Create a new pull request."""
-        return await self._call_tool("pull_request_write", {
-            "owner": owner,
-            "repo": repo,
-            "title": title,
-            "body": body,
-            "head": head,
-            "base": base,
-            "draft": draft,
-        })
+        return await self._call_tool(
+            "pull_request_write",
+            {
+                "owner": owner,
+                "repo": repo,
+                "title": title,
+                "body": body,
+                "head": head,
+                "base": base,
+                "draft": draft,
+            },
+        )
 
     async def create_branch(
         self,
@@ -266,15 +284,18 @@ class GiteaMCPClient:
         """Create a new branch (via PR create with draft)."""
         # Gitea MCP doesn't have direct branch creation, use PR as workaround
         # Actually we need to check what tools are available
-        return await self._call_tool("pull_request_write", {
-            "owner": owner,
-            "repo": repo,
-            "title": f"Branch: {branch_name}",
-            "body": f"Creating branch {branch_name} from {from_branch}",
-            "head": branch_name,
-            "base": from_branch,
-            "draft": True,
-        })
+        return await self._call_tool(
+            "pull_request_write",
+            {
+                "owner": owner,
+                "repo": repo,
+                "title": f"Branch: {branch_name}",
+                "body": f"Creating branch {branch_name} from {from_branch}",
+                "head": branch_name,
+                "base": from_branch,
+                "draft": True,
+            },
+        )
 
     def parse_issue(self, data: dict[str, object]) -> Issue:
         """Parse MCP issue data into Issue model."""

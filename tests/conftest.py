@@ -185,7 +185,8 @@ def sample_issue_payload():
 @pytest.fixture
 def webhook_headers():
     """Generate webhook headers with valid HMAC signature for a given payload."""
-    def _headers(payload):
+
+    def _headers(payload) -> dict[str, str]:
         # Use the same secret as in .env and test_config
         secret = "5526f5a18ec4628007c3e88948b091b6e99cdef6dc38ed7a3b6420e031c68714"
         body = json.dumps(payload).encode()
@@ -196,6 +197,7 @@ def webhook_headers():
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }
+
     return _headers
 
 

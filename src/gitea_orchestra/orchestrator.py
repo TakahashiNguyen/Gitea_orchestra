@@ -1,6 +1,7 @@
 """Orchestrator for continuous issue monitoring and PR creation."""
 
 import asyncio
+import contextlib
 import signal
 from typing import cast
 
@@ -40,10 +41,8 @@ class GiteaOrchestrator:
         self._running = False
         if self._task:
             self._task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._task
-            except asyncio.CancelledError:
-                pass
 
     async def _run_loop(self) -> None:
         """Main polling loop."""
@@ -74,10 +73,10 @@ class GiteaOrchestrator:
         if not result.success:
             return
 
-        issues_data: list[dict[str, object]] = (result.data or []) if isinstance(result.data, list) else []
-        issues = [
-            self.mcp_client.parse_issue(issue_data) for issue_data in issues_data
-        ]
+        issues_data: list[dict[str, object]] = (
+            (result.data or []) if isinstance(result.data, list) else []
+        )
+        issues = [self.mcp_client.parse_issue(issue_data) for issue_data in issues_data]
 
         for issue in issues:
             # Skip if already processed
@@ -85,9 +84,10 @@ class GiteaOrchestrator:
                 continue
 
             # Skip if it's a PR-related issue (already has PR)
-            if any("pr" in label.lower() or "pull request" in label.lower() for label in issue.labels):
+            if any(
+                "pr" in label.lower() or "pull request" in label.lower() for label in issue.labels
+            ):
                 continue
-
 
             try:
                 # Process the issue with the agent
@@ -149,14 +149,11 @@ async def run_orchestrator(owner: str, repo: str) -> None:
     loop = asyncio.get_event_loop()
 
     def signal_handler() -> None:
-        asyncio.create_task(orchestrator.stop())
+        asyncio.create_task(orchestrator.stop())  # noqa: RUF006
 
     for sig in (signal.SIGTERM, signal.SIGINT):
-        try:
+        with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, signal_handler)
-        except NotImplementedError:
-            # Windows doesn't support add_signal_handler
-            pass
 
     try:
         await orchestrator.start()
@@ -169,7 +166,9 @@ async def run_orchestrator(owner: str, repo: str) -> None:
 if __name__ == "__main__":
     import sys
 
-    if len(sys.argv) < 3:
+    MIN_ARGS = 3
+
+    if len(sys.argv) < MIN_ARGS:
         sys.exit(1)
 
     owner = sys.argv[1]

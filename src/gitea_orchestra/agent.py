@@ -1,7 +1,6 @@
 """AI Agent core using Claude SDK with MCP tools."""
 
 from datetime import datetime
-from typing import Any
 
 from anthropic import AsyncAnthropic
 from anthropic.types.beta import BetaUserMessageParam
@@ -61,10 +60,10 @@ Example: {settings.agent_branch_prefix}42-fix-login-bug"""
 Repository: {issue.repository}
 Author: {issue.author}
 State: {issue.state.value}
-Labels: {', '.join(issue.labels) if issue.labels else 'none'}
+Labels: {", ".join(issue.labels) if issue.labels else "none"}
 
 Description:
-{issue.body or 'No description provided'}
+{issue.body or "No description provided"}
 
 Please analyze this issue and determine what action to take. You can:
 1. Ask for clarification (comment on issue)
@@ -99,17 +98,26 @@ Respond with your analysis and proposed action.""",
 
         return actions
 
-    async def _handle_tool_call(
-        self, tool_call: Any, issue: Issue
-    ) -> AgentAction | None:
-        """Handle a tool call from the agent."""
+    async def _handle_tool_call(self, tool_call: object, _issue: Issue) -> AgentAction | None:
+        """Handle a tool call from the agent.
+
+        Args:
+            tool_call: Tool call object from Claude agent.
+            _issue: Current issue being processed (unused here).
+
+        Returns:
+            AgentAction representing the tool call.
+        """
         # This is called during tool_runner execution
         # The tool_runner handles the actual execution
         # We just track what was done
+        name = getattr(tool_call, "name", "unknown")
+        arguments = getattr(tool_call, "arguments", {})
+
         return AgentAction(
             type="tool_call",
-            payload={"tool": tool_call.name, "arguments": tool_call.arguments},
-            reasoning=f"Agent invoked {tool_call.name}",
+            payload={"tool": str(name), "arguments": arguments},
+            reasoning=f"Agent invoked {name}",
         )
 
     async def create_proposal_pr(
@@ -134,9 +142,7 @@ Respond with your analysis and proposed action.""",
         )
         return result
 
-    async def comment_on_issue(
-        self, issue: Issue, comment: str
-    ) -> MCPToolResult:
+    async def comment_on_issue(self, issue: Issue, comment: str) -> MCPToolResult:
         """Add a comment to an issue."""
         parts = issue.repository.split("/")
         owner = parts[0] if len(parts) > 1 else "unknown"
