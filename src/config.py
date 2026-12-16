@@ -32,7 +32,7 @@ class SettingsValidationError(ValueError):
 _MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
-_MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must start with 'sk-ant-'"
+_MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must be provided"
 _MSG_REDIS_URL: str = "REDIS_URL must start with redis:// or rediss://"
 _MSG_RUNNER_PORT: str = "RUNNER_PORT must be between 1 and 65535"
 _MSG_SBX_TIMEOUT: str = "SANDBOX_TIMEOUT must be between 1 and 3600 seconds"
@@ -51,7 +51,6 @@ _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
 _URL_PREFIXES: tuple[str, str] = ("http://", "https://")
 _MIN_WEBHOOK_SECRET_LENGTH: int = 32
 _MIN_RUNNER_TOKEN_LENGTH: int = 16
-_ANTHROPIC_KEY_PREFIX: str = "sk-ant-"
 _REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
 _MIN_PORT: int = 1
 _MAX_PORT: int = 65535
@@ -171,6 +170,10 @@ class Settings(BaseSettings):
             default="sk-ant-test-key-12345678901234567890",
             description="Anthropic API Key (must start with 'sk-ant-')",
         ),
+    ]
+    ANTHROPIC_BASE_URL: Annotated[
+        str | None,
+        Field(default=None, description="Anthropic API base URL (for proxies)"),
     ]
     CLAUDE_MODEL: Annotated[
         str,
@@ -322,8 +325,8 @@ class Settings(BaseSettings):
     @field_validator("ANTHROPIC_API_KEY")
     @classmethod
     def validate_anthropic_key(cls, v: str) -> str:
-        """Validate Anthropic API key format. Allows test keys starting with 'sk-ant-'."""
-        if not v.startswith(_ANTHROPIC_KEY_PREFIX) and v != "sk-ant-test-key-12345678901234567890":
+        """Validate Anthropic API key is provided."""
+        if not v:
             raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
         return v
 
