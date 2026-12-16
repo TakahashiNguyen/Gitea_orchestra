@@ -102,13 +102,13 @@ class Repository(BaseModel):
         full_name: Full name (owner/repo).
         description: Repository description (optional).
         private: Whether repository is private.
-        html_url: Repository web URL.
-        clone_url: HTTPS clone URL.
-        ssh_url: SSH clone URL.
+        html_url: Repository web URL (optional in webhook).
+        clone_url: HTTPS clone URL (optional in webhook).
+        ssh_url: SSH clone URL (optional in webhook).
         default_branch: Default branch name.
-        owner: Repository owner.
-        created_at: Creation timestamp.
-        updated_at: Last update timestamp.
+        owner: Repository owner (may be string or User in webhook).
+        created_at: Creation timestamp (optional in webhook).
+        updated_at: Last update timestamp (optional in webhook).
         language: Primary language (optional).
     """
 
@@ -117,13 +117,13 @@ class Repository(BaseModel):
     full_name: str
     description: str | None = None
     private: bool = False
-    html_url: str
-    clone_url: str
-    ssh_url: str
+    html_url: str | None = None
+    clone_url: str | None = None
+    ssh_url: str | None = None
     default_branch: str = "main"
-    owner: User
-    created_at: datetime
-    updated_at: datetime
+    owner: User | str | dict[str, Any]  # Webhook may send string or dict
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
     language: str | None = None
 
 
@@ -154,14 +154,14 @@ class Issue(BaseModel):
         state: Issue state (open, closed).
         labels: List of labels.
         assignee: Primary assignee (optional).
-        assignees: List of assignees.
+        assignees: List of assignees (may be null in webhook).
         milestone: Milestone data (optional).
         comments: Number of comments.
         created_at: Creation timestamp.
         updated_at: Last update timestamp.
         closed_at: Close timestamp (optional).
-        author: Issue author.
-        repository: Parent repository.
+        user: Issue author (Gitea uses 'user' not 'author' in webhook).
+        repository: Parent repository (may have partial fields in webhook).
         html_url: Issue web URL.
     """
 
@@ -172,15 +172,25 @@ class Issue(BaseModel):
     state: str
     labels: list[Label] = Field(default_factory=list)
     assignee: User | None = None
-    assignees: list[User] = Field(default_factory=list)
+    assignees: list[User] | None = None
     milestone: dict[str, Any] | None = None
     comments: int = 0
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None = None
-    author: User
-    repository: Repository
+    user: User | dict[str, Any]  # Gitea uses 'user' field, may be minimal dict
+    repository: Repository | dict[str, Any]  # Webhook may send partial repo
     html_url: str
+
+    # Alias for compatibility
+    @property
+    def author(self) -> User | dict[str, Any]:
+        """Alias for 'user' field for backward compatibility.
+
+        Returns:
+            The user who created the issue.
+        """
+        return self.user
 
 
 class PullRequest(BaseModel):
@@ -207,7 +217,7 @@ class PullRequest(BaseModel):
         created_at: Creation timestamp.
         updated_at: Last update timestamp.
         closed_at: Close timestamp (optional).
-        author: PR author.
+        user: PR author (Gitea uses 'user' not 'author' in webhook).
         repository: Parent repository.
         html_url: PR web URL.
         diff_url: Diff URL.
@@ -234,11 +244,21 @@ class PullRequest(BaseModel):
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None = None
-    author: User
-    repository: Repository
+    user: User | dict[str, Any]  # Gitea uses 'user' field, may be minimal dict
+    repository: Repository | dict[str, Any]  # Webhook may send partial repo
     html_url: str
     diff_url: str
     patch_url: str
+
+    # Alias for compatibility
+    @property
+    def author(self) -> User | dict[str, Any]:
+        """Alias for 'user' field for backward compatibility.
+
+        Returns:
+            The user who created the PR.
+        """
+        return self.user
 
 
 class Comment(BaseModel):
@@ -249,7 +269,7 @@ class Comment(BaseModel):
         body: Comment body text.
         created_at: Creation timestamp.
         updated_at: Last update timestamp.
-        author: Comment author.
+        user: Comment author (Gitea uses 'user' not 'author').
         issue_url: Related issue URL (optional).
         html_url: Comment web URL.
     """
@@ -258,9 +278,19 @@ class Comment(BaseModel):
     body: str
     created_at: datetime
     updated_at: datetime
-    author: User
+    user: User | dict[str, Any]
     issue_url: str | None = None
     html_url: str
+
+    # Alias for compatibility
+    @property
+    def author(self) -> User | dict[str, Any]:
+        """Alias for 'user' field for backward compatibility.
+
+        Returns:
+            The user who created the comment.
+        """
+        return self.user
 
 
 class Commit(BaseModel):

@@ -171,6 +171,13 @@ class Settings(BaseSettings):
             description="Anthropic API Key (must not be empty)",
         ),
     ]
+    ANTHROPIC_AUTH_TOKEN: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Auth token for custom LLM proxy (sent as Authorization header)",
+        ),
+    ]
     ANTHROPIC_BASE_URL: Annotated[
         str | None,
         Field(default=None, description="Anthropic API base URL (for proxies)"),

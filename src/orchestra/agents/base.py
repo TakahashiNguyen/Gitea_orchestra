@@ -77,6 +77,10 @@ class BaseAgent(ABC):
                 kwargs["temperature"] = self.temperature
             if settings.ANTHROPIC_BASE_URL:
                 kwargs["anthropic_api_url"] = settings.ANTHROPIC_BASE_URL
+                # Custom proxy endpoints need the auth token as the API key
+                # (ChatAnthropic sends Authorization: Bearer <anthropic_api_key>)
+                if settings.ANTHROPIC_AUTH_TOKEN:
+                    kwargs["anthropic_api_key"] = settings.ANTHROPIC_AUTH_TOKEN
             self._llm = ChatAnthropic(**kwargs)
         return self._llm
 

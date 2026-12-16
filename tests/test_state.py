@@ -198,7 +198,7 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
@@ -251,7 +251,7 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
@@ -310,7 +310,7 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )

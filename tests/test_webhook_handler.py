@@ -168,7 +168,7 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -209,7 +209,7 @@ class TestWebhookHandler:
                 "body": "Just a regular comment",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -294,7 +294,7 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -335,7 +335,7 @@ class TestWebhookHandler:
                 "body": "/orchestra coder implement feature",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -420,7 +420,7 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -461,7 +461,7 @@ class TestWebhookHandler:
                 "body": "/choose 2",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -550,7 +550,7 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -591,7 +591,7 @@ class TestWebhookHandler:
                 "body": "/execute 1",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -680,7 +680,7 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -721,7 +721,7 @@ class TestWebhookHandler:
                 "body": "/dry-run 1",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -810,7 +810,7 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -851,7 +851,7 @@ class TestWebhookHandler:
                 "body": "/abort",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -940,7 +940,7 @@ class TestWebhookHandler:
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "closed_at": None,
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,
@@ -981,7 +981,7 @@ class TestWebhookHandler:
                 "body": "/refine Please use async/await pattern instead of threads",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
-                "author": {
+                "user": {
                     "id": 1,
                     "login": "testuser",
                     "full_name": None,

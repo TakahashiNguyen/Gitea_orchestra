@@ -56,7 +56,7 @@ def sample_state(sample_issue_payload: dict) -> OrchestraState:
         "body": "Test comment",
         "created_at": "2024-01-01T00:00:00Z",
         "updated_at": "2024-01-01T00:00:00Z",
-        "author": sample_issue_payload["repository"]["owner"],
+        "user": sample_issue_payload["repository"]["owner"],
         "issue_url": "http://gitea/testuser/test-repo/issues/1",
         "html_url": "http://gitea/testuser/test-repo/issues/1#comment-1",
     }
@@ -431,7 +431,7 @@ class TestPostToGitea:
             "created_at": "2024-01-01T00:00:00Z",
             "updated_at": "2024-01-01T00:00:00Z",
             "closed_at": None,
-            "author": pr_payload["repository"]["owner"],
+            "user": pr_payload["repository"]["owner"],
             "repository": pr_payload["repository"],
             "html_url": "http://gitea/testuser/test-repo/pulls/7",
             "diff_url": "http://gitea/testuser/test-repo/pulls/7.diff",

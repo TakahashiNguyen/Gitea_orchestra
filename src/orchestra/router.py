@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Hashable
 
+    from src.webhook.models import User
+
 from fastapi import APIRouter, HTTPException
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
@@ -118,6 +120,21 @@ class MultiAgentSupervisor:
         self.executor = SandboxExecutor()
         self.gitea_client = GiteaClient()
         self._graph = self._build_graph()
+
+    def _get_owner_login(self, owner: User | str | dict[str, Any]) -> str:
+        """Extract login from repository owner which can be User, string, or dict.
+
+        Args:
+            owner: Repository owner from payload (User object, login string, or dict).
+
+        Returns:
+            Owner login string.
+        """
+        if isinstance(owner, str):
+            return owner
+        if isinstance(owner, dict):
+            return str(owner.get("login", ""))
+        return str(owner.login)
 
     def _build_graph(self) -> CompiledGraph[OrchestraState]:
         """Build the LangGraph state machine.
@@ -589,7 +606,7 @@ class MultiAgentSupervisor:
         """
         try:
             async with self.gitea_client as client:
-                owner = state.payload.repository.owner.login
+                owner = self._get_owner_login(state.payload.repository.owner)
                 repo = state.payload.repository.name
 
                 if state.event_type in ["issue_comment", "issues"] and hasattr(
@@ -613,7 +630,7 @@ class MultiAgentSupervisor:
         """
         try:
             async with self.gitea_client as client:
-                owner = state.payload.repository.owner.login
+                owner = self._get_owner_login(state.payload.repository.owner)
                 repo = state.payload.repository.name
 
                 result = state.execution_result
@@ -666,7 +683,7 @@ class MultiAgentSupervisor:
         """
         try:
             async with self.gitea_client as client:
-                owner = state.payload.repository.owner.login
+                owner = self._get_owner_login(state.payload.repository.owner)
                 repo = state.payload.repository.name
 
                 body = (
@@ -695,7 +712,7 @@ class MultiAgentSupervisor:
         """
         try:
             async with self.gitea_client as client:
-                owner = state.payload.repository.owner.login
+                owner = self._get_owner_login(state.payload.repository.owner)
                 repo = state.payload.repository.name
 
                 body = (

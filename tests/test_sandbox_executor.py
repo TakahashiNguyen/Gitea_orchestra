@@ -31,7 +31,7 @@ def sample_state(sample_issue_payload: dict) -> OrchestraState:
         "body": "Test comment",
         "created_at": "2024-01-01T00:00:00Z",
         "updated_at": "2024-01-01T00:00:00Z",
-        "author": sample_issue_payload["repository"]["owner"],
+        "user": sample_issue_payload["repository"]["owner"],
         "issue_url": "http://gitea/testuser/test-repo/issues/1",
         "html_url": "http://gitea/testuser/test-repo/issues/1#comment-1",
     }

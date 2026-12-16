@@ -147,7 +147,7 @@ def sample_issue_payload() -> dict:
             "created_at": "2024-01-01T00:00:00Z",
             "updated_at": "2024-01-01T00:00:00Z",
             "closed_at": None,
-            "author": {
+            "user": {
                 "id": 1,
                 "login": "testuser",
                 "full_name": None,

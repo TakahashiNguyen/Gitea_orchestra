@@ -229,7 +229,7 @@ class TestSandboxExecutor:
             created_at="2024-01-01T00:00:00Z",
             updated_at="2024-01-01T00:00:00Z",
             closed_at=None,
-            author=sample_user,
+            user=sample_user,
             repository=sample_repo,
             html_url="http://example.com/user/repo/issues/1",
         )

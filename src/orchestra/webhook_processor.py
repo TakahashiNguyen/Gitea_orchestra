@@ -7,13 +7,16 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
 
     from src.webhook.models import AnyPayload
+
+from src.observability.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 async def process_webhook_event(
@@ -61,8 +64,11 @@ async def process_webhook_event(
     # Run the graph
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
 
-    with contextlib.suppress(Exception):
+    try:
         await supervisor._graph.ainvoke(initial_state, config=config)
+    except Exception as e:
+        logger.exception("Orchestration failed", thread_id=thread_id, error=str(e))
+        raise
 
 
 def _get_thread_id(payload: AnyPayload) -> str:
