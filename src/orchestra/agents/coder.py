@@ -184,10 +184,12 @@ Body: {issue.body or "No description"}
 """
         elif payload is not None and hasattr(payload, "pull_request") and payload.pull_request:
             pr = payload.pull_request
+            head_ref = pr.head.get("ref", "") if isinstance(pr.head, dict) else pr.head.ref
+            base_ref = pr.base.get("ref", "") if isinstance(pr.base, dict) else pr.base.ref
             context = f"""
 Pull Request #{pr.number}: {pr.title}
 Body: {pr.body or "No description"}
-Base: {pr.base.ref} <- Head: {pr.head.ref}
+Base: {base_ref} <- Head: {head_ref}
 """
 
         comment_context = ""
