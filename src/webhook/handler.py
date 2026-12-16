@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 from dataclasses import dataclass
+import re
 from typing import Any
 
 import structlog
@@ -20,8 +21,10 @@ from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.locks import lock_registry
 from src.orchestra.router import get_supervisor
+from src.orchestra.router import HumanSelectionRequest, resume_human_selection
 from src.orchestra.webhook_processor import process_webhook_event
 from src.webhook.models import (
+    AnyPayload,
     IssueCommentPayload,
     PullRequestCommentPayload,
     User,
@@ -228,6 +231,94 @@ async def _process_webhook_background(params: _WebhookTaskParams) -> None:
             and params.lock_issue is not None
         ):
             lock_registry.release(params.lock_owner, params.lock_repo, params.lock_issue)
+def _parse_selection_command(command: str) -> dict[str, Any] | None:
+    """Parse a human selection command.
+
+    Supports:
+    - /choose <n>           -> select proposal n
+    - /choose <n> dry-run   -> select proposal n with dry-run
+    - /choose <n> execute   -> select proposal n with execute
+    - /execute <n>          -> execute proposal n
+    - /dry-run <n>          -> dry-run proposal n
+    - /abort                -> abort orchestration
+    - /refine <text>        -> refine with feedback
+    """
+    command = command.strip()
+    result: dict[str, Any] | None = None
+
+    # /abort - no index needed
+    if command == "/abort":
+        result = {"action": "abort", "index": None, "dry_run": False}
+
+    # /refine <text> - no index, has feedback
+    elif command.startswith("/refine"):
+        parts = command.split(" ", 1)
+        feedback = parts[1] if len(parts) > 1 else ""
+        result = {"action": "refine", "index": None, "dry_run": False, "feedback": feedback}
+
+    # /choose <n> [dry-run|execute]
+    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command)
+    if match and result is None:
+        index = int(match.group(1))
+        option = match.group(2) or "execute"
+        result = {"action": "choose", "index": index, "dry_run": option == "dry-run"}
+
+    # /execute <n>
+    match = re.match(r"^/execute\s+(\d+)$", command)
+    if match and result is None:
+        index = int(match.group(1))
+        result = {"action": "execute", "index": index, "dry_run": False}
+
+    # /dry-run <n>
+    match = re.match(r"^/dry-run\s+(\d+)$", command)
+    if match and result is None:
+        index = int(match.group(1))
+        result = {"action": "dry-run", "index": index, "dry_run": True}
+
+    return result
+
+
+async def _resume_orchestration(
+    _delivery_id: str,
+    selection: dict[str, Any],
+    payload: AnyPayload,
+) -> dict[str, str | None]:
+    """Resume orchestration with human selection.
+
+    Uses the payload to derive a stable thread_id (issue/PR number)
+    instead of the delivery_id which changes per webhook.
+    """
+    from src.orchestra.webhook_processor import _get_thread_id  # noqa: PLC0415
+
+    thread_id = _get_thread_id(payload)
+
+    try:
+        request = HumanSelectionRequest(
+            delivery_id=thread_id,  # Use thread_id as delivery_id for the endpoint
+            action=selection["action"],
+            index=selection.get("index"),
+            dry_run=selection.get("dry_run", False),
+        )
+        if selection.get("feedback"):
+            request.feedback = selection["feedback"]
+        result = await resume_human_selection(request)
+        return {
+            "status": "accepted",
+            "delivery_id": thread_id,
+            "trigger": selection["action"],
+            "note": f"Orchestration resumed: {result}",
+        }
+    except HTTPException:
+        # Re-raise HTTPException to preserve status code (e.g., 500 from resume_human_selection)
+        raise
+    except Exception as e:
+        logger.exception("Failed to resume orchestration", error=str(e))
+        return {
+            "status": "error",
+            "delivery_id": thread_id,
+            "trigger": selection["action"],
+            "note": f"Failed to resume: {e}",
+        }
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
@@ -279,7 +370,7 @@ async def handle_webhook(
         return {"status": "ignored", "reason": "bot_user"}
 
     # Check for trigger commands in comments
-    trigger_command = None
+    trigger_command: str | None = None
     if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload):
         trigger_command = extract_trigger_command(payload.comment.body)
         if not trigger_command:
@@ -336,6 +427,47 @@ async def handle_webhook(
         lock_issue=issue_number,
     )
     background_tasks.add_task(_process_webhook_background, task_params)
+    # Check for human selection commands (/choose, /execute, /dry-run, /abort, /refine)
+    # These should resume an existing orchestration, not start a new one
+    selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
+    if trigger_command is not None and any(
+        trigger_command.startswith(cmd) for cmd in selection_commands
+    ):
+        # Parse the selection command and resume the orchestration
+        selection = _parse_selection_command(trigger_command)
+        if selection:
+            # Call the resume endpoint to continue the LangGraph execution
+            # Resume the graph execution with the human selection
+            # Pass payload to derive stable thread_id from issue/PR number
+            result = await _resume_orchestration(delivery_id, selection, payload)
+            return result
+
+        logger.info(
+            "Human selection command received but could not parse",
+            trigger=trigger_command,
+            delivery_id=delivery_id,
+        )
+        return {
+            "status": "accepted",
+            "event_type": event_type,
+            "delivery_id": delivery_id,
+            "trigger": trigger_command,
+            "note": "Selection command parsed but failed to resume",
+        }
+
+    # Process the webhook event asynchronously
+    # In production, this would be queued to a background worker
+    try:
+        await process_webhook_event(
+            event_type=event_type,
+            payload=payload,
+            trigger_command=trigger_command,
+            delivery_id=delivery_id,
+        )
+    except Exception as e:
+        logger.exception("Failed to process webhook event", error=str(e))
+        # Don't raise - we already returned 202
+        # In production, this would go to a dead letter queue
 
     return {
         "status": "accepted",

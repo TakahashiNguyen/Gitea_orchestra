@@ -179,12 +179,21 @@ Labels: {[label.name for label in pr.labels]}
 Trigger Comment: {payload.comment.body}
 """
 
+        # Include human feedback for refine action
+        feedback_context = ""
+        if state.human_selection and state.human_selection.get("feedback"):
+            feedback_context = f"""
+**Human Feedback for Refinement:** {state.human_selection["feedback"]}
+Please incorporate this feedback into your revised architectural analysis.
+"""
+
         return f"""## Task: Architectural Analysis
 
 **Trigger:** {trigger}
 {repo_info}
 {context}
 {comment_context}
+{feedback_context}
 
 Please provide an architectural analysis for this request. Consider:
 1. What is the core problem or opportunity?

@@ -80,13 +80,12 @@ services:
       - "host-gateway:host-gateway"
     environment:
       - PYTHONUNBUFFERED=1
-      - GITEA_ROOT_URL=http://gitea:3000/
-      # Defaults keep the runner bootable (# e2e in CI has no .env): empty
-      # strings fail src/config.py validation and crash-loop the container.
-      - GITEA_TOKEN=${GITEA_RUNNER_TOKEN:-test-runner-token-16-chars}
-      - GITEA_RUNNER_TOKEN=${GITEA_RUNNER_TOKEN:-test-runner-token-16-chars}
-      - GITEA_WEBHOOK_SECRET=${GITEA_WEBHOOK_SECRET:-test-webhook-secret-32-chars-long}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-sk-ant-test-key-12345678901234567890}
+      - GITEA_URL=http://gitea:3000
+      - GITEA_TOKEN=${GITEA_RUNNER_TOKEN}
+      - GITEA_RUNNER_TOKEN=${GITEA_RUNNER_TOKEN}
+      - GITEA_WEBHOOK_SECRET=${GITEA_WEBHOOK_SECRET}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL}
       - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-sonnet-5-5}
       - CLAUDE_MAX_TOKENS=${CLAUDE_MAX_TOKENS:-4096}
       - REDIS_URL=redis://redis:6379/0
