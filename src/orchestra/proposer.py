@@ -64,10 +64,13 @@ class SolutionProposer:
         if self._llm is None:
             kwargs = {
                 "model": self.model_name,
-                "temperature": self.temperature,
                 "anthropic_api_key": settings.ANTHROPIC_API_KEY,
                 "max_tokens": settings.CLAUDE_MAX_TOKENS,
             }
+            # Only add temperature for official Anthropic API (not custom endpoints)
+            # Custom endpoints may not support non-default temperature values
+            if not settings.ANTHROPIC_BASE_URL:
+                kwargs["temperature"] = self.temperature
             if settings.ANTHROPIC_BASE_URL:
                 kwargs["anthropic_api_url"] = settings.ANTHROPIC_BASE_URL
             self._llm = ChatAnthropic(**kwargs)

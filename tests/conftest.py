@@ -21,6 +21,9 @@ os.environ.setdefault("GITEA_URL", "http://localhost:3000")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
 os.environ.setdefault("SANDBOX_RUNTIME", "runc")
+# GITEA_TOKEN is an alias for GITEA_RUNNER_TOKEN; ensure it's not set to avoid
+# "extra_forbidden" validation error with extra="forbid"
+os.environ.pop("GITEA_TOKEN", None)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator

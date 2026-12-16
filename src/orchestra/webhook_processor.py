@@ -70,6 +70,7 @@ def _get_thread_id(payload: AnyPayload) -> str:
 
     Uses the issue or PR number (which is stable across webhook deliveries)
     instead of the delivery_id (which changes per webhook).
+    Includes repository ID to avoid cross-repo collisions.
 
     Args:
         payload: Webhook payload object.
@@ -77,13 +78,25 @@ def _get_thread_id(payload: AnyPayload) -> str:
     Returns:
         Stable thread identifier string.
     """
+    repo_id = None
+    if hasattr(payload, "repository") and payload.repository:
+        repo_id = payload.repository.id
+
     # Check for issue payload
     if hasattr(payload, "issue") and payload.issue:
-        return f"issue-{payload.issue.number}"
+        return (
+            f"repo-{repo_id}-issue-{payload.issue.number}"
+            if repo_id
+            else f"issue-{payload.issue.number}"
+        )
     # Check for pull request payload
     if hasattr(payload, "pull_request") and payload.pull_request:
-        return f"pr-{payload.pull_request.number}"
-    # Fallback to repository-level thread (should not happen for comment events)
-    if hasattr(payload, "repository") and payload.repository:
-        return f"repo-{payload.repository.id}"
+        return (
+            f"repo-{repo_id}-pr-{payload.pull_request.number}"
+            if repo_id
+            else f"pr-{payload.pull_request.number}"
+        )
+    # Fallback to repository-level thread
+    if repo_id:
+        return f"repo-{repo_id}"
     return "unknown"

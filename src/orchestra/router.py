@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+if TYPE_CHECKING:
+    from collections.abc import Hashable
+
 from fastapi import APIRouter, HTTPException
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
@@ -111,7 +114,7 @@ class MultiAgentSupervisor:
             AgentRole.DEVOPS: DevOpsAgent(self.skill_loader),
             AgentRole.TEAM_LEAD: TeamLeadAgent(self.skill_loader),
         }
-        self.proposer = SolutionProposer()
+        self.proposer = SolutionProposer(temperature=0.0)
         self.executor = SandboxExecutor()
         self.gitea_client = GiteaClient()
         self._graph = self._build_graph()
@@ -157,16 +160,45 @@ class MultiAgentSupervisor:
             },
         )
 
-        # Single agent paths
-        for agent_role in AgentRole:
-            workflow.add_edge(agent_role.value, "propose")
+        # Multi-agent chain: architect -> coder -> reviewer -> security -> devops -> propose.
+        # Use a conditional decision so each chain node only advances to the next
+        # uncompleted agent (or to propose when the chain is done). Single-agent
+        # triggers (len(agent_roles) == 1) go straight to propose.
+        # LangGraph runs ALL outgoing edges in parallel, so plain edges would
+        # race propose ahead of the remaining chain agents.
+        def _chain_decision(state: OrchestraState) -> str:
+            """Decide next step in the multi-agent chain or go to propose."""
+            # Single-agent trigger: the one agent that ran goes straight to propose.
+            if len(state.agent_roles) <= 1:
+                return "propose"
 
-        # Multi-agent path (architect -> coder -> reviewer -> security -> devops)
-        workflow.add_edge("architect", "coder")
-        workflow.add_edge("coder", "reviewer")
-        workflow.add_edge("reviewer", "security")
-        workflow.add_edge("security", "devops")
-        workflow.add_edge("devops", "propose")
+            chain = [
+                AgentRole.ARCHITECT,
+                AgentRole.CODER,
+                AgentRole.REVIEWER,
+                AgentRole.SECURITY,
+                AgentRole.DEVOPS,
+            ]
+            completed = set(state.agent_outputs.keys())
+            for role in chain:
+                if role not in completed:
+                    return role.value
+            return "propose"
+
+        _chain_targets: dict[Hashable, str] = {
+            AgentRole.ARCHITECT.value: "architect",
+            AgentRole.CODER.value: "coder",
+            AgentRole.REVIEWER.value: "reviewer",
+            AgentRole.SECURITY.value: "security",
+            AgentRole.DEVOPS.value: "devops",
+            "propose": "propose",
+        }
+
+        workflow.add_conditional_edges("architect", _chain_decision, _chain_targets)
+        workflow.add_conditional_edges("coder", _chain_decision, _chain_targets)
+        workflow.add_conditional_edges("reviewer", _chain_decision, _chain_targets)
+        workflow.add_conditional_edges("security", _chain_decision, _chain_targets)
+        workflow.add_conditional_edges("devops", _chain_decision, _chain_targets)
 
         # Propose -> wait for human
         workflow.add_edge("propose", "wait_human")
@@ -417,13 +449,14 @@ class MultiAgentSupervisor:
         await self._post_proposals_to_gitea(state, formatted)
 
         # Use LangGraph interrupt to pause execution and wait for human input
-        # The interrupt value contains the proposals for the human to review
+        # The interrupt value contains the proposals for the human to review.
+        # Note: index is 1-based for user-facing display (matching format_for_human)
         human_input = interrupt(
             {
                 "type": "human_selection",
                 "proposals": [
                     {
-                        "index": i,
+                        "index": i + 1,  # 1-based for user display
                         "title": p.title,
                         "description": p.description,
                         "confidence": p.confidence,
@@ -456,15 +489,16 @@ class MultiAgentSupervisor:
 
         # Handle both formats: direct action or index-based
         action = state.human_selection.get("action")
-        if action in {"execute", "choose"}:
+        index = state.human_selection.get("index")
+        if action in {"execute", "choose", "dry-run"}:
             return "execute"
         if action == "refine":
             return "refine"
         if action == "abort":
             return "abort"
 
-        # Default to execute when index is provided
-        if "index" in state.human_selection:
+        # Default to execute when index is explicitly provided (not None)
+        if index is not None:
             return "execute"
 
         return "error"
@@ -482,9 +516,23 @@ class MultiAgentSupervisor:
 
         if state.human_selection is None:
             logger.error("No human selection found")
+            state.error = "No human selection found"
             return state
 
-        selected_proposal = state.proposals[state.human_selection["index"]]
+        index = state.human_selection.get("index")
+        if index is None:
+            logger.error("No proposal index in human selection")
+            state.error = "No proposal index specified"
+            return state
+
+        if not (0 <= index < len(state.proposals)):
+            logger.error("Proposal index out of range", index=index, count=len(state.proposals))
+            state.error = (
+                f"Invalid proposal index {index} (valid range: 0-{len(state.proposals) - 1})"
+            )
+            return state
+
+        selected_proposal = state.proposals[index]
         state.selected_proposal = selected_proposal
 
         # Check if dry-run

@@ -158,7 +158,7 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     """Parse a human selection command.
 
     Supports:
-    - /choose <n>           -> select proposal n
+    - /choose <n>           -> select proposal n (1-based, as displayed to user)
     - /choose <n> dry-run   -> select proposal n with dry-run
     - /choose <n> execute   -> select proposal n with execute
     - /execute <n>          -> execute proposal n
@@ -166,36 +166,36 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     - /abort                -> abort orchestration
     - /refine <text>        -> refine with feedback
     """
-    command = command.strip()
+    command = command.strip().lower()
     result: dict[str, Any] | None = None
 
-    # /abort - no index needed
-    if command == "/abort":
+    # /abort - no index needed (allow trailing text for flexibility)
+    if command.startswith("/abort"):
         result = {"action": "abort", "index": None, "dry_run": False}
 
-    # /refine <text> - no index, has feedback
-    elif command.startswith("/refine"):
+    # /refine <text> - no index, has feedback (use regex to avoid prefix collision)
+    elif re.match(r"^/refine(\s+.*)?$", command):
         parts = command.split(" ", 1)
         feedback = parts[1] if len(parts) > 1 else ""
         result = {"action": "refine", "index": None, "dry_run": False, "feedback": feedback}
 
-    # /choose <n> [dry-run|execute]
+    # /choose <n> [dry-run|execute] - convert 1-based user input to 0-based internal
     match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command)
     if match and result is None:
-        index = int(match.group(1))
+        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         option = match.group(2) or "execute"
         result = {"action": "choose", "index": index, "dry_run": option == "dry-run"}
 
-    # /execute <n>
+    # /execute <n> - convert 1-based user input to 0-based internal
     match = re.match(r"^/execute\s+(\d+)$", command)
     if match and result is None:
-        index = int(match.group(1))
+        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         result = {"action": "execute", "index": index, "dry_run": False}
 
-    # /dry-run <n>
+    # /dry-run <n> - convert 1-based user input to 0-based internal
     match = re.match(r"^/dry-run\s+(\d+)$", command)
     if match and result is None:
-        index = int(match.group(1))
+        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         result = {"action": "dry-run", "index": index, "dry_run": True}
 
     return result
@@ -210,6 +210,9 @@ async def _resume_orchestration(
 
     Uses the payload to derive a stable thread_id (issue/PR number)
     instead of the delivery_id which changes per webhook.
+
+    Always returns 202 Accepted to avoid Gitea retry storms.
+    Errors are logged and included in the response body.
     """
     from src.orchestra.webhook_processor import _get_thread_id  # noqa: PLC0415
 
@@ -231,15 +234,21 @@ async def _resume_orchestration(
             "trigger": selection["action"],
             "note": f"Orchestration resumed: {result}",
         }
-    except HTTPException:
-        # Re-raise HTTPException to preserve status code (e.g., 500 from resume_human_selection)
-        raise
+    except HTTPException as e:
+        # Log but don't re-raise - return 202 with error info to avoid Gitea retry storms
+        logger.warning("HTTP error resuming orchestration", error=str(e), status_code=e.status_code)
+        return {
+            "status": "error",
+            "delivery_id": thread_id,
+            "trigger": selection.get("action", "unknown"),
+            "note": f"Failed to resume: {e.detail}",
+        }
     except Exception as e:
         logger.exception("Failed to resume orchestration", error=str(e))
         return {
             "status": "error",
             "delivery_id": thread_id,
-            "trigger": selection["action"],
+            "trigger": selection.get("action", "unknown"),
             "note": f"Failed to resume: {e}",
         }
 

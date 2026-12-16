@@ -90,6 +90,7 @@ class TestBaseAgent:
         with (
             patch("src.orchestra.agents.base.settings.ANTHROPIC_API_KEY", "sk-test-key"),
             patch("src.orchestra.agents.base.settings.CLAUDE_MAX_TOKENS", 4096),
+            patch("src.orchestra.agents.base.settings.ANTHROPIC_BASE_URL", None),
             patch("src.orchestra.agents.base.ChatAnthropic") as mock_chat,
         ):
             mock_instance = MagicMock()
