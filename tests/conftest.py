@@ -6,11 +6,21 @@ import asyncio
 import hmac
 import hashlib
 import json
+import os
 from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+
+# Set test environment variables before any imports
+os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
+os.environ.setdefault("ANTHROPIC_API_KEY", "test-anthropic-key-32-chars-long")
+os.environ.setdefault("GITEA_RUNNER_TOKEN", "runner-token-16-chars")
+os.environ.setdefault("GITEA_URL", "http://localhost:3000")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
+os.environ.setdefault("LOG_LEVEL", "DEBUG")
+os.environ.setdefault("SANDBOX_RUNTIME", "runc")
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -29,7 +39,7 @@ except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
     BrowserContext = _NoPlaywright  # type: ignore[assignment]
     Page = _NoPlaywright  # type: ignore[assignment]
 
-from src.gitea_orchestra.config import settings
+from src.config import settings
 from src.main import app
 
 
@@ -51,7 +61,7 @@ async def playwright() -> AsyncGenerator:
 async def browser(playwright: object) -> AsyncGenerator[Browser, None]:
     """Browser instance for each test."""
     browser = await playwright.chromium.launch(
-        headless=settings.playwright_headless,
+        headless=settings.PLAYWRIGHT_HEADLESS,
         args=["--no-sandbox", "--disable-setuid-sandbox"],
     )
     yield browser
@@ -73,7 +83,7 @@ async def context(browser: Browser) -> AsyncGenerator[BrowserContext, None]:
 async def page(context: BrowserContext) -> AsyncGenerator[Page, None]:
     """Page for each test."""
     page = await context.new_page()
-    page.set_default_timeout(settings.playwright_timeout)
+    page.set_default_timeout(settings.PLAYWRIGHT_TIMEOUT)
     yield page
     await page.close()
 
@@ -82,27 +92,27 @@ async def page(context: BrowserContext) -> AsyncGenerator[Page, None]:
 async def gitea_page(page: Page) -> AsyncGenerator[Page, None]:
     """Page logged into Gitea."""
     # Navigate to Gitea
-    await page.goto(f"{settings.gitea_host}/user/login")
+    await page.goto(f"{settings.GITEA_HOST}/user/login")
 
     # Wait for login form
     await page.wait_for_selector("#user_name", state="visible")
 
     # Fill login form (password field has id="password")
-    await page.fill("#user_name", settings.gitea_admin_user)
-    await page.fill("#password", settings.gitea_admin_password)
+    await page.fill("#user_name", settings.GITEA_ADMIN_USER)
+    await page.fill("#password", settings.GITEA_ADMIN_PASSWORD)
 
     # Submit - use text selector
     await page.click('button:has-text("Sign In")')
 
     # Wait for redirect - handle forced password change on first login
-    await page.wait_for_url(f"{settings.gitea_host}/**", wait_until="domcontentloaded")
+    await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
 
     # If forced to change password, fill the form and submit
     if "/user/settings/change_password" in page.url:
-        await page.fill('input[name="password"]', settings.gitea_admin_password)
-        await page.fill('input[name="retype"]', settings.gitea_admin_password)
+        await page.fill('input[name="password"]', settings.GITEA_ADMIN_PASSWORD)
+        await page.fill('input[name="retype"]', settings.GITEA_ADMIN_PASSWORD)
         await page.click('button:has-text("Update Password")')
-        await page.wait_for_url(f"{settings.gitea_host}/**", wait_until="domcontentloaded")
+        await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
 
     yield page
 
@@ -229,7 +239,7 @@ def webhook_headers() -> callable:
 @pytest.fixture
 def gitea_base_url() -> str:
     """Gitea base URL for API calls."""
-    return settings.gitea_host
+    return settings.GITEA_HOST
 
 
 @pytest.fixture

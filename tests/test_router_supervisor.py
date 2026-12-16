@@ -282,10 +282,16 @@ class TestProposeWaitHuman:
             assert formatted == "formatted"
 
         supervisor._post_proposals_to_gitea = AsyncMock(side_effect=capture)  # type: ignore[method-assign]
-        result = await supervisor._wait_human_node(sample_state)
+
+        # Mock interrupt to avoid RuntimeError outside graph context
+        with patch(
+            "src.orchestra.router.interrupt", return_value={"action": "execute", "index": 0}
+        ):
+            result = await supervisor._wait_human_node(sample_state)
+
         supervisor.proposer.format_for_human.assert_called_once_with(sample_state.proposals)
-        assert result.human_selection is None
-        assert result.status == "waiting_human"
+        assert result.human_selection == {"action": "execute", "index": 0}
+        assert result.status == "human_selected"
 
     def test_human_decision_none(self, supervisor: MultiAgentSupervisor) -> None:
         """None selection -> error."""
@@ -514,15 +520,27 @@ class TestSingletonAndEndpoints:
 
     async def test_resume_human_selection(self) -> None:
         """Resume endpoint acknowledges request."""
-        request = HumanSelectionRequest(delivery_id="d1", action="execute", index=2, dry_run=True)
-        result = await resume_human_selection(request)
-        assert result == {
-            "status": "received",
-            "delivery_id": "d1",
-            "action": "execute",
-            "index": 2,
-            "dry_run": True,
-        }
+        # Mock get_supervisor and the graph to avoid LangGraph state validation errors
+        # when resuming with an unknown thread_id
+        with patch("src.orchestra.router.get_supervisor") as mock_get_sup:
+            mock_supervisor = MagicMock()
+            mock_supervisor._graph = MagicMock()
+            mock_supervisor._graph.ainvoke = AsyncMock()
+            mock_get_sup.return_value = mock_supervisor
+
+            request = HumanSelectionRequest(
+                delivery_id="d1", action="execute", index=2, dry_run=True
+            )
+            result = await resume_human_selection(request)
+
+            assert result == {
+                "status": "resumed",
+                "delivery_id": "d1",
+                "action": "execute",
+                "index": 2,
+                "dry_run": True,
+            }
+            mock_supervisor._graph.ainvoke.assert_awaited_once()
 
     async def test_get_status(self) -> None:
         """Status endpoint returns unknown placeholder."""

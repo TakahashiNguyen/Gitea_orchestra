@@ -51,7 +51,6 @@ _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
 _URL_PREFIXES: tuple[str, str] = ("http://", "https://")
 _MIN_WEBHOOK_SECRET_LENGTH: int = 32
 _MIN_RUNNER_TOKEN_LENGTH: int = 16
-_ANTHROPIC_KEY_PREFIX: str = "sk-ant-"
 _REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
 _MIN_PORT: int = 1
 _MAX_PORT: int = 65535
@@ -172,6 +171,10 @@ class Settings(BaseSettings):
             description="Anthropic API Key (must not be empty)",
         ),
     ]
+    ANTHROPIC_BASE_URL: Annotated[
+        str | None,
+        Field(default=None, description="Anthropic API base URL (for proxies)"),
+    ]
     CLAUDE_MODEL: Annotated[
         str,
         Field(default="claude-sonnet-5-5", description="Claude model to use"),
@@ -179,6 +182,28 @@ class Settings(BaseSettings):
     CLAUDE_MAX_TOKENS: Annotated[
         int,
         Field(default=4096, description="Max tokens for Claude responses"),
+    ]
+
+    # Playwright/E2E Configuration
+    PLAYWRIGHT_HEADLESS: Annotated[
+        bool,
+        Field(default=True, description="Run Playwright in headless mode"),
+    ]
+    PLAYWRIGHT_TIMEOUT: Annotated[
+        int,
+        Field(default=30000, description="Playwright default timeout in ms"),
+    ]
+    GITEA_HOST: Annotated[
+        str,
+        Field(default="http://localhost:3000", description="Gitea server URL for E2E tests"),
+    ]
+    GITEA_ADMIN_USER: Annotated[
+        str,
+        Field(default="gitea_admin", description="Gitea admin username for tests"),
+    ]
+    GITEA_ADMIN_PASSWORD: Annotated[
+        str,
+        Field(default="gitea_admin", description="Gitea admin password for tests"),
     ]
 
     # Redis Configuration

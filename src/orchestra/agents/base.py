@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from pydantic.v1 import SecretStr as V1SecretStr
 
 from src.config import settings
 from src.observability.logging import get_logger
@@ -67,12 +66,15 @@ class BaseAgent(ABC):
             ChatAnthropic instance.
         """
         if self._llm is None:
-            self._llm = ChatAnthropic(
-                model=self.model_name,
-                temperature=self.temperature,
-                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),
-                max_tokens=settings.CLAUDE_MAX_TOKENS,
-            )
+            kwargs = {
+                "model": self.model_name,
+                "temperature": self.temperature,
+                "anthropic_api_key": settings.ANTHROPIC_API_KEY,
+                "max_tokens": settings.CLAUDE_MAX_TOKENS,
+            }
+            if settings.ANTHROPIC_BASE_URL:
+                kwargs["anthropic_api_url"] = settings.ANTHROPIC_BASE_URL
+            self._llm = ChatAnthropic(**kwargs)
         return self._llm
 
     @property

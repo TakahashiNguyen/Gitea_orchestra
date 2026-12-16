@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, HTTPException
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
+from langgraph.types import Command, interrupt
 from pydantic import BaseModel
 
 from src.gitea_client.client import GiteaClient
@@ -28,7 +29,12 @@ from src.orchestra.state.orchestra_state import OrchestraState
 from src.skills.loader import SkillLoader
 
 if TYPE_CHECKING:
-    from langgraph.graph.graph import CompiledGraph  # type: ignore[import-not-found]  # LangGraph missing stubs
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.graph.state import CompiledStateGraph
+
+    CompiledGraph = CompiledStateGraph
+else:
+    CompiledGraph = Any
 
 logger = get_logger(__name__)
 
@@ -42,15 +48,17 @@ class HumanSelectionRequest(BaseModel):
 
     Attributes:
         delivery_id: Unique delivery identifier.
-        action: Action to take (execute, refine, abort).
+        action: Action to take (execute, refine, abort, choose).
         index: Index of selected proposal.
         dry_run: Whether to run in dry-run mode.
+        feedback: Optional feedback text for refine action.
     """
 
     delivery_id: str
-    action: str  # "execute", "refine", "abort"
-    index: int  # Index of selected proposal
+    action: str  # "execute", "refine", "abort", "choose"
+    index: int | None = None  # Index of selected proposal
     dry_run: bool = False
+    feedback: str | None = None
 
 
 class StatusResponse(BaseModel):
@@ -108,7 +116,7 @@ class MultiAgentSupervisor:
         self.gitea_client = GiteaClient()
         self._graph = self._build_graph()
 
-    def _build_graph(self) -> CompiledGraph:
+    def _build_graph(self) -> CompiledGraph[OrchestraState]:
         """Build the LangGraph state machine.
 
         Returns:
@@ -255,6 +263,12 @@ class MultiAgentSupervisor:
                 AgentRole.DEVOPS,
             ]
 
+        # Human selection triggers (/choose, /execute, /dry-run, /abort, /refine)
+        selection_triggers = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
+        if any(trigger_lower.startswith(t) for t in selection_triggers):
+            # Return empty list - these are handled by the resume endpoint, not new agent runs
+            return []
+
         # Default to architect for analysis
         return [AgentRole.ARCHITECT]
 
@@ -386,13 +400,13 @@ class MultiAgentSupervisor:
         return state
 
     async def _wait_human_node(self, state: OrchestraState) -> OrchestraState:
-        """Wait for human selection via interrupt.
+        """Wait for human selection via LangGraph interrupt.
 
         Args:
             state: Current orchestra state.
 
         Returns:
-            Updated orchestra state waiting for human input.
+            Updated orchestra state with human selection.
         """
         logger.info("Waiting for human selection", proposals=len(state.proposals))
 
@@ -402,11 +416,29 @@ class MultiAgentSupervisor:
         # Post to Gitea for human review
         await self._post_proposals_to_gitea(state, formatted)
 
-        # Interrupt for human input
-        # In LangGraph, this would use interrupt() to pause execution
-        # For now, we'll simulate with a placeholder
-        state.human_selection = None  # Will be set via resume
-        state.status = "waiting_human"
+        # Use LangGraph interrupt to pause execution and wait for human input
+        # The interrupt value contains the proposals for the human to review
+        human_input = interrupt(
+            {
+                "type": "human_selection",
+                "proposals": [
+                    {
+                        "index": i,
+                        "title": p.title,
+                        "description": p.description,
+                        "confidence": p.confidence,
+                        "effort": p.estimated_effort,
+                    }
+                    for i, p in enumerate(state.proposals)
+                ],
+                "delivery_id": state.delivery_id,
+            }
+        )
+
+        # When resumed, human_input contains the selection from Command(resume=...)
+        if isinstance(human_input, dict):
+            state.human_selection = human_input
+        state.status = "human_selected"
 
         return state
 
@@ -422,12 +454,18 @@ class MultiAgentSupervisor:
         if state.human_selection is None:
             return "error"
 
-        if state.human_selection.get("action") == "execute":
+        # Handle both formats: direct action or index-based
+        action = state.human_selection.get("action")
+        if action in {"execute", "choose"}:
             return "execute"
-        elif state.human_selection.get("action") == "refine":
+        if action == "refine":
             return "refine"
-        elif state.human_selection.get("action") == "abort":
+        if action == "abort":
             return "abort"
+
+        # Default to execute when index is provided
+        if "index" in state.human_selection:
+            return "execute"
 
         return "error"
 
@@ -659,25 +697,51 @@ def _reset_supervisor() -> None:
 async def resume_human_selection(request: HumanSelectionRequest) -> dict[str, Any]:
     """Resume execution with human selection.
 
+    Uses LangGraph's Command(resume=...) to continue the interrupted graph.
+
     Args:
-        request: Human selection request.
+        request: Human selection request. The delivery_id field contains
+        the stable thread_id (issue/PR number), not the webhook delivery_id.
 
     Returns:
         Acknowledgment response.
     """
     try:
-        # This would update the state and resume the LangGraph execution
-        # For now, we'll just acknowledge the request
+        supervisor = get_supervisor()
+
+        # Build the human selection data to resume with
+        human_selection_data = {
+            "action": request.action,
+            "index": request.index,
+            "dry_run": request.dry_run,
+        }
+
+        # Add feedback if present (for refine action)
+        if hasattr(request, "feedback") and request.feedback:
+            human_selection_data["feedback"] = request.feedback
+
+        # Resume the graph execution with the human selection
+        # Use the stable thread_id (issue/PR number) from request.delivery_id
+        config: RunnableConfig = {"configurable": {"thread_id": request.delivery_id}}
+
+        # Use Command to resume the graph from the interrupt
+        resume_command: Command[Any] = Command(resume=human_selection_data)
+
+        # Invoke the graph with the resume command
+        await supervisor._graph.ainvoke(resume_command, config=config)
+
+    except Exception as e:
+        logger.exception("Failed to process human selection", error=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+    else:
         return {
-            "status": "received",
+            "status": "resumed",
             "delivery_id": request.delivery_id,
             "action": request.action,
             "index": request.index,
             "dry_run": request.dry_run,
         }
-    except Exception as e:
-        logger.exception("Failed to process human selection", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @router.get("/status/{delivery_id}")

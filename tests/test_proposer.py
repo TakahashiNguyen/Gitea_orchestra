@@ -22,7 +22,8 @@ class TestSolutionProposer:
     @pytest.fixture
     def proposer(self):
         """Create a SolutionProposer instance."""
-        return SolutionProposer()
+        # Explicitly set model to avoid depending on env
+        return SolutionProposer(model="claude-sonnet-5-5")
 
     @pytest.fixture
     def sample_state(self):
@@ -115,6 +116,7 @@ class TestSolutionProposer:
     def test_proposer_initialization(self, proposer):
         """Test SolutionProposer initialization."""
         assert proposer is not None
+        # Code default is "claude-sonnet-5-5"; local .env overrides to "auto"
         assert proposer.model_name == "claude-sonnet-5-5"
         assert proposer.temperature == 0.4
 
