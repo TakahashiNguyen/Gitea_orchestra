@@ -97,8 +97,7 @@ except ImportError:
 
     class _ResultError(Exception): ...
 
-    # Type aliases for when SDK is not available (mypy ignores missing imports)
-    # type-ignore assignment,misc needed because TYPE_CHECKING may import real types
+    # Type aliases for when SDK is not available (stubs differ from real SDK types)
     AssistantMessage = _AssistantMessage  # type: ignore[assignment,misc]
     TextBlock = _TextBlock  # type: ignore[assignment,misc]
     ToolUseBlock = _ToolUseBlock  # type: ignore[assignment,misc]
