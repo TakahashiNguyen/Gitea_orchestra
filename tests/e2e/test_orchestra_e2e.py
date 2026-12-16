@@ -354,7 +354,14 @@ async def runner_api_context(
 
 def _get_runner_webhook_url() -> str:
     """Get the webhook URL for runner, adjusted for CI vs local."""
-    return CI_RUNNER_WEBHOOK_URL if IS_CI else RUNNER_WEBHOOK_URL
+    if IS_CI:
+        # In CI: runner is in compose with dynamic port, Gitea is in services block
+        # Gitea needs to reach runner via host.docker.internal:<runner_port>
+        port = _get_compose_port("ai-orchestra-runner", 8080)
+        if port:
+            return f"http://host.docker.internal:{port}"
+        return CI_RUNNER_WEBHOOK_URL
+    return RUNNER_WEBHOOK_URL
 
 
 async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: str) -> None:
