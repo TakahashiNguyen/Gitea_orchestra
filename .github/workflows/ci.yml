@@ -299,7 +299,14 @@ jobs:
       - name: Wait for Gitea queue workers to be ready
         run: |
           echo "Waiting for Gitea queue workers to start processing..."
-          sleep 30
+          sleep 60
+
+      - name: Verify webhook delivery is working
+        run: |
+          echo "Checking Gitea webhook delivery history..."
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks || true
+          # Check queue status
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/healthz || true
 
       - name: Run e2e tests
         env:
