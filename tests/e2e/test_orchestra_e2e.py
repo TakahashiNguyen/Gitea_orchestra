@@ -34,6 +34,16 @@ class E2EError(RuntimeError):
     pass
 
 
+class PortResolutionError(E2EError):
+    """Failed to resolve port from docker compose."""
+
+    def __init__(self, service: str, project_name: str, stdout: str, stderr: str) -> None:
+        super().__init__(
+            f"Failed to resolve {service} port from docker compose project "
+            f"'{project_name}': stdout={stdout}, stderr={stderr}"
+        )
+
+
 class WebhookRegistrationError(E2EError):
     """Failed to register webhook."""
 
@@ -70,34 +80,71 @@ class PRFetchError(E2EError):
 
 
 # Configuration from environment
-GITEA_URL: Final[str] = os.getenv("GITEA_URL", "http://localhost:3000")
-RUNNER_URL: Final[str] = os.getenv("RUNNER_URL", "http://localhost:5647")
-# Webhook URL that Gitea (inside container) uses to reach the runner.
-# In docker compose, Gitea must use the internal network name.
-RUNNER_WEBHOOK_URL: Final[str] = os.getenv("RUNNER_WEBHOOK_URL", "http://ai-orchestra-runner:8080")
 ADMIN_USER: Final[str] = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
 ADMIN_PASSWORD: Final[str] = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
 DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
 WEBHOOK_SECRET: Final[str] = os.getenv("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 RUNNER_TOKEN: Final[str] = os.getenv("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
+# Internal network URL for webhook registration (Gitea container -> Runner container)
+RUNNER_WEBHOOK_URL: Final[str] = "http://ai-orchestra-runner:8080"
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 
 def _resolve_gitea_url() -> str:
-    """Resolve the actual Gitea URL (compose dynamic port or CI services block)."""
-    port = _get_compose_port("gitea", 3000)
-    if port:
-        return f"http://localhost:{port}"
-    return GITEA_URL
+    """Resolve the actual Gitea URL from docker compose dynamic port mapping.
+
+    Only uses docker compose when E2E_PROJECT_NAME is set (CI environment).
+    Falls back to default localhost:3000 for local development.
+    """
+    project_name = os.getenv("E2E_PROJECT_NAME")
+    if project_name:
+        result = subprocess.run(
+            ["docker", "compose", "-p", project_name, "port", "gitea", "3000"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=_PROJECT_ROOT,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            port = result.stdout.strip().split(":")[-1]
+            return f"http://localhost:{port}"
+        raise PortResolutionError(
+            service="Gitea",
+            project_name=project_name,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+    # Local development fallback
+    return "http://localhost:3000"
 
 
 def _resolve_runner_url() -> str:
-    """Resolve the actual Runner URL (compose dynamic port or CI services block)."""
-    port = _get_compose_port("ai-orchestra-runner", 8080)
-    if port:
-        return f"http://localhost:{port}"
-    return RUNNER_URL
+    """Resolve the actual Runner URL from docker compose dynamic port mapping.
+
+    Only uses docker compose when E2E_PROJECT_NAME is set (CI environment).
+    Falls back to default localhost:5647 for local development.
+    """
+    project_name = os.getenv("E2E_PROJECT_NAME")
+    if project_name:
+        result = subprocess.run(
+            ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "8080"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=_PROJECT_ROOT,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            port = result.stdout.strip().split(":")[-1]
+            return f"http://localhost:{port}"
+        raise PortResolutionError(
+            service="Runner",
+            project_name=project_name,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+    # Local development fallback
+    return "http://localhost:5647"
 
 
 def _basic_auth_header() -> str:
@@ -141,34 +188,11 @@ def _get_compose_services() -> list[dict[str, Any]]:
     return services
 
 
-def _get_compose_port(service: str, container_port: int) -> int | None:
-    """Get the host port mapped to a container port for a service."""
-    project_name = _get_e2e_project_name()
-    cmd = ["docker", "compose", "port", service, str(container_port)]
-    if project_name:
-        cmd = ["docker", "compose", "-p", project_name, "port", service, str(container_port)]
-    result = subprocess.run(
-        cmd,
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=_PROJECT_ROOT,
-    )
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    # Output format: "0.0.0.0:32917"
-    try:
-        host_port = int(result.stdout.strip().split(":")[-1])
-        return host_port
-    except (ValueError, IndexError):
-        return None
-
-
 def _services_healthy(services: list[dict[str, Any]]) -> bool:
     """Check if target services are healthy."""
-    target = {"gitea", "ai-orchestra-runner"}
+    target = {"gitea", "redis", "ai-orchestra-runner"}
     relevant = [s for s in services if s.get("Service") in target]
-    if len(relevant) < 2:
+    if len(relevant) < len(target):
         return False
     return all(s.get("Health") in ("healthy", "") for s in relevant)
 
@@ -282,10 +306,11 @@ async def runner_api_context(
 
 
 def _get_runner_webhook_url() -> str:
-    """Get the webhook URL for runner using dynamic port from docker compose."""
-    port = _get_compose_port("ai-orchestra-runner", 8080)
-    if port:
-        return f"http://host.docker.internal:{port}"
+    """Get the webhook URL that Gitea (inside container) uses to reach the runner.
+
+    In docker compose, Gitea must use the internal network name to reach the runner.
+    The runner service is on the same network (orchestra-network).
+    """
     return RUNNER_WEBHOOK_URL
 
 
