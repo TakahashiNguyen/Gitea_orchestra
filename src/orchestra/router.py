@@ -208,6 +208,7 @@ class MultiAgentSupervisor:
             AgentRole.REVIEWER.value: "reviewer",
             AgentRole.SECURITY.value: "security",
             AgentRole.DEVOPS.value: "devops",
+            AgentRole.TEAM_LEAD.value: "propose",  # team_lead goes to propose, not end
             "propose": "propose",
         }
 
@@ -216,6 +217,7 @@ class MultiAgentSupervisor:
         workflow.add_conditional_edges("reviewer", _chain_decision, _chain_targets)
         workflow.add_conditional_edges("security", _chain_decision, _chain_targets)
         workflow.add_conditional_edges("devops", _chain_decision, _chain_targets)
+        workflow.add_conditional_edges("team_lead", _chain_decision, _chain_targets)
 
         # Propose -> wait for human
         workflow.add_edge("propose", "wait_human")
@@ -277,6 +279,17 @@ class MultiAgentSupervisor:
 
         trigger_lower = trigger.lower()
 
+        # Multi-agent triggers (full pipeline) - check these FIRST
+        multi_triggers = ["@ai-orchestra", "@orchestra", "/orchestra", "/propose", "/ai propose"]
+        if any(t in trigger_lower for t in multi_triggers):
+            return [
+                AgentRole.ARCHITECT,
+                AgentRole.CODER,
+                AgentRole.REVIEWER,
+                AgentRole.SECURITY,
+                AgentRole.DEVOPS,
+            ]
+
         # Single agent triggers mapping
         single_agent_triggers: dict[str, AgentRole] = {
             "@architect": AgentRole.ARCHITECT,
@@ -300,17 +313,6 @@ class MultiAgentSupervisor:
         for trigger_key, role in single_agent_triggers.items():
             if trigger_key in trigger_lower:
                 return [role]
-
-        # Multi-agent triggers (full pipeline)
-        multi_triggers = ["@ai-orchestra", "@orchestra", "/propose", "/ai propose"]
-        if any(t in trigger_lower for t in multi_triggers):
-            return [
-                AgentRole.ARCHITECT,
-                AgentRole.CODER,
-                AgentRole.REVIEWER,
-                AgentRole.SECURITY,
-                AgentRole.DEVOPS,
-            ]
 
         # Human selection triggers (/choose, /execute, /dry-run, /abort, /refine)
         selection_triggers = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
@@ -459,11 +461,12 @@ class MultiAgentSupervisor:
         """
         logger.info("Waiting for human selection", proposals=len(state.proposals))
 
-        # Format proposals for human review
-        formatted = self.proposer.format_for_human(state.proposals)
-
-        # Post to Gitea for human review
-        await self._post_proposals_to_gitea(state, formatted)
+        # Only post proposals on first entry (not on resume from interrupt).
+        # LangGraph re-runs this node on resume; guard by checking if already posted.
+        if not getattr(state, "proposals_posted", False):
+            formatted = self.proposer.format_for_human(state.proposals)
+            await self._post_proposals_to_gitea(state, formatted)
+            state.proposals_posted = True
 
         # Use LangGraph interrupt to pause execution and wait for human input
         # The interrupt value contains the proposals for the human to review.
@@ -507,6 +510,13 @@ class MultiAgentSupervisor:
         # Handle both formats: direct action or index-based
         action = state.human_selection.get("action")
         index = state.human_selection.get("index")
+
+        # Convert 1-based index from UI to 0-based internal if needed
+        if index is not None and index > 0 and state.proposals and index <= len(state.proposals):
+            # The interrupt sends 1-based, so we convert to 0-based here
+            index = index - 1
+            state.human_selection["index"] = index
+
         if action in {"execute", "choose", "dry-run"}:
             return "execute"
         if action == "refine":
@@ -604,21 +614,43 @@ class MultiAgentSupervisor:
             state: Current orchestra state.
             formatted: Formatted proposals markdown string.
         """
+        # Use persisted Gitea context if payload is not available (checkpoint recovery)
+        if (
+            state.payload
+            and state.payload.repository
+            and state.payload.repository.owner is not None
+        ):
+            owner = self._get_owner_login(state.payload.repository.owner)
+            repo = state.payload.repository.name
+            issue_number = (
+                getattr(state.payload.issue, "number", None)
+                if hasattr(state.payload, "issue")
+                else None
+            )
+            pr_number = (
+                getattr(state.payload.pull_request, "number", None)
+                if hasattr(state.payload, "pull_request")
+                else None
+            )
+        else:
+            # Fallback to persisted fields
+            owner = state.gitea_owner
+            repo = state.gitea_repo
+            issue_number = state.gitea_issue_number
+            pr_number = state.gitea_pr_number
+
+        if not owner or not repo:
+            logger.error("Missing Gitea context (owner/repo) for posting proposals")
+            return
+
         try:
             async with self.gitea_client as client:
-                owner = self._get_owner_login(state.payload.repository.owner)
-                repo = state.payload.repository.name
-
-                if state.event_type in ["issue_comment", "issues"] and hasattr(
-                    state.payload, "issue"
-                ):
-                    issue_number = state.payload.issue.number
+                if issue_number is not None:
                     await client.create_issue_comment(owner, repo, issue_number, formatted)
-                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
-                    state.payload, "pull_request"
-                ):
-                    pr_number = state.payload.pull_request.number
+                elif pr_number is not None:
                     await client.create_pr_comment(owner, repo, pr_number, formatted)
+                else:
+                    logger.error("Missing issue/PR number for posting proposals")
         except Exception as e:
             logger.exception("Failed to post proposals to Gitea", error=str(e))
 
@@ -628,24 +660,44 @@ class MultiAgentSupervisor:
         Args:
             state: Current orchestra state.
         """
-        try:
-            async with self.gitea_client as client:
-                owner = self._get_owner_login(state.payload.repository.owner)
-                repo = state.payload.repository.name
+        # Use persisted Gitea context if payload is not available (checkpoint recovery)
+        if (
+            state.payload
+            and state.payload.repository
+            and state.payload.repository.owner is not None
+        ):
+            owner = self._get_owner_login(state.payload.repository.owner)
+            repo = state.payload.repository.name
+            issue_number = (
+                getattr(state.payload.issue, "number", None)
+                if hasattr(state.payload, "issue")
+                else None
+            )
+            pr_number = (
+                getattr(state.payload.pull_request, "number", None)
+                if hasattr(state.payload, "pull_request")
+                else None
+            )
+        else:
+            # Fallback to persisted fields
+            owner = state.gitea_owner
+            repo = state.gitea_repo
+            issue_number = state.gitea_issue_number
+            pr_number = state.gitea_pr_number
 
-                result = state.execution_result
-                if result is None:
-                    logger.error("No execution result found")
-                    return
+        if not owner or not repo:
+            logger.error("Missing Gitea context (owner/repo) for posting execution result")
+            return
 
-                proposal_title = (
-                    state.selected_proposal.title if state.selected_proposal else "Unknown"
-                )
-                is_dry_run = (
-                    state.human_selection.get("dry_run", False) if state.human_selection else False
-                )
+        result = state.execution_result
+        if result is None:
+            logger.error("No execution result found")
+            return
 
-                body = f"""## 🤖 AI Orchestra Execution Result
+        proposal_title = state.selected_proposal.title if state.selected_proposal else "Unknown"
+        is_dry_run = state.human_selection.get("dry_run", False) if state.human_selection else False
+
+        body = f"""## 🤖 AI Orchestra Execution Result
 
 **Status:** {"✅ Success" if result.success else "❌ Failed"}
 **Proposal:** {proposal_title}
@@ -662,18 +714,16 @@ class MultiAgentSupervisor:
 ---
 *Executed by AI Orchestra*"""
 
-                if state.event_type in ["issue_comment", "issues"] and hasattr(
-                    state.payload, "issue"
-                ):
-                    issue_number = state.payload.issue.number
+        try:
+            async with self.gitea_client as client:
+                if issue_number is not None:
                     await client.create_issue_comment(owner, repo, issue_number, body)
-                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
-                    state.payload, "pull_request"
-                ):
-                    pr_number = state.payload.pull_request.number
+                elif pr_number is not None:
                     await client.create_pr_comment(owner, repo, pr_number, body)
+                else:
+                    logger.error("Missing issue/PR number for posting execution result")
         except Exception as e:
-            logger.exception("Failed to post execution result", error=str(e))
+            logger.exception("Failed to post execution result to Gitea", error=str(e))
 
     async def _post_abort_message(self, state: OrchestraState) -> None:
         """Post abort message to Gitea.
@@ -681,26 +731,45 @@ class MultiAgentSupervisor:
         Args:
             state: Current orchestra state.
         """
+        # Use persisted Gitea context if payload is not available (checkpoint recovery)
+        if (
+            state.payload
+            and state.payload.repository
+            and state.payload.repository.owner is not None
+        ):
+            owner = self._get_owner_login(state.payload.repository.owner)
+            repo = state.payload.repository.name
+            issue_number = (
+                getattr(state.payload.issue, "number", None)
+                if hasattr(state.payload, "issue")
+                else None
+            )
+            pr_number = (
+                getattr(state.payload.pull_request, "number", None)
+                if hasattr(state.payload, "pull_request")
+                else None
+            )
+        else:
+            # Fallback to persisted fields
+            owner = state.gitea_owner
+            repo = state.gitea_repo
+            issue_number = state.gitea_issue_number
+            pr_number = state.gitea_pr_number
+
+        if not owner or not repo:
+            logger.error("Missing Gitea context (owner/repo) for posting abort message")
+            return
+
+        body = "## 🛑 AI Orchestra Aborted\n\nExecution was aborted by user.\n\n---\n*AI Orchestra*"
+
         try:
             async with self.gitea_client as client:
-                owner = self._get_owner_login(state.payload.repository.owner)
-                repo = state.payload.repository.name
-
-                body = (
-                    "## 🛑 AI Orchestra Aborted\n\n"
-                    "Execution was aborted by user.\n\n---\n*AI Orchestra*"
-                )
-
-                if state.event_type in ["issue_comment", "issues"] and hasattr(
-                    state.payload, "issue"
-                ):
-                    issue_number = state.payload.issue.number
+                if issue_number is not None:
                     await client.create_issue_comment(owner, repo, issue_number, body)
-                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
-                    state.payload, "pull_request"
-                ):
-                    pr_number = state.payload.pull_request.number
+                elif pr_number is not None:
                     await client.create_pr_comment(owner, repo, pr_number, body)
+                else:
+                    logger.error("Missing issue/PR number for posting abort message")
         except Exception as e:
             logger.exception("Failed to post abort message", error=str(e))
 
@@ -710,27 +779,49 @@ class MultiAgentSupervisor:
         Args:
             state: Current orchestra state.
         """
+        # Use persisted Gitea context if payload is not available (checkpoint recovery)
+        if (
+            state.payload
+            and state.payload.repository
+            and state.payload.repository.owner is not None
+        ):
+            owner = self._get_owner_login(state.payload.repository.owner)
+            repo = state.payload.repository.name
+            issue_number = (
+                getattr(state.payload.issue, "number", None)
+                if hasattr(state.payload, "issue")
+                else None
+            )
+            pr_number = (
+                getattr(state.payload.pull_request, "number", None)
+                if hasattr(state.payload, "pull_request")
+                else None
+            )
+        else:
+            # Fallback to persisted fields
+            owner = state.gitea_owner
+            repo = state.gitea_repo
+            issue_number = state.gitea_issue_number
+            pr_number = state.gitea_pr_number
+
+        if not owner or not repo:
+            logger.error("Missing Gitea context (owner/repo) for posting error message")
+            return
+
+        body = (
+            "## ❌ AI Orchestra Error\n\n"
+            "An error occurred during processing:\n"
+            f"```\n{state.error}\n```\n\n---\n*AI Orchestra*"
+        )
+
         try:
             async with self.gitea_client as client:
-                owner = self._get_owner_login(state.payload.repository.owner)
-                repo = state.payload.repository.name
-
-                body = (
-                    "## ❌ AI Orchestra Error\n\n"
-                    "An error occurred during processing:\n"
-                    f"```\n{state.error}\n```\n\n---\n*AI Orchestra*"
-                )
-
-                if state.event_type in ["issue_comment", "issues"] and hasattr(
-                    state.payload, "issue"
-                ):
-                    issue_number = state.payload.issue.number
+                if issue_number is not None:
                     await client.create_issue_comment(owner, repo, issue_number, body)
-                elif state.event_type in ["pull_request_comment", "pull_request"] and hasattr(
-                    state.payload, "pull_request"
-                ):
-                    pr_number = state.payload.pull_request.number
+                elif pr_number is not None:
                     await client.create_pr_comment(owner, repo, pr_number, body)
+                else:
+                    logger.error("Missing issue/PR number for posting error message")
         except Exception as e:
             logger.exception("Failed to post error message", error=str(e))
 

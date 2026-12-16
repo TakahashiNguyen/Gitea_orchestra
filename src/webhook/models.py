@@ -83,12 +83,12 @@ class User(BaseModel):
         site_admin: Whether user is a site administrator.
     """
 
-    id: int
-    login: str
+    id: int | None = None
+    login: str | None = None
     full_name: str | None = None
     email: str | None = None
     avatar_url: str | None = None
-    html_url: str
+    html_url: str | None = None
     type: str = "User"
     site_admin: bool = False
 
@@ -112,16 +112,16 @@ class Repository(BaseModel):
         language: Primary language (optional).
     """
 
-    id: int
-    name: str
-    full_name: str
+    id: int | None = None
+    name: str | None = None
+    full_name: str | None = None
     description: str | None = None
     private: bool = False
     html_url: str | None = None
     clone_url: str | None = None
     ssh_url: str | None = None
     default_branch: str = "main"
-    owner: User | str | dict[str, Any]  # Webhook may send string or dict
+    owner: User | str | dict[str, Any] | None = None  # Webhook may send string or dict
     created_at: datetime | None = None
     updated_at: datetime | None = None
     language: str | None = None
@@ -169,22 +169,22 @@ class Issue(BaseModel):
     number: int
     title: str
     body: str | None = None
-    state: str
+    state: str | None = None
     labels: list[Label] = Field(default_factory=list)
     assignee: User | None = None
     assignees: list[User] | None = None
     milestone: dict[str, Any] | None = None
     comments: int = 0
-    created_at: datetime
-    updated_at: datetime
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
     closed_at: datetime | None = None
-    user: User | dict[str, Any]  # Gitea uses 'user' field, may be minimal dict
-    repository: Repository | dict[str, Any]  # Webhook may send partial repo
-    html_url: str
+    user: User | dict[str, Any] | None = None  # Gitea uses 'user' field, may be minimal dict
+    repository: Repository | dict[str, Any] | None = None  # Webhook may send partial repo
+    html_url: str | None = None
 
     # Alias for compatibility
     @property
-    def author(self) -> User | dict[str, Any]:
+    def author(self) -> User | dict[str, Any] | None:
         """Alias for 'user' field for backward compatibility.
 
         Returns:
@@ -237,7 +237,7 @@ class PullRequest(BaseModel):
     merged_by: User | None = None
     labels: list[Label] = Field(default_factory=list)
     assignee: User | None = None
-    assignees: list[User] = Field(default_factory=list)
+    assignees: list[User] | None = None
     milestone: dict[str, Any] | None = None
     comments: int = 0
     review_comments: int = 0
@@ -276,15 +276,15 @@ class Comment(BaseModel):
 
     id: int
     body: str
-    created_at: datetime
-    updated_at: datetime
-    user: User | dict[str, Any]
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    user: User | dict[str, Any] | None = None
     issue_url: str | None = None
-    html_url: str
+    html_url: str | None = None
 
     # Alias for compatibility
     @property
-    def author(self) -> User | dict[str, Any]:
+    def author(self) -> User | dict[str, Any] | None:
         """Alias for 'user' field for backward compatibility.
 
         Returns:
@@ -300,16 +300,16 @@ class Commit(BaseModel):
         id: Commit SHA.
         message: Commit message.
         timestamp: Commit timestamp.
-        author: Commit author.
-        committer: Commit committer.
+        author: Commit author (may be minimal dict from Gitea).
+        committer: Commit committer (may be minimal dict from Gitea).
         url: Commit web URL.
     """
 
     id: str
     message: str
     timestamp: datetime
-    author: User
-    committer: User
+    author: User | dict[str, Any]
+    committer: User | dict[str, Any]
     url: str
 
 

@@ -56,7 +56,7 @@ async def verify_webhook_signature(
     # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no prefix).
     # X-Hub-Signature-256 uses "sha256=" prefix but we prefer X-Gitea-Signature.
     signature = x_gitea_signature.strip()
-    if signature.startswith("sha256="):
+    if signature.lower().startswith("sha256="):
         signature = signature.split("=", 1)[1]
 
     # Compute expected signature
@@ -155,34 +155,36 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     - /abort                -> abort orchestration
     - /refine <text>        -> refine with feedback
     """
-    command = command.strip().lower()
+    stripped = command.strip()
+    # Use lowercase only for command matching, preserve original case for feedback
+    command_lower = stripped.lower()
     result: dict[str, Any] | None = None
 
-    # /abort - no index needed (allow trailing text for flexibility)
-    if command.startswith("/abort"):
+    # /abort - exact match with optional trailing text (use regex to avoid prefix over-match)
+    if re.match(r"^/abort(\s.*)?$", command_lower, re.IGNORECASE):
         result = {"action": "abort", "index": None, "dry_run": False}
 
-    # /refine <text> - no index, has feedback (use regex to avoid prefix collision)
-    elif re.match(r"^/refine(\s+.*)?$", command):
-        parts = command.split(" ", 1)
+    # /refine <text> - no index, has feedback (preserve original case in feedback)
+    elif re.match(r"^/refine(\s+.*)?$", command_lower, re.IGNORECASE):
+        parts = stripped.split(" ", 1)
         feedback = parts[1] if len(parts) > 1 else ""
         result = {"action": "refine", "index": None, "dry_run": False, "feedback": feedback}
 
     # /choose <n> [dry-run|execute] - convert 1-based user input to 0-based internal
-    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command)
+    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command, re.IGNORECASE)
     if match and result is None:
         index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         option = match.group(2) or "execute"
         result = {"action": "choose", "index": index, "dry_run": option == "dry-run"}
 
     # /execute <n> - convert 1-based user input to 0-based internal
-    match = re.match(r"^/execute\s+(\d+)$", command)
+    match = re.match(r"^/execute\s+(\d+)$", command, re.IGNORECASE)
     if match and result is None:
         index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         result = {"action": "execute", "index": index, "dry_run": False}
 
     # /dry-run <n> - convert 1-based user input to 0-based internal
-    match = re.match(r"^/dry-run\s+(\d+)$", command)
+    match = re.match(r"^/dry-run\s+(\d+)$", command, re.IGNORECASE)
     if match and result is None:
         index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         result = {"action": "dry-run", "index": index, "dry_run": True}
@@ -283,9 +285,15 @@ async def handle_webhook(
             detail=f"Invalid payload for event {event_type}",
         ) from e
 
+    # Filter out push events - they should not trigger new orchestrations
+    # (they are side effects of our own commits)
+    if event_type == "push":
+        logger.info("Ignoring push event", delivery_id=delivery_id)
+        return {"status": "ignored", "reason": "push_event"}
+
     # Filter out bot events to prevent infinite loops
     sender = payload.sender
-    if sender and is_bot_user(sender.login):
+    if sender and sender.login and is_bot_user(sender.login):
         logger.info("Ignoring event from bot user", user=sender.login)
         return {"status": "ignored", "reason": "bot_user"}
 

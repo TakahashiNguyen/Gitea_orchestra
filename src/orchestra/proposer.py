@@ -73,6 +73,10 @@ class SolutionProposer:
                 kwargs["temperature"] = self.temperature
             if settings.ANTHROPIC_BASE_URL:
                 kwargs["anthropic_api_url"] = settings.ANTHROPIC_BASE_URL
+                # Custom proxy endpoints need the auth token as the API key
+                # (ChatAnthropic sends Authorization: Bearer <anthropic_api_key>)
+                if settings.ANTHROPIC_AUTH_TOKEN:
+                    kwargs["anthropic_api_key"] = settings.ANTHROPIC_AUTH_TOKEN
             self._llm = ChatAnthropic(**kwargs)
         return self._llm
 
@@ -143,18 +147,54 @@ class SolutionProposer:
 
         # Add issue/PR context
         payload = state.payload
-        if hasattr(payload, "issue") and payload.issue:
-            issue = payload.issue
-            parts.append(f"**Issue #{issue.number}:** {issue.title}")
-            if issue.body:
-                parts.append(f"**Description:** {issue.body[:500]}")
-        elif hasattr(payload, "pull_request") and payload.pull_request:
-            pr = payload.pull_request
-            parts.append(f"**PR #{pr.number}:** {pr.title}")
-            if pr.body:
-                parts.append(f"**Description:** {pr.body[:500]}")
+        if payload is not None:
+            if hasattr(payload, "issue") and payload.issue:
+                issue = payload.issue
+                parts.append(f"**Issue #{issue.number}:** {issue.title}")
+                if issue.body:
+                    parts.append(f"**Description:** {issue.body[:500]}")
+            elif hasattr(payload, "pull_request") and payload.pull_request:
+                pr = payload.pull_request
+                parts.append(f"**PR #{pr.number}:** {pr.title}")
+                if pr.body:
+                    parts.append(f"**Description:** {pr.body[:500]}")
 
         return "\n".join(parts)
+
+    def _build_agent_contributions(self, state: OrchestraState) -> dict[AgentRole, str]:
+        """Build agent contributions dictionary for code extraction.
+
+        Args:
+            state: Current orchestra state.
+
+        Returns:
+            Dictionary mapping agent roles to their analysis text including code artifacts.
+        """
+        contributions: dict[AgentRole, str] = {}
+        for role in AgentRole:
+            if role in state.agent_outputs:
+                output = state.agent_outputs[role]
+                # Combine analysis, recommendations, risks, artifacts for code extraction
+                parts = [output.analysis]
+                if output.recommendations:
+                    parts.append(
+                        "Recommendations:\n" + "\n".join(f"- {r}" for r in output.recommendations)
+                    )
+                if output.risks:
+                    parts.append("Risks:\n" + "\n".join(f"- {r}" for r in output.risks))
+                # Include artifacts (code snippets, implementation steps) for code extraction
+                if output.artifacts:
+                    for key, value in output.artifacts.items():
+                        if key == "code_files" and isinstance(value, dict):
+                            # Format code_files as markdown code blocks with filepath comments
+                            for filepath, code in value.items():
+                                parts.append(f"# filepath: {filepath}\n```\n{code}\n```")
+                        elif isinstance(value, list):
+                            parts.append(f"{key}:\n" + "\n".join(str(v) for v in value))
+                        else:
+                            parts.append(f"{key}:\n{value}")
+                contributions[role] = "\n\n".join(parts)
+        return contributions
 
     async def _generate_with_llm(
         self,
@@ -251,6 +291,7 @@ Return ONLY valid JSON matching the specified format."""
                     index=i,
                     title=p.get("title", f"Proposal {i + 1}"),
                     description=p.get("description", ""),
+                    agent_contributions=self._build_agent_contributions(state),
                     pros=p.get("pros", []),
                     cons=p.get("cons", []),
                     risks=p.get("risks", []),
@@ -269,15 +310,16 @@ Return ONLY valid JSON matching the specified format."""
         else:
             return proposals
 
-    def _create_fallback_proposal(self, _state: OrchestraState) -> SolutionProposal:
+    def _create_fallback_proposal(self, state: OrchestraState) -> SolutionProposal:
         """Create a basic fallback proposal when LLM fails.
 
         Args:
-            _state: Current orchestra state (unused; kept for LSP compatibility).
+            state: Current orchestra state (used for context).
 
         Returns:
             Fallback SolutionProposal.
         """
+        affected = self._infer_affected_files_from_state(state)
         return SolutionProposal(
             index=0,
             title="Conservative Implementation",
@@ -285,6 +327,7 @@ Return ONLY valid JSON matching the specified format."""
                 "Implement the requested changes following established patterns "
                 "and best practices from the agent analyses."
             ),
+            agent_contributions=self._build_agent_contributions(state),
             pros=[
                 "Low risk, follows established patterns",
                 "Easy to review and maintain",
@@ -308,9 +351,50 @@ Return ONLY valid JSON matching the specified format."""
             ],
             estimated_effort="medium",
             required_skills=["coding", "testing", "code-review"],
-            affected_files=["TBD based on implementation"],
+            affected_files=affected,
             confidence=0.6,
         )
+
+    def _infer_affected_files_from_state(self, state: OrchestraState) -> list[str]:
+        """Infer affected files from issue/PR context.
+
+        Args:
+            state: Current orchestra state.
+
+        Returns:
+            List of likely affected file paths.
+        """
+        # Check issue/PR body for hints
+        payload = state.payload
+        body = ""
+        if payload is not None:
+            if hasattr(payload, "issue") and payload.issue and payload.issue.body:
+                body = payload.issue.body
+            elif (
+                hasattr(payload, "pull_request")
+                and payload.pull_request
+                and payload.pull_request.body
+            ):
+                body = payload.pull_request.body
+
+        body_lower = body.lower()
+        files = []
+
+        # Infer from body content
+        if "index.html" in body_lower or "html" in body_lower or "web" in body_lower:
+            files.append("index.html")
+        if "timer" in body_lower or "javascript" in body_lower or "js" in body_lower:
+            files.append("script.js")
+        if "css" in body_lower or "style" in body_lower:
+            files.append("style.css")
+        if "python" in body_lower or ".py" in body_lower:
+            files.append("main.py")
+
+        # Default to a web app structure if nothing specific found
+        if not files:
+            files = ["index.html", "script.js", "style.css"]
+
+        return files
 
     def _create_alternative_proposals(
         self,
@@ -338,6 +422,9 @@ Return ONLY valid JSON matching the specified format."""
         has_refactor = any("refactor" in p.title.lower() for p in existing)
 
         # Proposal templates: (condition, proposal_factory)
+        # Pass affected_files inferred from state context
+        affected = self._infer_affected_files_from_state(_state)
+        agent_contribs = self._build_agent_contributions(_state)
         proposal_templates: list[tuple[bool, Callable[[int], SolutionProposal]]] = [
             (
                 not has_conservative,
@@ -345,12 +432,14 @@ Return ONLY valid JSON matching the specified format."""
                     index=idx,
                     title="Conservative Approach",
                     description="Minimal changes following current patterns and conventions.",
+                    agent_contributions=agent_contribs,
                     pros=["Low risk", "Fast to implement", "Easy rollback"],
                     cons=["May accumulate technical debt", "Limited scalability"],
                     risks=["Future refactoring needed"],
                     implementation_plan=["Implement minimal fix", "Add tests", "Deploy"],
                     estimated_effort="small",
                     required_skills=["coding", "testing"],
+                    affected_files=affected,
                     confidence=0.65,
                 ),
             ),
@@ -362,6 +451,7 @@ Return ONLY valid JSON matching the specified format."""
                     description=(
                         "Leverage modern patterns, tools, and architectures for long-term value."
                     ),
+                    agent_contributions=agent_contribs,
                     pros=["Future-proof", "Better scalability", "Modern developer experience"],
                     cons=["Higher initial effort", "Learning curve", "More risk"],
                     risks=["Integration complexity", "Team adoption"],
@@ -373,6 +463,7 @@ Return ONLY valid JSON matching the specified format."""
                     ],
                     estimated_effort="large",
                     required_skills=["architecture", "modern-patterns", "migration"],
+                    affected_files=affected,
                     confidence=0.6,
                 ),
             ),
@@ -385,6 +476,7 @@ Return ONLY valid JSON matching the specified format."""
                         "Refactor relevant code first, then implement the feature "
                         "on clean foundation."
                     ),
+                    agent_contributions=agent_contribs,
                     pros=[
                         "Reduces technical debt",
                         "Improves maintainability",
@@ -401,6 +493,7 @@ Return ONLY valid JSON matching the specified format."""
                     ],
                     estimated_effort="large",
                     required_skills=["refactoring", "testing", "architecture"],
+                    affected_files=affected,
                     confidence=0.55,
                 ),
             ),

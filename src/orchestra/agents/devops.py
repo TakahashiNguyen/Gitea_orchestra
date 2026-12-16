@@ -181,21 +181,22 @@ Risks:
 
         # Extract context
         context = ""
-        if hasattr(payload, "issue") and payload.issue:
-            issue = payload.issue
-            context = f"""
+        if payload is not None:
+            if hasattr(payload, "issue") and payload.issue:
+                issue = payload.issue
+                context = f"""
 Issue #{issue.number}: {issue.title}
 Body: {issue.body or "No description"}
 """
-        elif hasattr(payload, "pull_request") and payload.pull_request:
-            pr = payload.pull_request
-            context = f"""
+            elif hasattr(payload, "pull_request") and payload.pull_request:
+                pr = payload.pull_request
+                context = f"""
 Pull Request #{pr.number}: {pr.title}
 Body: {pr.body or "No description"}
 """
 
         comment_context = ""
-        if hasattr(payload, "comment") and payload.comment:
+        if payload is not None and hasattr(payload, "comment") and payload.comment:
             comment_context = f"""
 DevOps Request: {payload.comment.body}
 """

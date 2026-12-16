@@ -480,8 +480,9 @@ class TestCoderAgentSpecifics:
     def test_parse_response_steps_and_snippets(self, skill_loader: MagicMock) -> None:
         """Coder _parse_response extracts implementation steps and code snippets."""
         agent = CoderAgent(skill_loader)
-        content = "analysis\nStep 1: create file\ndef foo():\n    pass\n"
+        content = "analysis\nStep 1: create file\n```python\n# filepath: test.py\ndef foo():\n    pass\n```"
         result = agent._parse_response(content, MagicMock())
         assert result.confidence == 0.8
         assert "implementation_steps" in result.artifacts
-        assert "code_snippets" in result.artifacts
+        assert "code_files" in result.artifacts
+        assert "test.py" in result.artifacts["code_files"]

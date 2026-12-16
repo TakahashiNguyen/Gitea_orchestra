@@ -317,9 +317,10 @@ class TestOrchestraState:
 
         payload = IssuesPayload(action="opened", issue=issue, repository=repo, sender=user)
 
-        with pytest.raises(ValidationError):
-            OrchestraState(
-                event_type="issues",
-                trigger_command="/orchestra architect design system",
-                payload=payload,
-            )
+        # delivery_id is now optional with default empty string
+        state = OrchestraState(
+            event_type="issues",
+            trigger_command="/orchestra architect design system",
+            payload=payload,
+        )
+        assert state.delivery_id == ""

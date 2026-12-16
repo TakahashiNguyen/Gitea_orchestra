@@ -45,6 +45,23 @@ async def process_webhook_event(
     # Gitea generates a new delivery_id for each webhook, but the issue/PR number stays the same
     thread_id = _get_thread_id(payload)
 
+    # Extract persisted Gitea context for checkpoint recovery
+    gitea_owner = ""
+    gitea_repo = ""
+    gitea_issue_number: int | None = None
+    gitea_pr_number: int | None = None
+    if hasattr(payload, "repository") and payload.repository:
+        gitea_owner = (
+            getattr(payload.repository.owner, "login", "")
+            if hasattr(payload.repository.owner, "login")
+            else str(payload.repository.owner)
+        )
+        gitea_repo = payload.repository.name or ""
+    if hasattr(payload, "issue") and payload.issue:
+        gitea_issue_number = payload.issue.number
+    if hasattr(payload, "pull_request") and payload.pull_request:
+        gitea_pr_number = payload.pull_request.number
+
     # Create initial state
     initial_state = OrchestraState(
         event_type=event_type,
@@ -59,6 +76,10 @@ async def process_webhook_event(
         execution_result=None,
         status="started",
         error=None,
+        gitea_owner=gitea_owner,
+        gitea_repo=gitea_repo,
+        gitea_issue_number=gitea_issue_number,
+        gitea_pr_number=gitea_pr_number,
     )
 
     # Run the graph
@@ -92,17 +113,17 @@ def _get_thread_id(payload: AnyPayload) -> str:
     if hasattr(payload, "issue") and payload.issue:
         return (
             f"repo-{repo_id}-issue-{payload.issue.number}"
-            if repo_id
+            if repo_id is not None
             else f"issue-{payload.issue.number}"
         )
     # Check for pull request payload
     if hasattr(payload, "pull_request") and payload.pull_request:
         return (
             f"repo-{repo_id}-pr-{payload.pull_request.number}"
-            if repo_id
+            if repo_id is not None
             else f"pr-{payload.pull_request.number}"
         )
     # Fallback to repository-level thread
-    if repo_id:
+    if repo_id is not None:
         return f"repo-{repo_id}"
     return "unknown"

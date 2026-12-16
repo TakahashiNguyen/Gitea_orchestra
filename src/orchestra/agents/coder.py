@@ -6,6 +6,7 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from src.observability.logging import get_logger
@@ -160,7 +161,7 @@ Architect's Risks:
 
         # Extract repository context
         repo_info = ""
-        if hasattr(payload, "repository") and payload.repository:
+        if payload is not None and hasattr(payload, "repository") and payload.repository:
             repo = payload.repository
             repo_info = f"""
 Repository: {repo.full_name}
@@ -170,24 +171,25 @@ Default Branch: {repo.default_branch}
 
         # Extract issue/PR context
         context = ""
-        if hasattr(payload, "issue") and payload.issue:
-            issue = payload.issue
-            context = f"""
+        if payload is not None:
+            if hasattr(payload, "issue") and payload.issue:
+                issue = payload.issue
+                context = f"""
 Issue #{issue.number}: {issue.title}
 Body: {issue.body or "No description"}
 """
-        elif hasattr(payload, "pull_request") and payload.pull_request:
-            pr = payload.pull_request
-            head_ref = pr.head.get("ref", "") if isinstance(pr.head, dict) else pr.head.ref
-            base_ref = pr.base.get("ref", "") if isinstance(pr.base, dict) else pr.base.ref
-            context = f"""
+            elif hasattr(payload, "pull_request") and payload.pull_request:
+                pr = payload.pull_request
+                head_ref = pr.head.get("ref", "") if isinstance(pr.head, dict) else pr.head.ref
+                base_ref = pr.base.get("ref", "") if isinstance(pr.base, dict) else pr.base.ref
+                context = f"""
 Pull Request #{pr.number}: {pr.title}
 Body: {pr.body or "No description"}
 Base: {base_ref} <- Head: {head_ref}
 """
 
         comment_context = ""
-        if hasattr(payload, "comment") and payload.comment:
+        if payload is not None and hasattr(payload, "comment") and payload.comment:
             comment_context = f"""
 Trigger Comment: {payload.comment.body}
 """
@@ -209,6 +211,38 @@ Please provide a detailed implementation plan. Consider:
 6. What tests are needed?
 7. What are the implementation risks?
 
+## IMPORTANT: Code Output Format
+When providing code samples, you MUST use the following format
+for each file so the system can extract and execute them:
+
+```html
+# filepath: index.html
+<!DOCTYPE html>
+<html>
+...
+</html>
+```
+
+```javascript
+# filepath: script.js
+const startBtn = document.getElementById('start');
+// ... code
+```
+
+```css
+# filepath: style.css
+body {{ margin: 0; }}
+```
+
+```python
+# filepath: main.py
+def main():
+    print("Hello")
+```
+
+The `# filepath:` comment is REQUIRED for the system to know which file the code belongs to.
+Each code block should contain the COMPLETE file content, not just snippets.
+
 Provide concrete implementation details including file paths, function signatures, and key logic
     snippets."""
 
@@ -220,18 +254,82 @@ Provide concrete implementation details including file paths, function signature
             _state: Current orchestra state (unused; kept for LSP compatibility).
 
         Returns:
-            Parsed AgentOutput with implementation steps and code snippets in artifacts.
+            Parsed AgentOutput with implementation steps and code files in artifacts.
         """
         analysis = content
         recommendations: list[str] = []
         risks: list[str] = []
         implementation_steps: list[str] = []
-        code_snippets: list[str] = []
+        code_files: dict[str, str] = {}
 
-        lines = content.split("\n")
+        # Extract code blocks with file paths
+        code_files = self._extract_code_files(content)
+
+        # Parse structured sections
+        sections = self._parse_sections(content)
+        recommendations = sections["recommendations"]
+        risks = sections["risks"]
+        implementation_steps = sections["steps"]
+
+        artifacts: dict[str, list[str] | dict[str, str]] = {
+            "implementation_steps": implementation_steps,
+        }
+        if code_files:
+            artifacts["code_files"] = code_files
+
+        return AgentOutput(
+            role=self.role,
+            analysis=analysis,
+            recommendations=recommendations,
+            risks=risks,
+            artifacts=artifacts,
+            confidence=0.8,
+        )
+
+    def _extract_code_files(self, content: str) -> dict[str, str]:
+        """Extract code files from markdown code blocks.
+
+        Args:
+            content: LLM response content.
+
+        Returns:
+            Dictionary mapping file paths to code content.
+        """
+        code_files: dict[str, str] = {}
+        pattern = r"```(?:\w+)?\n([\s\S]*?)\n```"
+        code_blocks = re.findall(pattern, content)
+
+        for code_block in code_blocks:
+            filepath_match = re.match(r"#\s*filepath:\s*(\S+)\s*\n", code_block)
+            if filepath_match:
+                inferred_path = filepath_match.group(1).strip().lstrip("./")
+                clean_code = code_block[len(filepath_match.group(0)) :]
+            else:
+                inferred_path = self._infer_filepath_from_code(code_block)
+                clean_code = code_block
+            inferred_path = inferred_path.strip().lstrip("./")
+            if inferred_path and clean_code.strip():
+                code_files[inferred_path] = clean_code.strip()
+
+        return code_files
+
+    def _parse_sections(self, content: str) -> dict[str, list[str]]:
+        """Parse structured sections from response content.
+
+        Args:
+            content: LLM response content.
+
+        Returns:
+            Dictionary with recommendations, risks, and steps lists.
+        """
+        sections: dict[str, list[str]] = {
+            "recommendations": [],
+            "risks": [],
+            "steps": [],
+        }
         current_section: str | None = None
 
-        for line in lines:
+        for line in content.split("\n"):
             line_stripped = line.strip()
             line_lower = line_stripped.lower()
 
@@ -241,29 +339,39 @@ Provide concrete implementation details including file paths, function signature
                 current_section = "risks"
             elif any(kw in line_lower for kw in ["step", "implementation plan", "todo", "task"]):
                 current_section = "steps"
-            elif any(
-                kw in line_lower
-                for kw in ["code", "snippet", "function", "class", "def ", "const ", "fn "]
-            ):
-                current_section = "code"
             elif line_stripped and current_section:
-                if current_section == "recommendations":
-                    recommendations.append(line_stripped)
-                elif current_section == "risks":
-                    risks.append(line_stripped)
-                elif current_section == "steps":
-                    implementation_steps.append(line_stripped)
-                elif current_section == "code":
-                    code_snippets.append(line_stripped)
+                sections[current_section].append(line_stripped)
 
-        return AgentOutput(
-            role=self.role,
-            analysis=analysis,
-            recommendations=recommendations,
-            risks=risks,
-            artifacts={
-                "implementation_steps": implementation_steps,
-                "code_snippets": code_snippets,
-            },
-            confidence=0.8,
-        )
+        return sections
+
+    def _infer_filepath_from_code(self, code: str) -> str:
+        """Infer file path from code content.
+
+        Args:
+            code: Code content to analyze.
+
+        Returns:
+            Inferred file path with appropriate extension.
+        """
+        code_lower = code.lower()
+        filepath = "output.txt"
+
+        # HTML
+        if "<!doctype html>" in code_lower or "<html" in code_lower or "<body" in code_lower:
+            filepath = "index.html"
+        # JavaScript/TypeScript
+        elif "document." in code or "const " in code or "let " in code or "function " in code:
+            filepath = "app.js" if "export " in code or "import " in code else "script.js"
+        # CSS
+        elif "{" in code and (
+            "color:" in code or "margin:" in code or "padding:" in code or "@media" in code
+        ):
+            filepath = "style.css"
+        # Python
+        elif "def " in code or "import " in code or "class " in code:
+            filepath = "main.py"
+        # JSON
+        elif code.strip().startswith("{") and code.strip().endswith("}"):
+            filepath = "config.json"
+
+        return filepath

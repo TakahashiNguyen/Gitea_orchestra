@@ -44,10 +44,10 @@ class OrchestraState(BaseModel):
     """
 
     # Input
-    event_type: str
-    payload: AnyPayload
+    event_type: str = ""
+    payload: AnyPayload | None = None
     trigger_command: str | None = None
-    delivery_id: str
+    delivery_id: str = ""
 
     # Routing
     agent_roles: list[AgentRole] = Field(default_factory=list)
@@ -62,6 +62,13 @@ class OrchestraState(BaseModel):
     # Human-in-the-loop
     human_selection: dict[str, Any] | None = None
     selected_proposal: SolutionProposal | None = None
+    proposals_posted: bool = False
+
+    # Persisted Gitea context for checkpoint recovery (when payload is lost)
+    gitea_owner: str = ""
+    gitea_repo: str = ""
+    gitea_issue_number: int | None = None
+    gitea_pr_number: int | None = None
 
     # Execution
     execution_result: ExecutionResult | None = None

@@ -154,6 +154,14 @@ class Settings(BaseSettings):
         str,
         Field(default="http://localhost:3000/", description="Gitea root URL"),
     ]
+    GITEA_HTTP_PORT: Annotated[
+        int,
+        Field(default=3000, description="Gitea HTTP host port (1-65535)"),
+    ]
+    GITEA_SSH_PORT: Annotated[
+        int,
+        Field(default=22, description="Gitea SSH host port (1-65535)"),
+    ]
     GITEA_SECRET_KEY: Annotated[
         str,
         Field(default="", description="Gitea secret key (minimum 32 characters)"),
@@ -161,6 +169,14 @@ class Settings(BaseSettings):
     GITEA_INTERNAL_TOKEN: Annotated[
         str,
         Field(default="", description="Gitea internal token (minimum 32 characters)"),
+    ]
+    MCP_GITEA_TOKEN: Annotated[
+        str | None,
+        Field(default=None, description="gitea-mcp access token (optional)"),
+    ]
+    MCP_GITEA_SCOPES: Annotated[
+        str,
+        Field(default="issue,pull_request", description="gitea-mcp tool scopes"),
     ]
 
     # Anthropic Configuration
@@ -371,6 +387,14 @@ class Settings(BaseSettings):
     @classmethod
     def validate_runner_port(cls, v: int) -> int:
         """Validate runner port range."""
+        if not _MIN_PORT <= v <= _MAX_PORT:
+            raise SettingsValidationError(_MSG_RUNNER_PORT)
+        return v
+
+    @field_validator("GITEA_HTTP_PORT", "GITEA_SSH_PORT")
+    @classmethod
+    def validate_gitea_ports(cls, v: int) -> int:
+        """Validate Gitea port range."""
         if not _MIN_PORT <= v <= _MAX_PORT:
             raise SettingsValidationError(_MSG_RUNNER_PORT)
         return v
