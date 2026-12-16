@@ -65,10 +65,10 @@ USER appuser
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD wget -q --spider http://localhost:5647/healthz || exit 1
+    CMD wget -q --spider http://localhost:8080/healthz || exit 1
 
 # Expose port
-EXPOSE 5647
+EXPOSE 8080
 
 # Run the application
 CMD ["python", "-m", "src.main"]

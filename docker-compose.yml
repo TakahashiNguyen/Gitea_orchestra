@@ -110,7 +110,7 @@ services:
       - ANTHROPIC_MODEL=${ANTHROPIC_MODEL}
       - LLM_MOCK=${LLM_MOCK:-true}
     # Runner runs internally, not exposed to the host.
-    # Gitea webhooks reach it via the compose network at ai-orchestra-runner:5647.
+    # Gitea webhooks reach it via the compose network at ai-orchestra-runner:8080.
     volumes:
       - runner-workspace:/workspace
       - ./skills:/app/skills:ro
