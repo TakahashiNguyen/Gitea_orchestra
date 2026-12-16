@@ -41,7 +41,7 @@ services:
       - gitea-config:/etc/gitea
     ports:
       - "3000:3000"
-      - "22:22"
+      - "2222:22"
       - "5647:5647"
     networks:
       - orchestra-network
