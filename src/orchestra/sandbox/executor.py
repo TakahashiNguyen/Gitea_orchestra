@@ -255,6 +255,8 @@ class SandboxExecutor:
         Returns:
             Target branch name or None.
         """
+        if payload is None:
+            return None
         if hasattr(payload, "pull_request") and payload.pull_request:
             head = payload.pull_request.head
             return str(head.get("ref", "") if isinstance(head, dict) else head.ref)
