@@ -327,11 +327,11 @@ jobs:
         env:
           RUNNER_TOKEN: ${{ steps.gitea-bootstrap.outputs.runner-token }}
         run: |
-          docker compose -f docker-compose.yml up -d --force-recreate \
-            -e GITEA_RUNNER_TOKEN="$RUNNER_TOKEN" \
-            -e GITEA_TOKEN="$RUNNER_TOKEN" \
-            -e GITEA_WEBHOOK_SECRET="test-webhook-secret-32-chars-long" \
-            ai-orchestra-runner
+          # docker compose up has no -e flag; export interpolated vars then recreate
+          export GITEA_RUNNER_TOKEN="$RUNNER_TOKEN"
+          export GITEA_TOKEN="$RUNNER_TOKEN"
+          export GITEA_WEBHOOK_SECRET="test-webhook-secret-32-chars-long"
+          docker compose -f docker-compose.yml up -d --force-recreate ai-orchestra-runner
           for i in {1..20}; do
             STATUS=$(docker compose -f docker-compose.yml ps --format json | jq -r 'select(.Service=="ai-orchestra-runner") | if (.Health // "") == "" then "starting" else .Health end')
             if [ "$STATUS" = "healthy" ]; then
