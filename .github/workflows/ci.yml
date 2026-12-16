@@ -321,7 +321,8 @@ jobs:
             echo "Webhook ID: $HOOK_ID"
             docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- "http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks/$HOOK_ID/deliveries" 2>/dev/null || true
           else
-            echo "Could not find webhook ID"
+            echo "Could not find webhook ID - dumping all hooks for debugging"
+            docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null || true
           fi
 
       - name: Run e2e tests

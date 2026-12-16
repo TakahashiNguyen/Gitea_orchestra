@@ -15,10 +15,10 @@ services:
       - GITEA__server__SSH_DOMAIN=${GITEA_DOMAIN:-localhost}
       - GITEA__server__SSH_PORT=22
       - GITEA__server__LFS_START_SERVER=true
-      - GITEA__webhook__ALLOWED_HOST_LIST=*
       - GITEA__webhook__SKIP_TLS_VERIFY=true
       - GITEA__webhook__DELIVER_TIMEOUT=10
       - GITEA__webhook__PROXY_URL=
+      - GITEA__security__ALLOWED_HOST_LIST=localhost,127.0.0.1,ai-orchestra-runner,runner
       - GITEA__queue__TYPE=redis
       - GITEA__queue__CONN_STR=redis://redis:6379/0
       - GITEA__queue__BATCH_LENGTH=10
