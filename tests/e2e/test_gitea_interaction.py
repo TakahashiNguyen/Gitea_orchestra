@@ -4,30 +4,6 @@ import pytest
 from playwright.async_api import Page, expect
 
 from src.config import settings
-import subprocess
-
-
-def get_gitea_host() -> str:
-    """Get Gitea host URL from docker-compose port mapping."""
-    try:
-        result = subprocess.run(
-            ["docker-compose", "port", "gitea", "3000"],
-            capture_output=True,
-            text=True,
-            check=True,
-            cwd=".",
-        )
-        host_port = result.stdout.strip()
-        # Replace 0.0.0.0 with localhost for browser access
-        if host_port.startswith("0.0.0.0:"):
-            host_port = host_port.replace("0.0.0.0:", "localhost:")
-        return f"http://{host_port}"
-    except Exception:
-        return settings.GITEA_HOST
-
-
-# Override settings.GITEA_HOST for tests
-settings.GITEA_HOST = get_gitea_host()
 
 
 @pytest.mark.asyncio

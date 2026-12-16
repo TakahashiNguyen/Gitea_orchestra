@@ -1,0 +1,62 @@
+[
+  {
+    "file": "src/config.py",
+    "line": 121,
+    "summary": "GITEA_URL renamed to GITEA_ROOT_URL with validation requiring trailing slash. GITEA_DOMAIN removed. Module-level `settings` singleton added alongside `get_settings()`.",
+    "failure_scenario": "Callers using `settings.GITEA_URL` will fail with AttributeError. Tests/ci using `GITEA_URL` env var (scripts/run_e2e_isolated.py:175, tests/e2e/*.py) will fail validation because config expects `GITEA_ROOT_URL` with trailing slash. AGENTS.md and README.md still document old GITEA_URL. docker-compose.yml uses GITEA_URL at line 78 which is not in config.py - this env var is now unvalidated."
+  },
+  {
+    "file": "src/gitea_client/client.py",
+    "line": 244,
+    "summary": "base_url now always strips trailing slash via `.rstrip('/')` instead of accepting it.",
+    "failure_scenario": "URL joining in `_request` (line 309) uses `urljoin(self.base_url + '/', path.lstrip('/'))` which re-adds exactly one slash. Callers passing URLs expecting trailing slash behavior may get double-slash or missing-slash issues. No internal callers pass base_url explicitly - they rely on settings.GITEA_ROOT_URL which now validates to have trailing slash, then it gets stripped. Net effect: internally consistent but different from old behavior."
+  },
+  {
+    "file": "src/orchestra/agents/base.py",
+    "line": 48,
+    "summary": "temperature param changed from `float = 0.0` to `float | None = None` with default `temperature or 0.0`. All 5 agent subclasses call `super().__init__(..., temperature=...)` but none explicitly pass temperature - they rely on default.",
+    "failure_scenario": "No breaking change - all agent subclasses (architect.py:38, coder.py:39, devops.py:38, reviewer.py:38, security.py:38, team_lead.py:38) call super() without temperature kwarg, so None becomes 0.0. _invoke_model_stream is new method called only by run() (line 213) and mocked in test_agents.py:176. self.llm property still exists (line 67) and is used by proposer.py (different class)."
+  },
+  {
+    "file": "src/orchestra/proposer.py",
+    "line": 190,
+    "summary": "_generate_with_llm now uses run_claude_sdk instead of self.llm.ainvoke. self.llm property still exists (line 66) but is never called in this class anymore.",
+    "failure_scenario": "No callers of SolutionProposer use self.llm directly. The LLM is only invoked via run_claude_sdk internally. Old self.llm.ainvoke call sites removed. Change is internal - no external breakage."
+  },
+  {
+    "file": "src/orchestra/sandbox/runner.py",
+    "line": 54,
+    "summary": "run() no longer has internal dry_run branching (_run_dry_run/_run_production removed). dry_run only passed to ExecutionResult constructor.",
+    "failure_scenario": "main_executor.py:103 calls runner.run(sandbox_dir, script_name, dry_run) - signature matches. executor.py run() is deleted. No callers broken - dry_run flows through to result metadata only. Script generation (dry_run.sh vs execute.sh) now handled by caller (main_executor.py:82-85)."
+  },
+  {
+    "file": "src/orchestra/sandbox/main_executor.py",
+    "line": 108,
+    "summary": "Calls self.base_executor._apply_proposal_code_changes() and self.base_executor.push_changes_and_create_pr(). These methods exist on BaseSandboxExecutor (executor.py:736, 460).",
+    "failure_scenario": "Works correctly - main_executor imports BaseSandboxExecutor as BaseSandboxExecutor (line 14), instantiates as base_executor (line 42), and calls the methods. Methods are async and exist. No breakage."
+  },
+  {
+    "file": "src/orchestra/executor.py (DELETED)",
+    "line": "N/A",
+    "summary": "Module deleted entirely. No imports found from src.orchestra.executor.",
+    "failure_scenario": "Safe deletion - grep shows zero imports. All usages migrated to sandbox/executor.py (BaseSandboxExecutor) and sandbox/main_executor.py (SandboxExecutor)."
+  },
+  {
+    "file": "src/webhook/handler.py",
+    "line": 315,
+    "summary": "handle_webhook return type changed to dict[str, str | bool | None]. Now queues background task and returns 202 immediately. verify_webhook_signature now accepts raw hex signature (no sha256= prefix).",
+    "failure_scenario": "Claude_hook.py:51 uses verify_webhook_signature as FastAPI Depends - compatible since function signature unchanged (accepts raw hex now). Background processing added but return type matches. Tests expecting synchronous result (test_webhook_handler.py) may need update but 202 return is acceptable per HTTP spec. Lock registry integration added (line 455)."
+  },
+  {
+    "file": "src/orchestra/router/supervisor.py",
+    "line": 86,
+    "summary": "MultiAgentSupervisor creates self.executor = SandboxExecutor() from sandbox.main_executor. _execute_node (line 575) calls self.executor.execute(proposal=..., state=..., dry_run=...).",
+    "failure_scenario": "Signature matches - SandboxExecutor.execute() at main_executor.py:48 accepts (proposal, state, dry_run). However, supervisor.py also imports old router.py's MultiAgentSupervisor which ALSO creates SandboxExecutor at line 115. Two supervisor implementations exist - router.py (legacy) and router/supervisor.py (new). webhook_processor.py uses router.get_supervisor() (legacy). Could cause double-execution or state confusion if both active."
+  },
+  {
+    "file": "src/orchestra/state/orchestra_state.py",
+    "line": 152,
+    "summary": "current_agent field uses Annotated[AgentRole | None, _merge_str] but _merge_str expects strings, not AgentRole enums.",
+    "failure_scenario": "LangGraph merge function _merge_str returns new or existing string. When merging AgentRole enum values, _merge_str will receive AgentRole objects but treat them as strings (returning the enum object). This may cause type errors or unexpected behavior in LangGraph state merging. Field should use custom merge function for enums or use string values. Also payload default changed to None (was required) - compatible with serialization.py:167 setting payload=None."
+  }
+]

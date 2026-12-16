@@ -17,8 +17,9 @@ from typing import Final
 import pytest
 from playwright.async_api import Page, expect
 
+from src.config import settings
+
 # Configuration from environment with fallback defaults
-GITEA_URL = os.getenv("GITEA_URL", "http://localhost:3000")
 ADMIN_USER = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
 ADMIN_PASSWORD = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
 DEMO_REPO = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
@@ -85,35 +86,29 @@ ROLE_RESPONSE_KEYWORDS: Final[dict[str, list[str]]] = {
 
 
 @pytest.fixture(scope="session")
-def gitea_base_url() -> str:
-    """Return the base URL for Gitea."""
-    return GITEA_URL
-
-
-@pytest.fixture(scope="session")
 def admin_credentials() -> tuple[str, str]:
     """Return admin username and password."""
     return (ADMIN_USER, ADMIN_PASSWORD)
 
 
-async def _login(page: Page, base_url: str, username: str, password: str) -> None:
+async def _login(page: Page, username: str, password: str) -> None:
     """Helper to perform admin login."""
-    await page.goto(f"{base_url}/user/login")
+    await page.goto(f"{settings.GITEA_HOST}/user/login")
     await page.fill('input[name="user_name"]', username)
     await page.fill('input[name="password"]', password)
     await page.click("button.ui.primary.button")
-    await page.wait_for_url(f"{base_url}/")
+    await page.wait_for_url(f"{settings.GITEA_HOST}/")
 
 
-async def _create_issue(
-    page: Page, base_url: str, username: str, repo: str, title: str, body: str
-) -> str:
+async def _create_issue(page: Page, username: str, repo: str, title: str, body: str) -> str:
     """Create an issue and return its URL."""
-    await page.goto(f"{base_url}/{username}/{repo}/issues/new")
+    await page.goto(f"{settings.GITEA_HOST}/{username}/{repo}/issues/new")
     await page.fill('input[name="title"]', title)
     await page.fill('textarea[name="content"]', body)
     await page.click('button.ui.primary.button:has-text("Create Issue")')
-    await page.wait_for_url(re.compile(rf"{re.escape(base_url)}/{username}/{repo}/issues/\d+"))
+    await page.wait_for_url(
+        re.compile(rf"{re.escape(settings.GITEA_HOST)}/{username}/{repo}/issues/\d+")
+    )
     return page.url
 
 
@@ -154,12 +149,11 @@ async def _wait_for_bot_response(
 @pytest.mark.asyncio
 async def test_admin_flow_login_and_token(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test admin login and verify access token in user settings."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Verify dashboard - Gitea uses menu with aria-label containing "Profile and Settings"
     await expect(page.locator("[role='menu'][aria-label*='Profile and Settings']")).to_be_visible(
@@ -167,7 +161,7 @@ async def test_admin_flow_login_and_token(
     )
 
     # Check applications settings for access token
-    await page.goto(f"{gitea_base_url}/user/settings/applications")
+    await page.goto(f"{settings.GITEA_HOST}/user/settings/applications")
     await expect(page.locator("text=Manage Access Tokens")).to_be_visible(timeout=10000)
 
     # Token name includes timestamp, so check for prefix
@@ -178,15 +172,14 @@ async def test_admin_flow_login_and_token(
 @pytest.mark.asyncio
 async def test_admin_flow_repository_and_webhook(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test demo repository settings and verify webhook is configured."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Navigate to demo repository settings hooks page
-    await page.goto(f"{gitea_base_url}/{username}/{DEMO_REPO}/settings/hooks")
+    await page.goto(f"{settings.GITEA_HOST}/{username}/{DEMO_REPO}/settings/hooks")
     await expect(page.locator('a:has-text("Webhooks")').first).to_be_visible(timeout=10000)
 
     # Verify webhook exists and is active
@@ -197,21 +190,19 @@ async def test_admin_flow_repository_and_webhook(
 @pytest.mark.asyncio
 async def test_admin_flow_issue_trigger(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test creating an issue and posting /ai propose command."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Navigate to repo issues
-    await page.goto(f"{gitea_base_url}/{username}/{DEMO_REPO}/issues")
+    await page.goto(f"{settings.GITEA_HOST}/{username}/{DEMO_REPO}/issues")
     await expect(page.locator('a:has-text("Issues")').first).to_be_visible(timeout=10000)
 
     # Create a test issue
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "Test Issue for AI Orchestra",
@@ -233,17 +224,15 @@ async def test_admin_flow_issue_trigger(
 @pytest.mark.asyncio
 async def test_role_architect_commands(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test architect role commands in issues."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Create issue for architect
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Architect] Design user authentication system",
@@ -262,17 +251,15 @@ async def test_role_architect_commands(
 @pytest.mark.asyncio
 async def test_role_coder_commands(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test coder role commands in issues."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Create issue for coder
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Coder] Implement login API",
@@ -290,22 +277,20 @@ async def test_role_coder_commands(
 @pytest.mark.asyncio
 async def test_role_reviewer_commands(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test reviewer role commands in pull requests."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Navigate to pull requests
-    await page.goto(f"{gitea_base_url}/{username}/{DEMO_REPO}/pulls")
+    await page.goto(f"{settings.GITEA_HOST}/{username}/{DEMO_REPO}/pulls")
     await expect(page.locator('a:has-text("Pull Requests")').first).to_be_visible(timeout=10000)
 
     # Create a PR for testing (or use existing)
     # For now, test on an issue with reviewer triggers
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Reviewer] Code review request",
@@ -322,16 +307,14 @@ async def test_role_reviewer_commands(
 @pytest.mark.asyncio
 async def test_role_security_commands(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test security role commands in issues."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Security] Security audit request",
@@ -348,16 +331,14 @@ async def test_role_security_commands(
 @pytest.mark.asyncio
 async def test_role_devops_commands(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test devops role commands in issues."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[DevOps] CI/CD pipeline setup",
@@ -374,16 +355,14 @@ async def test_role_devops_commands(
 @pytest.mark.asyncio
 async def test_general_triggers(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test general trigger commands."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[General] Help request",
@@ -400,16 +379,14 @@ async def test_general_triggers(
 @pytest.mark.asyncio
 async def test_mention_triggers_in_issue(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test @mention triggers in issue comments."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Mention] Test mention triggers",
@@ -436,15 +413,14 @@ async def test_mention_triggers_in_issue(
 @pytest.mark.asyncio
 async def test_slash_commands_in_pr(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test slash commands in pull request comments (falls back to issue if no PRs exist)."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Navigate to PRs
-    await page.goto(f"{gitea_base_url}/{username}/{DEMO_REPO}/pulls")
+    await page.goto(f"{settings.GITEA_HOST}/{username}/{DEMO_REPO}/pulls")
     await expect(page.locator("nav").get_by_role("link", name="Pull Requests")).to_be_visible(
         timeout=10000
     )
@@ -462,7 +438,6 @@ async def test_slash_commands_in_pr(
         # Fallback to issue for testing
         pr_url = await _create_issue(
             page,
-            gitea_base_url,
             username,
             DEMO_REPO,
             "[PR Simulation] Test PR commands",
@@ -489,15 +464,14 @@ async def test_slash_commands_in_pr(
 @pytest.mark.asyncio
 async def test_webhook_delivery_verification(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Verify webhook delivery in repository settings."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Go to webhook settings
-    await page.goto(f"{gitea_base_url}/{username}/{DEMO_REPO}/settings/hooks")
+    await page.goto(f"{settings.GITEA_HOST}/{username}/{DEMO_REPO}/settings/hooks")
 
     # Click on webhook to see delivery history
     webhook_link = page.locator('a:has-text("ai-orchestra"), a:has-text("webhook")').first
@@ -516,17 +490,15 @@ async def test_webhook_delivery_verification(
 @pytest.mark.asyncio
 async def test_issue_workflow_full_cycle(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test full issue workflow: create -> trigger -> verify response."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # Create issue
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Full Cycle] Test complete workflow",
@@ -564,16 +536,14 @@ async def test_issue_workflow_full_cycle(
 @pytest.mark.asyncio
 async def test_multiple_role_interaction(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test multiple roles interacting on the same issue."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Multi-Role] Multi-role collaboration test",
@@ -597,16 +567,14 @@ async def test_multiple_role_interaction(
 @pytest.mark.asyncio
 async def test_help_command_shows_available_commands(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test that /help command shows available commands."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Help] Test help command",
@@ -624,19 +592,17 @@ async def test_help_command_shows_available_commands(
 @pytest.mark.asyncio
 async def test_bot_user_comments_ignored(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
 ) -> None:
     """Test that comments from bot users are handled correctly."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     # This test verifies the webhook handler ignores bot users
     # We can't easily simulate a bot user in browser, but we can verify
     # the trigger extraction logic works for non-bot users
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         "[Bot Test] Verify non-bot triggers work",
@@ -654,18 +620,16 @@ async def test_bot_user_comments_ignored(
 @pytest.mark.parametrize("role,triggers", list(ROLE_TRIGGERS.items()))
 async def test_all_role_triggers_parametrized(
     page: Page,
-    gitea_base_url: str,
     admin_credentials: tuple[str, str],
     role: str,
     triggers: list[str],
 ) -> None:
     """Parametrized test for all role triggers."""
     username, password = admin_credentials
-    await _login(page, gitea_base_url, username, password)
+    await _login(page, username, password)
 
     issue_url = await _create_issue(
         page,
-        gitea_base_url,
         username,
         DEMO_REPO,
         f"[Parametrized] Test {role} triggers",
