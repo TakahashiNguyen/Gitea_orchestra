@@ -234,24 +234,6 @@ jobs:
   e2e-tests:
     name: E2E Tests
     runs-on: ubuntu-latest
-    services:
-      gitea:
-        image: gitea/gitea:28.4
-        env:
-          GITEA__database__DB_TYPE: sqlite3
-          GITEA__server__ROOT_URL: http://localhost:3000/
-          GITEA__security__INSTALL_LOCK: "true"
-          # Deterministic first-user bootstrap: open registration, no email/captcha gates
-          GITEA__service__REGISTER_ENABLED: "true"
-          GITEA__service__REGISTER_EMAIL_CONFIRM: "false"
-          GITEA__service__REGISTER_CAPTCHA_ENABLED: "false"
-        ports:
-          - 3000:3000
-        options: >-
-          --health-cmd "wget -q -O /dev/null http://localhost:3000/api/healthz || exit 1"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 12
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -270,6 +252,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install .[dev]
+
+      - name: Start docker compose services (Gitea, Redis, Runner)
+        run: |
+          docker compose up -d --build
+          # Wait for services to be healthy
+          for i in {1..60}; do
+            if docker compose ps --format json | grep -q '"Health":"healthy"'; then
+              echo "Services healthy"
+              break
+            fi
+            sleep 5
+          done
 
       - name: Install headless Chromium
         run: python -m playwright install --with-deps chromium
