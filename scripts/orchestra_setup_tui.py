@@ -25,23 +25,27 @@ Any value can be passed as a CLI param to skip the matching prompt, including
 
 from __future__ import annotations
 
-import argparse  # noqa: F401  (re-exported for tests)
 import asyncio
 import sys
 from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    import argparse
 
 # Allow both `python scripts/orchestra_setup_tui.py` (sys.path[0]=scripts) and
 # `import scripts.orchestra_setup_tui` (project root on path) to find the tui package.
+# The sys.path modification must come before local imports to avoid E402.
 PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.tui.config import TuiConfig, collect_config, parse_args
-from scripts.tui.docker import DockerManager
-from scripts.tui.env import EnvManager
-from scripts.tui.gitea import GiteaBootstrap
-from scripts.tui.runner import RunnerManager
+# Local imports after sys.path modification (E402 is expected here)
+from scripts.tui.config import TuiConfig, collect_config, parse_args  # noqa: E402
+from scripts.tui.docker import DockerManager  # noqa: E402
+from scripts.tui.env import EnvManager  # noqa: E402
+from scripts.tui.gitea import GiteaBootstrap  # noqa: E402
+from scripts.tui.runner import RunnerManager  # noqa: E402
 
 GITEA_SERVICE = "gitea"
 RUNNER_SERVICE = "ai-orchestra-runner"
