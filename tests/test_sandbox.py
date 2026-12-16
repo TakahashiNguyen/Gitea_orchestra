@@ -326,6 +326,11 @@ class TestSandboxExecutor:
 
                             assert result.success is False
                             assert result.error == "error"
+                            mock_prepare.assert_called_once()
+                            mock_generate.assert_called_once()
+                            mock_script.assert_called_once()
+                            mock_run.assert_called_once()
+                            mock_cleanup.assert_called_once()
 
 
 class TestSandboxCleanup:

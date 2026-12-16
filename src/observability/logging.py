@@ -117,7 +117,7 @@ def get_logger(name: str) -> BoundLogger:
     Returns:
         Configured structlog BoundLogger instance.
     """
-    return structlog.get_logger(name)  # type: ignore[no-any-return]
+    return structlog.get_logger(name)  # type: ignore[no-any-return]  # structlog returns Any
 
 
 # Initialize logging on module import

@@ -21,7 +21,7 @@ def get_gitea_host() -> str:
         # Replace 0.0.0.0 with localhost for browser access
         if host_port.startswith("0.0.0.0:"):
             host_port = host_port.replace("0.0.0.0:", "localhost:")
-        return f"http://{host_port}"  # noqa: TRY300
+        return f"http://{host_port}"
     except Exception:
         return settings.gitea_host
 

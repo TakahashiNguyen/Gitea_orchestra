@@ -73,11 +73,10 @@ def setup_tracing(
 
     # Auto-instrument libraries
     try:
-        # 0.67b1 instrumentation ships no type stubs; ignores keep mypy strict clean
-        FastAPIInstrumentor().instrument()  # type: ignore[no-untyped-call]
-        HTTPXClientInstrumentor().instrument()  # type: ignore[no-untyped-call]
-        RedisInstrumentor().instrument()  # type: ignore[no-untyped-call]
-        LoggingInstrumentor().instrument(set_logging_format=True)  # type: ignore[no-untyped-call]
+        FastAPIInstrumentor().instrument()  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
+        HTTPXClientInstrumentor().instrument()  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
+        RedisInstrumentor().instrument()  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
+        LoggingInstrumentor().instrument(set_logging_format=True)  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
         structlog.get_logger(__name__).info("Auto-instrumentation enabled")
     except Exception as e:
         structlog.get_logger(__name__).warning(
