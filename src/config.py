@@ -126,6 +126,21 @@ class Settings(BaseSettings):
             description="Gitea root URL (must be valid HTTP/HTTPS URL with trailing slash)",
         ),
     ]
+    GITEA_HOST: Annotated[
+        str,
+        Field(
+            default="http://localhost:3000",
+            description="Gitea host URL for E2E tests (no trailing slash)",
+        ),
+    ]
+    GITEA_ADMIN_USER: Annotated[
+        str,
+        Field(default="gitea_admin", description="Gitea admin username for E2E tests"),
+    ]
+    GITEA_ADMIN_PASSWORD: Annotated[
+        str,
+        Field(default="gitea_admin_password", description="Gitea admin password for E2E tests"),
+    ]
     GITEA_TOKEN: Annotated[
         str,
         Field(

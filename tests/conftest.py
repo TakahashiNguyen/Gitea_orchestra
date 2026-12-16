@@ -83,27 +83,27 @@ async def page(context: BrowserContext) -> AsyncGenerator[Page, None]:
 async def gitea_page(page: Page) -> AsyncGenerator[Page, None]:
     """Page logged into Gitea."""
     # Navigate to Gitea
-    await page.goto(f"{settings.gitea_host}/user/login")
+    await page.goto(f"{settings.GITEA_HOST}/user/login")
 
     # Wait for login form
     await page.wait_for_selector("#user_name", state="visible")
 
     # Fill login form (password field has id="password")
-    await page.fill("#user_name", settings.gitea_admin_user)
-    await page.fill("#password", settings.gitea_admin_password)
+    await page.fill("#user_name", settings.GITEA_ADMIN_USER)
+    await page.fill("#password", settings.GITEA_ADMIN_PASSWORD)
 
     # Submit - use text selector
     await page.click('button:has-text("Sign In")')
 
     # Wait for redirect - handle forced password change on first login
-    await page.wait_for_url(f"{settings.gitea_host}/**", wait_until="domcontentloaded")
+    await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
 
     # If forced to change password, fill the form and submit
     if "/user/settings/change_password" in page.url:
-        await page.fill('input[name="password"]', settings.gitea_admin_password)
-        await page.fill('input[name="retype"]', settings.gitea_admin_password)
+        await page.fill('input[name="password"]', settings.GITEA_ADMIN_PASSWORD)
+        await page.fill('input[name="retype"]', settings.GITEA_ADMIN_PASSWORD)
         await page.click('button:has-text("Update Password")')
-        await page.wait_for_url(f"{settings.gitea_host}/**", wait_until="domcontentloaded")
+        await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
 
     yield page
 
@@ -250,7 +250,7 @@ def webhook_headers_raw() -> callable:
 @pytest.fixture
 def gitea_base_url() -> str:
     """Gitea base URL for API calls."""
-    return settings.gitea_host
+    return settings.GITEA_HOST
 
 
 @pytest.fixture
