@@ -73,28 +73,10 @@ warn_redundant_casts = true
 warn_unused_configs = true
 ignore_missing_imports = false
 show_error_codes = true
-# explicit_package_bases breaks Settings() call in config.py
-# and exclude lists don't work reliably with it
-# Exclude only modules with PEP 420 namespace package conflicts (same module name in different packages)
-# Models conflict: src/webhook/models.py + src/gitea_client/models.py + src/gitea_orchestra/models.py + src/orchestra/state/models.py + src/orchestra/router/models.py
-# Config conflict: src/config.py + src/gitea_orchestra/config.py
-exclude = [
-    # PEP 420 namespace packages with duplicate module names
-    "src/gitea_orchestra",
-    "src/gitea_client",
-    "src/orchestra",
-    "src/observability",
-    "src/skills",
-    "src/webhook",
-    # Settings() call without kwargs (all fields have defaults)
-    "src/config.py",
-    # Runtime stubs
-    "src/orchestra/models/claude_code.py",
-]
-
-[[tool.mypy.overrides]]
-module = "claude_agent_sdk"
-ignore_missing_imports = true
+pretty = true
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+explicit_package_bases = true
 
 [tool.ruff]
 target-version = "py312"
@@ -124,7 +106,6 @@ ban-relative-imports = "all"
     "B017",
     "SIM117",
     "PLR0913", "PLR0917",
-    "E402",
     "E501",
     "TRY300",
     "I001",
