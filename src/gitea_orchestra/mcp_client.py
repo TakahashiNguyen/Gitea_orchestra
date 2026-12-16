@@ -1,5 +1,7 @@
 """MCP Gitea client wrapper using Anthropic SDK."""
 
+from __future__ import annotations
+
 import json
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -112,7 +114,7 @@ class GiteaMCPClient:
         self._anthropic = AsyncAnthropic(api_key=settings.anthropic_api_key)
 
     @asynccontextmanager
-    async def connect(self) -> "AsyncGenerator[GiteaMCPClient, None]":
+    async def connect(self) -> AsyncGenerator[GiteaMCPClient, None]:
         """Connect to the Gitea MCP server using config from .mcp.json."""
         server_params = _get_gitea_mcp_params()
 
@@ -154,7 +156,7 @@ class GiteaMCPClient:
                 return MCPToolResult(success=False, error=f"Tool {tool_name} not found")
 
             # Call the tool
-            result = await tool(arguments)
+            result = await tool.call(arguments)
             return MCPToolResult(success=True, data=result)
 
         except Exception as e:
@@ -296,16 +298,22 @@ class GiteaMCPClient:
 
     def parse_issue(self, data: dict[str, object]) -> Issue:
         """Parse MCP issue data into Issue model."""
+        # Safe navigation for potentially None nested dicts from MCP
+        labels: list[dict[str, object]] = data.get("labels") or []  # type: ignore[assignment]
+        assignees: list[dict[str, object]] = data.get("assignees") or []  # type: ignore[assignment]
+        user: dict[str, object] = data.get("user") or {}  # type: ignore[assignment]
+        repository: dict[str, object] = data.get("repository") or {}  # type: ignore[assignment]
+
         return Issue(
             id=data.get("id", 0),
             number=data.get("number", 0),
             title=data.get("title", ""),
             body=data.get("body"),
             state=IssueState(str(data.get("state", "open"))),
-            labels=[lbl.get("name", "") for lbl in data.get("labels", [])],  # type: ignore[attr-defined]  # MCP dynamic structure
-            assignees=[assignee.get("login", "") for assignee in data.get("assignees", [])],  # type: ignore[attr-defined]  # MCP dynamic structure
-            author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
-            repository=data.get("repository", {}).get("full_name", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
+            labels=[lbl.get("name", "") for lbl in labels],
+            assignees=[assignee.get("login", "") for assignee in assignees],
+            author=user.get("login", ""),
+            repository=repository.get("full_name", ""),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
             url=data.get("html_url", ""),
@@ -313,16 +321,22 @@ class GiteaMCPClient:
 
     def parse_pull_request(self, data: dict[str, object]) -> PullRequest:
         """Parse MCP PR data into PullRequest model."""
+        # Safe navigation for potentially None nested dicts from MCP
+        head: dict[str, object] = data.get("head") or {}  # type: ignore[assignment]
+        base: dict[str, object] = data.get("base") or {}  # type: ignore[assignment]
+        user: dict[str, object] = data.get("user") or {}  # type: ignore[assignment]
+        base_repo: dict[str, object] = base.get("repo") or {}  # type: ignore[assignment]
+
         return PullRequest(
             id=data.get("id", 0),
             number=data.get("number", 0),
             title=data.get("title", ""),
             body=data.get("body"),
             state=PRState(str(data.get("state", "open"))),
-            head_branch=data.get("head", {}).get("ref", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
-            base_branch=data.get("base", {}).get("ref", "main"),  # type: ignore[attr-defined]  # MCP dynamic structure
-            author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
-            repository=data.get("base", {}).get("repo", {}).get("full_name", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
+            head_branch=head.get("ref", ""),
+            base_branch=base.get("ref", "main"),
+            author=user.get("login", ""),
+            repository=base_repo.get("full_name", ""),
             created_at=data.get("created_at", ""),
             updated_at=data.get("updated_at", ""),
             merged_at=data.get("merged_at"),

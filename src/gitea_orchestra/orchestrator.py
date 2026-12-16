@@ -1,14 +1,18 @@
 """Orchestrator for continuous issue monitoring and PR creation."""
 
+from __future__ import annotations
+
 import asyncio
 import contextlib
 import signal
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from src.gitea_orchestra.agent import GiteaOrchestraAgent
 from src.gitea_orchestra.config import settings
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
-from src.gitea_orchestra.models import AgentAction, Issue
+
+if TYPE_CHECKING:
+    from src.gitea_orchestra.models import AgentAction, Issue
 
 
 class GiteaOrchestrator:

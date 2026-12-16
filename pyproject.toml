@@ -62,9 +62,6 @@ dev = [
 where = ["src"]
 include = ["src*"]
 
-[tool.setuptools.package-data]
-"gitea_orchestra" = ["py.typed"]
-
 [tool.mypy]
 strict = true
 disallow_untyped_defs = true

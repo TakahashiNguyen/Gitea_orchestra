@@ -271,13 +271,19 @@ class TestSandboxExecutor:
     @pytest.mark.asyncio
     async def test_executor_execute(self, executor, sample_proposal, sample_state):
         """Test executing a proposal."""
-        with patch.object(executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock):
-            with patch.object(executor.plan_generator, "generate", return_value=[{"step": "test"}]):
+        with patch.object(
+            executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock
+        ) as mock_prepare:
+            with patch.object(
+                executor.plan_generator, "generate", return_value=[{"step": "test"}]
+            ) as mock_generate:
                 with patch.object(
                     executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
-                ):
+                ) as mock_script:
                     with patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run:
-                        with patch.object(executor.cleanup, "cleanup", new_callable=AsyncMock):
+                        with patch.object(
+                            executor.cleanup, "cleanup", new_callable=AsyncMock
+                        ) as mock_cleanup:
                             mock_run.return_value = MagicMock(
                                 success=True, output="output", error=None
                             )
@@ -288,18 +294,28 @@ class TestSandboxExecutor:
 
                             assert result.success is True
                             assert result.output == "output"
+                            mock_prepare.assert_called_once()
+                            mock_generate.assert_called_once()
+                            mock_script.assert_called_once()
                             mock_run.assert_called_once()
+                            mock_cleanup.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_executor_execute_failure(self, executor, sample_proposal, sample_state):
         """Test executing a proposal with failure."""
-        with patch.object(executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock):
-            with patch.object(executor.plan_generator, "generate", return_value=[{"step": "test"}]):
+        with patch.object(
+            executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock
+        ) as mock_prepare:
+            with patch.object(
+                executor.plan_generator, "generate", return_value=[{"step": "test"}]
+            ) as mock_generate:
                 with patch.object(
                     executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
-                ):
+                ) as mock_script:
                     with patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run:
-                        with patch.object(executor.cleanup, "cleanup", new_callable=AsyncMock):
+                        with patch.object(
+                            executor.cleanup, "cleanup", new_callable=AsyncMock
+                        ) as mock_cleanup:
                             mock_run.return_value = MagicMock(
                                 success=False, output="", error="error"
                             )
@@ -310,6 +326,11 @@ class TestSandboxExecutor:
 
                             assert result.success is False
                             assert result.error == "error"
+                            mock_prepare.assert_called_once()
+                            mock_generate.assert_called_once()
+                            mock_script.assert_called_once()
+                            mock_run.assert_called_once()
+                            mock_cleanup.assert_called_once()
 
 
 class TestSandboxCleanup:

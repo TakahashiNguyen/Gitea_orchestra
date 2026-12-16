@@ -341,7 +341,7 @@ class GiteaClient:
             Repository data as dictionary.
         """
         response = await self._request("GET", f"/api/v1/repos/{owner}/{repo}")
-        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any  # type: ignore[no-any-return]  # httpx Response.json() returns Any
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def list_repos(self, owner: str) -> list[dict[str, Any]]:
         """List repositories for an owner.
@@ -353,7 +353,7 @@ class GiteaClient:
             List of repository data dictionaries.
         """
         response = await self._request("GET", f"/api/v1/users/{owner}/repos")
-        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any  # type: ignore[no-any-return]  # httpx Response.json() returns Any
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     # Issue operations
     async def get_issue(self, owner: str, repo: str, issue_number: int) -> dict[str, Any]:
