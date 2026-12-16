@@ -225,13 +225,14 @@ def webhook_headers() -> callable:
     """Generate webhook headers with valid HMAC signature for a given payload."""
 
     def _headers(payload: dict) -> dict[str, str]:
+        # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no "sha256=" prefix).
         # Use the same secret as in CI env (GITEA_WEBHOOK_SECRET)
         secret = "test-webhook-secret-32-chars-long"
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
         return {
-            "X-Gitea-Signature": f"sha256={signature}",
+            "X-Gitea-Signature": signature,
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }

@@ -53,22 +53,11 @@ async def verify_webhook_signature(
             detail="Missing webhook signature",
         )
 
-    # Parse signature
-    try:
-        algo, signature = x_gitea_signature.split("=", 1)
-    except ValueError:
-        logger.warning("Invalid signature format")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid signature format",
-        ) from None
-
-    if algo != _SIGNATURE_ALGORITHM:
-        logger.warning("Unsupported signature algorithm", algorithm=algo)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Unsupported signature algorithm",
-        )
+    # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no prefix).
+    # X-Hub-Signature-256 uses "sha256=" prefix but we prefer X-Gitea-Signature.
+    signature = x_gitea_signature.strip()
+    if signature.startswith("sha256="):
+        signature = signature.split("=", 1)[1]
 
     # Compute expected signature
     expected_signature = hmac.new(

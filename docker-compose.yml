@@ -18,8 +18,9 @@ services:
       - GITEA__webhook__SKIP_TLS_VERIFY=true
       - GITEA__webhook__DELIVER_TIMEOUT=10
       - GITEA__webhook__PROXY_URL=
-      - GITEA__security__ALLOWED_HOST_LIST=*
+      - GITEA__security__ALLOWED_HOST_LIST=private,ai-orchestra-runner
       - GITEA__security__EGRESS_MODE=lax
+      - GITEA__webhook__ALLOWED_HOST_LIST=private,ai-orchestra-runner
       - GITEA__security__INSTALL_LOCK=true
       - GITEA__security__SECRET_KEY=${GITEA_SECRET_KEY}
       - GITEA__security__INTERNAL_TOKEN=${GITEA_INTERNAL_TOKEN}
