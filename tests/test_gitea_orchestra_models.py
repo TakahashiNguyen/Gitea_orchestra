@@ -233,7 +233,9 @@ class TestAgentAction:
         """Test agent action with different types."""
         actions = [
             AgentAction(type="comment", payload={"comment": "Test"}, reasoning="Adding comment"),
-            AgentAction(type="create_branch", payload={"branch": "feature"}, reasoning="Creating branch"),
+            AgentAction(
+                type="create_branch", payload={"branch": "feature"}, reasoning="Creating branch"
+            ),
             AgentAction(type="close_issue", payload={}, reasoning="Closing issue"),
         ]
 
