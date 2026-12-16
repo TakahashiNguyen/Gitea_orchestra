@@ -1,4 +1,6 @@
-"""Tests for sandbox module."""
+"""
+Tests for sandbox module.
+"""
 
 import tempfile
 from pathlib import Path
@@ -6,14 +8,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.orchestra.sandbox.cleanup import SandboxCleanup
+from src.orchestra.sandbox.executor import SandboxExecutor as BaseSandboxExecutor
 from src.orchestra.sandbox.main_executor import SandboxExecutor
 from src.orchestra.sandbox.plan import ExecutionPlanGenerator
-from src.orchestra.sandbox.runner import SandboxRunner
 from src.orchestra.sandbox.script_generator import ExecutionScriptGenerator
+from src.orchestra.sandbox.runner import SandboxRunner
+from src.orchestra.sandbox.cleanup import SandboxCleanup
+from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
-from src.webhook.models import Issue, IssuesPayload, Repository, User
+from src.webhook.models import IssuesPayload, Issue, Repository, User, Label
 
 
 class TestExecutionPlanGenerator:
@@ -267,42 +271,66 @@ class TestSandboxExecutor:
     @pytest.mark.asyncio
     async def test_executor_execute(self, executor, sample_proposal, sample_state):
         """Test executing a proposal."""
-        with (
-            patch.object(executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock),
-            patch.object(executor.plan_generator, "generate", return_value=[{"step": "test"}]),
-            patch.object(
-                executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
-            ),
-            patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run,
-            patch.object(executor.cleanup, "cleanup", new_callable=AsyncMock) as mock_cleanup,
-        ):
-            mock_run.return_value = MagicMock(success=True, output="output", error=None)
+        with patch.object(
+            executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock
+        ) as mock_prepare:
+            with patch.object(
+                executor.plan_generator, "generate", return_value=[{"step": "test"}]
+            ) as mock_generate:
+                with patch.object(
+                    executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
+                ) as mock_script:
+                    with patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run:
+                        with patch.object(
+                            executor.cleanup, "cleanup", new_callable=AsyncMock
+                        ) as mock_cleanup:
+                            mock_run.return_value = MagicMock(
+                                success=True, output="output", error=None
+                            )
 
-            result = await executor.execute(sample_proposal, sample_state, dry_run=False)
+                            result = await executor.execute(
+                                sample_proposal, sample_state, dry_run=False
+                            )
 
-            assert result.success is True
-            assert result.output == "output"
-            mock_run.assert_called_once()
-            mock_cleanup.assert_called_once()
+                            assert result.success is True
+                            assert result.output == "output"
+                            mock_prepare.assert_called_once()
+                            mock_generate.assert_called_once()
+                            mock_script.assert_called_once()
+                            mock_run.assert_called_once()
+                            mock_cleanup.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_executor_execute_failure(self, executor, sample_proposal, sample_state):
         """Test executing a proposal with failure."""
-        with (
-            patch.object(executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock),
-            patch.object(executor.plan_generator, "generate", return_value=[{"step": "test"}]),
-            patch.object(
-                executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
-            ),
-            patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run,
-            patch.object(executor.cleanup, "cleanup", new_callable=AsyncMock),
-        ):
-            mock_run.return_value = MagicMock(success=False, output="", error="error")
+        with patch.object(
+            executor.base_executor, "_prepare_sandbox", new_callable=AsyncMock
+        ) as mock_prepare:
+            with patch.object(
+                executor.plan_generator, "generate", return_value=[{"step": "test"}]
+            ) as mock_generate:
+                with patch.object(
+                    executor.script_generator, "generate", return_value="#!/bin/bash\necho test"
+                ) as mock_script:
+                    with patch.object(executor.runner, "run", new_callable=AsyncMock) as mock_run:
+                        with patch.object(
+                            executor.cleanup, "cleanup", new_callable=AsyncMock
+                        ) as mock_cleanup:
+                            mock_run.return_value = MagicMock(
+                                success=False, output="", error="error"
+                            )
 
-            result = await executor.execute(sample_proposal, sample_state, dry_run=False)
+                            result = await executor.execute(
+                                sample_proposal, sample_state, dry_run=False
+                            )
 
-            assert result.success is False
-            assert result.error == "error"
+                            assert result.success is False
+                            assert result.error == "error"
+                            mock_prepare.assert_called_once()
+                            mock_generate.assert_called_once()
+                            mock_script.assert_called_once()
+                            mock_run.assert_called_once()
+                            mock_cleanup.assert_called_once()
 
 
 class TestSandboxCleanup:

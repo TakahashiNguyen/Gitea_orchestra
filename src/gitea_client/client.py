@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 # Type alias for httpx request keyword arguments
-RequestKwargs = dict[str, Any]
+RequestKwargs = dict[str, object]
 
 logger = get_logger(__name__)
 
@@ -308,7 +308,7 @@ class GiteaClient:
         """
         url = urljoin(self.base_url + "/", path.lstrip("/"))
         try:
-            response = await self.client.request(method, url, **kwargs)  # type: ignore[arg-type]
+            response = await self.client.request(method, url, **kwargs)  # type: ignore[arg-type]  # httpx dynamic kwargs signature mismatch
             response.raise_for_status()
         except httpx.HTTPStatusError as e:
             logger.exception(
@@ -341,7 +341,7 @@ class GiteaClient:
             Repository data as dictionary.
         """
         response = await self._request("GET", f"/api/v1/repos/{owner}/{repo}")
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def list_repos(self, owner: str) -> list[dict[str, Any]]:
         """List repositories for an owner.
@@ -353,7 +353,7 @@ class GiteaClient:
             List of repository data dictionaries.
         """
         response = await self._request("GET", f"/api/v1/users/{owner}/repos")
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     # Issue operations
     async def get_issue(self, owner: str, repo: str, issue_number: int) -> dict[str, Any]:
@@ -368,7 +368,7 @@ class GiteaClient:
             Issue data as dictionary.
         """
         response = await self._request("GET", f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}")
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def list_issues(
         self,
@@ -394,7 +394,7 @@ class GiteaClient:
             f"/api/v1/repos/{params.owner}/{params.repo}/issues",
             params=query_params,
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def create_issue(
         self,
@@ -421,7 +421,7 @@ class GiteaClient:
             f"/api/v1/repos/{params.owner}/{params.repo}/issues",
             json=json_data,
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def list_issue_comments(
         self,
@@ -443,7 +443,7 @@ class GiteaClient:
             "GET",
             f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}/comments",
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def create_issue_comment(
         self,
@@ -468,7 +468,7 @@ class GiteaClient:
             f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}/comments",
             json={"body": body},
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def edit_issue_comment(
         self,
@@ -493,7 +493,7 @@ class GiteaClient:
             f"/api/v1/repos/{owner}/{repo}/issues/comments/{comment_id}",
             json={"body": body},
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def delete_issue_comment(
         self,
@@ -562,7 +562,7 @@ class GiteaClient:
             Pull request data.
         """
         response = await self._request("GET", f"/api/v1/repos/{owner}/{repo}/pulls/{pr_number}")
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def list_prs(
         self,
@@ -582,7 +582,7 @@ class GiteaClient:
             f"/api/v1/repos/{params.owner}/{params.repo}/pulls",
             params=query_params,
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def get_pr_diff(self, owner: str, repo: str, pr_number: int) -> str:
         """Get pull request diff.
@@ -622,7 +622,7 @@ class GiteaClient:
             "GET",
             f"/api/v1/repos/{owner}/{repo}/pulls/{pr_number}/files",
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def create_pr_comment(
         self,
@@ -647,7 +647,7 @@ class GiteaClient:
             f"/api/v1/repos/{owner}/{repo}/pulls/{pr_number}/comments",
             json={"body": body},
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def list_pr_comments(
         self,
@@ -688,7 +688,7 @@ class GiteaClient:
             f"/api/v1/repos/{params.owner}/{params.repo}/pulls/{params.pr_number}/reviews",
             json={"body": params.body, "event": params.event},
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     # Git operations
     async def get_file_content(
@@ -714,7 +714,7 @@ class GiteaClient:
             f"/api/v1/repos/{owner}/{repo}/contents/{filepath}",
             params={"ref": ref},
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def get_repo_tree(
         self,
@@ -739,7 +739,7 @@ class GiteaClient:
             f"/api/v1/repos/{owner}/{repo}/git/trees/{ref}",
             params={"recursive": str(recursive).lower()},
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def create_file(
         self,
@@ -762,7 +762,7 @@ class GiteaClient:
                 "branch": params.branch,
             },
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def update_file(
         self,
@@ -786,7 +786,7 @@ class GiteaClient:
                 "branch": params.branch,
             },
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def delete_file(
         self,
@@ -809,7 +809,7 @@ class GiteaClient:
                 "branch": params.branch,
             },
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     # Branch operations
     async def create_branch(
@@ -847,7 +847,7 @@ class GiteaClient:
                 "sha": sha,
             },
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     # Webhook operations
     async def create_webhook(
@@ -876,7 +876,7 @@ class GiteaClient:
                 "active": True,
             },
         )
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def list_webhooks(self, owner: str, repo: str) -> list[dict[str, Any]]:
         """List webhooks for a repository.
@@ -889,7 +889,7 @@ class GiteaClient:
             List of webhook data.
         """
         response = await self._request("GET", f"/api/v1/repos/{owner}/{repo}/hooks")
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def delete_webhook(self, owner: str, repo: str, hook_id: int) -> None:
         """Delete a webhook.
@@ -909,7 +909,7 @@ class GiteaClient:
             User data.
         """
         response = await self._request("GET", "/api/v1/user")
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def get_user(self, username: str) -> dict[str, Any]:
         """Get user by username.
@@ -921,7 +921,7 @@ class GiteaClient:
             User data.
         """
         response = await self._request("GET", f"/api/v1/users/{username}")
-        return response.json()  # type: ignore[no-any-return]
+        return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
 
     async def create_pull_request(  # noqa: PLR0913, PLR0917
         self,

@@ -11,11 +11,11 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
-from src.orchestra.state.agent_output import AgentOutput
-from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.execution_result import ExecutionResult
-from src.orchestra.state.solution_proposal import SolutionProposal
-from src.webhook.models import AnyPayload
+from src.orchestra.state.agent_output import AgentOutput  # noqa: TC001  # required at runtime by Pydantic v2
+from src.orchestra.state.agent_role import AgentRole  # noqa: TC001  # required at runtime by Pydantic v2
+from src.orchestra.state.execution_result import ExecutionResult  # noqa: TC001  # required at runtime by Pydantic v2
+from src.orchestra.state.solution_proposal import SolutionProposal  # noqa: TC001  # required at runtime by Pydantic v2
+from src.webhook.models import AnyPayload  # noqa: TC001  # required at runtime by Pydantic v2
 
 
 class ThinkingLogEntry(BaseModel):

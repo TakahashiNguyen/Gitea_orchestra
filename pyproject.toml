@@ -71,26 +71,12 @@ warn_unused_ignores = true
 no_implicit_optional = true
 warn_redundant_casts = true
 warn_unused_configs = true
-# claude-agent-sdk is optional and not installed in CI (only used with LLM_MOCK=False).
-# Type checking passes locally (SDK installed) and CI (with ignore_missing_imports).
-ignore_missing_imports = true
+ignore_missing_imports = false
 show_error_codes = true
 pretty = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
 explicit_package_bases = true
-
-[[tool.mypy.overrides]]
-module = [
-    "langgraph.*",
-    "langchain_core.*",
-    "langchain_anthropic.*",
-    "cryptography.*",
-    "prometheus_client.*",
-    "opentelemetry.*",
-    "yaml",
-]
-ignore_missing_imports = true
 
 [tool.ruff]
 target-version = "py312"
@@ -101,27 +87,6 @@ select = [
     "E", "F", "W", "I", "UP", "ANN", "D", "TID", "C4", "B", "SIM", "ARG", "PTH", "ERA", "PL", "TRY", "NPY", "TCH", "RUF",
 ]
 
-ignore = [
-    "D100", "D104", "D107", "ANN101", "ANN102", "TID252", "TRY301",
-]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/*" = ["D100", "D101", "D102", "D103", "D104", "D107", "D200", "D212", "ANN101", "ANN102", "ANN201", "ANN001", "ARG001", "I001", "S101", "F401", "PLR2004", "B017", "F841", "SIM117", "PTH110", "PTH108", "PLC0415", "E501", "PLR0913", "PLR0917", "W292"]
-"tests/**/*.py" = ["E402", "ARG001", "PLC0415", "PLR2004", "PLR0913", "PLR0917", "D107", "D103", "ANN201", "ANN001", "ANN204", "TRY002", "TRY003", "UP006"]
-"tests/e2e/**/*.py" = ["E501"]
-"src/config.py" = ["TID251"]
-# Pydantic resolves field annotations at runtime, so `datetime` must be a
-# runtime import here even though it is only used in annotations (TCH003).
-"src/webhook/models.py" = ["TCH003"]
-# AgentRole used as runtime type annotation in Pydantic model fields (TC001)
-"src/orchestra/state/solution_proposal.py" = ["TCH001"]
-# AgentRole used as runtime type annotation in Pydantic model fields (TC001)
-"src/orchestra/state/agent_output.py" = ["TCH001"]
-# AgentRole used as runtime type annotation in Pydantic model fields (TC001)
-"src/orchestra/state/orchestra_state.py" = ["TCH001"]
-# Webhook processor imports inside function to break circular import
-"src/orchestra/webhook_processor.py" = ["PLC0415"]
-
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
@@ -129,3 +94,21 @@ convention = "google"
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+    "D100", "D101", "D102", "D103", "D104", "D107", "D200", "D212",
+    "ANN001", "ANN101", "ANN102", "ANN201",
+    "ARG001",
+    "S101",
+    "F401",
+    "PLR2004",
+    "B017",
+    "SIM117",
+    "PLR0913", "PLR0917",
+    "E501",
+    "TRY300",
+    "I001",
+    "W292",
+    "PTH110", "PTH108", "PLC0415",
+]

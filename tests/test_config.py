@@ -45,6 +45,7 @@ class TestConfig:
                 "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
                 "ANTHROPIC_API_KEY": "sk-ant-test-key-12345678901234567890",
                 "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
+                "LOG_FORMAT": "json",
             },
             clear=True,
         ):

@@ -439,7 +439,7 @@ def get_skill_loader() -> SkillLoader:
     Returns:
         Global SkillLoader instance.
     """
-    global _skill_loader  # noqa: PLW0603
+    global _skill_loader  # noqa: PLW0603  # singleton pattern
     if _skill_loader is None:
         _skill_loader = SkillLoader()
     return _skill_loader
