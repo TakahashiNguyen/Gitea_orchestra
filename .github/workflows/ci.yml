@@ -517,6 +517,9 @@ jobs:
           echo ""
           echo "=== Testing webhook test endpoint ==="
           docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://ai-orchestra-runner:8080/webhook/test 2>&1 || true
+          echo ""
+          echo "=== Computing expected signature for test payload ==="
+          echo '{"test": "manual"}' | python3 -c "import sys, hmac, hashlib; secret='test-webhook-secret-32-chars-long'; body=sys.stdin.read().encode(); sig=hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(); print('Expected signature:', sig)"
 
       - name: Debug queue workers and internal connectivity
         run: |
@@ -543,6 +546,9 @@ jobs:
           HOOK_ID=$(echo "$HOOK_OUTPUT" | python3 -c "import sys,json; data=json.load(sys.stdin); ids=[h['id'] for h in data if 'orchestra' in h.get('config',{}).get('url','') or 'webhook' in h.get('config',{}).get('url','') or 'ai-orchestra-runner' in h.get('config',{}).get('url','')]; print(ids[0] if ids else '')" 2>/dev/null || echo "")
           if [ -n "$HOOK_ID" ]; then
             echo "Testing webhook delivery for hook ID: $HOOK_ID"
+            # Compute the expected signature for empty body
+            EXPECTED_SIG=$(echo -n "" | python3 -c "import sys, hmac, hashlib; secret='test-webhook-secret-32-chars-long'; body=sys.stdin.read().encode(); sig=hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(); print(sig)")
+            echo "Expected signature for empty body: $EXPECTED_SIG"
             docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data="" --header="Content-Type: application/json" "http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks/$HOOK_ID/test" 2>/dev/null || true
             echo "Waiting 15s for delivery..."
             sleep 15

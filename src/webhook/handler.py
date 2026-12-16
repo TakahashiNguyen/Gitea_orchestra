@@ -91,9 +91,28 @@ async def verify_webhook_signature(
         hashlib.sha256,
     ).hexdigest()
 
+    # Debug logging for signature verification failures
+    logger.info(
+        "Webhook signature verification",
+        received_signature=signature[:16] + "..." if len(signature) > 16 else signature,
+        expected_signature=expected_signature[:16] + "..."
+        if len(expected_signature) > 16
+        else expected_signature,
+        body_length=len(body),
+        body_preview=body[:100].decode("utf-8", errors="replace") if body else "empty",
+        secret_configured=bool(settings.GITEA_WEBHOOK_SECRET),
+        secret_length=len(settings.GITEA_WEBHOOK_SECRET) if settings.GITEA_WEBHOOK_SECRET else 0,
+    )
+
     # Constant-time comparison
     if not hmac.compare_digest(signature, expected_signature):
-        logger.warning("Invalid webhook signature")
+        logger.warning(
+            "Invalid webhook signature - mismatch",
+            received=signature[:32] + "..." if len(signature) > 32 else signature,
+            expected=expected_signature[:32] + "..."
+            if len(expected_signature) > 32
+            else expected_signature,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid webhook signature",
