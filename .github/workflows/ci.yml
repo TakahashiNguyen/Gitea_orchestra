@@ -351,6 +351,7 @@ jobs:
         env:
           GITEA_URL: http://localhost:3000
           RUNNER_URL: http://localhost:8080
+          RUNNER_WEBHOOK_URL: http://ai-orchestra-runner:8080
           GITEA_ADMIN_USER: gitea_admin
           GITEA_ADMIN_PASSWORD: admin123
           GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long

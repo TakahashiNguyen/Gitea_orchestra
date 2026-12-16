@@ -72,6 +72,9 @@ class PRFetchError(E2EError):
 # Configuration from environment
 GITEA_URL: Final[str] = os.getenv("GITEA_URL", "http://localhost:3000")
 RUNNER_URL: Final[str] = os.getenv("RUNNER_URL", "http://localhost:5647")
+# Webhook URL that Gitea (inside container) uses to reach the runner.
+# In docker compose, Gitea must use the internal network name.
+RUNNER_WEBHOOK_URL: Final[str] = os.getenv("RUNNER_WEBHOOK_URL", "http://ai-orchestra-runner:8080")
 ADMIN_USER: Final[str] = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
 ADMIN_PASSWORD: Final[str] = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
 DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
@@ -244,8 +247,8 @@ async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: s
             print("Webhook already registered")
             return
 
-    # Register webhook
-    webhook_url = f"{RUNNER_URL}/webhook/"
+    # Register webhook - use internal network URL so Gitea container can reach runner
+    webhook_url = f"{RUNNER_WEBHOOK_URL}/webhook/"
     resp = await api.post(
         f"/api/v1/repos/{owner}/{repo}/hooks",
         data={
