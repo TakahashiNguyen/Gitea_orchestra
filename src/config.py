@@ -205,18 +205,6 @@ class Settings(BaseSettings):
         int,
         Field(default=30000, description="Playwright default timeout in ms"),
     ]
-    GITEA_HOST: Annotated[
-        str,
-        Field(default="http://localhost:3000", description="Gitea server URL for E2E tests"),
-    ]
-    GITEA_ADMIN_USER: Annotated[
-        str,
-        Field(default="gitea_admin", description="Gitea admin username for tests"),
-    ]
-    GITEA_ADMIN_PASSWORD: Annotated[
-        str,
-        Field(default="gitea_admin", description="Gitea admin password for tests"),
-    ]
 
     # Redis Configuration
     REDIS_URL: Annotated[
@@ -332,20 +320,8 @@ class Settings(BaseSettings):
     ]
 
     # Playwright Configuration (for E2E tests)
-    PLAYWRIGHT_HEADLESS: Annotated[
-        bool,
-        Field(default=True, description="Run Playwright in headless mode"),
-    ]
-    PLAYWRIGHT_TIMEOUT: Annotated[
-        int,
-        Field(default=30000, description="Playwright default timeout in milliseconds"),
-    ]
 
     # Anthropic Configuration
-    ANTHROPIC_BASE_URL: Annotated[
-        str | None,
-        Field(default=None, description="Custom Anthropic API base URL (optional)"),
-    ]
     ANTHROPIC_API_KEY_HELPER: Annotated[
         str | None,
         Field(

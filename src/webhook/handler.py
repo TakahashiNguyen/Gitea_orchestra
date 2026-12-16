@@ -9,8 +9,8 @@ import asyncio
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 from typing import Any
 
 import structlog
@@ -20,8 +20,7 @@ from pydantic import ValidationError
 from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.locks import lock_registry
-from src.orchestra.router import get_supervisor
-from src.orchestra.router import HumanSelectionRequest, resume_human_selection
+from src.orchestra.router import HumanSelectionRequest, get_supervisor, resume_human_selection
 from src.orchestra.webhook_processor import process_webhook_event
 from src.webhook.models import (
     AnyPayload,
@@ -231,6 +230,37 @@ async def _process_webhook_background(params: _WebhookTaskParams) -> None:
             and params.lock_issue is not None
         ):
             lock_registry.release(params.lock_owner, params.lock_repo, params.lock_issue)
+
+
+def extract_repo_info(
+    payload: IssueCommentPayload | PullRequestCommentPayload,
+) -> tuple[str | None, str | None, int | None]:
+    """Extract owner, repo, and issue/PR number from a comment payload.
+
+    Returns (owner, repo, issue_number) where missing fields are None.
+    """
+    owner: str | None = None
+    repo: str | None = None
+    issue_number: int | None = None
+
+    if not payload.repository:
+        return None, None, None
+    repo_owner = payload.repository.owner
+    owner_val = repo_owner.login if isinstance(repo_owner, User) else str(repo_owner)
+    repo_name = payload.repository.name
+
+    if isinstance(payload, IssueCommentPayload):
+        owner, repo = owner_val, repo_name
+        if payload.issue:
+            issue_number = payload.issue.number
+    elif isinstance(payload, PullRequestCommentPayload):
+        owner, repo = owner_val, repo_name
+        if payload.pull_request:
+            issue_number = payload.pull_request.number
+
+    return owner, repo, issue_number
+
+
 def _parse_selection_command(command: str) -> dict[str, Any] | None:
     """Parse a human selection command.
 
@@ -282,7 +312,7 @@ async def _resume_orchestration(
     _delivery_id: str,
     selection: dict[str, Any],
     payload: AnyPayload,
-) -> dict[str, str | None]:
+) -> dict[str, str | bool | None]:
     """Resume orchestration with human selection.
 
     Uses the payload to derive a stable thread_id (issue/PR number)
@@ -319,6 +349,42 @@ async def _resume_orchestration(
             "trigger": selection["action"],
             "note": f"Failed to resume: {e}",
         }
+
+
+async def _handle_selection_command(
+    trigger_command: str,
+    payload: AnyPayload,
+    delivery_id: str,
+    event_type: str,
+) -> dict[str, str | bool | None] | None:
+    """Handle human selection commands (/choose, /execute, /dry-run, /abort, /refine).
+
+    Returns a response dict if the command was handled, None otherwise.
+    """
+    # Check if it's a selection command
+    selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
+    if not any(trigger_command.startswith(cmd) for cmd in selection_commands):
+        return None
+
+    # Parse the selection command and resume the orchestration
+    selection = _parse_selection_command(trigger_command)
+    if not selection:
+        logger.info(
+            "Human selection command received but could not parse",
+            trigger=trigger_command,
+            delivery_id=delivery_id,
+        )
+        return {
+            "status": "accepted",
+            "event_type": event_type,
+            "delivery_id": delivery_id,
+            "trigger": trigger_command,
+            "note": "Selection command parsed but failed to resume",
+        }
+
+    # Call the resume endpoint to continue the LangGraph execution
+    # Pass payload to derive stable thread_id from issue/PR number
+    return await _resume_orchestration(delivery_id, selection, payload)
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
@@ -371,34 +437,17 @@ async def handle_webhook(
 
     # Check for trigger commands in comments
     trigger_command: str | None = None
+    owner: str | None = None
+    repo: str | None = None
+    issue_number: int | None = None
     if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload):
         trigger_command = extract_trigger_command(payload.comment.body)
         if not trigger_command:
             logger.info("No trigger command found in comment", comment_id=payload.comment.id)
             return {"status": "ignored", "reason": "no_trigger"}
 
-    # Extract lock key (owner, repo, issue_number) from payload
-    owner = None
-    repo = None
-    issue_number = None
-
-    def _extract_repo_info(
-        payload_obj: IssueCommentPayload | PullRequestCommentPayload,
-    ) -> tuple[str | None, str | None]:
-        if not payload_obj.repository:
-            return None, None
-        repo_owner = payload_obj.repository.owner
-        owner_val = repo_owner.login if isinstance(repo_owner, User) else str(repo_owner)
-        return owner_val, payload_obj.repository.name
-
-    if isinstance(payload, IssueCommentPayload):
-        owner, repo = _extract_repo_info(payload)
-        if payload.issue:
-            issue_number = payload.issue.number
-    elif isinstance(payload, PullRequestCommentPayload):
-        owner, repo = _extract_repo_info(payload)
-        if payload.pull_request:
-            issue_number = payload.pull_request.number
+        # Extract lock key (owner, repo, issue_number) from payload
+        owner, repo, issue_number = extract_repo_info(payload)
 
     # Try to acquire deduplication lock
     lock = None
@@ -427,33 +476,12 @@ async def handle_webhook(
         lock_issue=issue_number,
     )
     background_tasks.add_task(_process_webhook_background, task_params)
-    # Check for human selection commands (/choose, /execute, /dry-run, /abort, /refine)
-    # These should resume an existing orchestration, not start a new one
-    selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
-    if trigger_command is not None and any(
-        trigger_command.startswith(cmd) for cmd in selection_commands
-    ):
-        # Parse the selection command and resume the orchestration
-        selection = _parse_selection_command(trigger_command)
-        if selection:
-            # Call the resume endpoint to continue the LangGraph execution
-            # Resume the graph execution with the human selection
-            # Pass payload to derive stable thread_id from issue/PR number
-            result = await _resume_orchestration(delivery_id, selection, payload)
-            return result
 
-        logger.info(
-            "Human selection command received but could not parse",
-            trigger=trigger_command,
-            delivery_id=delivery_id,
-        )
-        return {
-            "status": "accepted",
-            "event_type": event_type,
-            "delivery_id": delivery_id,
-            "trigger": trigger_command,
-            "note": "Selection command parsed but failed to resume",
-        }
+    # Handle human selection commands
+    if trigger_command is not None:
+        result = await _handle_selection_command(trigger_command, payload, delivery_id, event_type)
+        if result is not None:
+            return result
 
     # Process the webhook event asynchronously
     # In production, this would be queued to a background worker

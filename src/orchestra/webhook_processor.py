@@ -101,6 +101,93 @@ async def _find_state_from_comments(
     return None
 
 
+async def _handle_resume_command(
+    supervisor: MultiAgentSupervisor,
+    event_type: str,
+    payload: AnyPayload,
+    trigger_command: str,
+    delivery_id: str,
+) -> None:
+    """Handle resume commands (/choose, /refine, /abort) from existing orchestration."""
+    existing_state = await _find_state_from_comments(supervisor, event_type, payload)
+    if not existing_state:
+        logger = structlog.get_logger(__name__)
+        logger.info(
+            "No existing orchestration found in comments for resume command",
+            trigger=trigger_command,
+        )
+        return
+
+    logger = structlog.get_logger(__name__)
+    logger.info(
+        "Resuming existing orchestration from comment state",
+        original_delivery_id=existing_state.delivery_id,
+        new_delivery_id=delivery_id,
+        trigger=trigger_command,
+    )
+
+    # Build initial state from saved state
+    initial_state = existing_state.to_orchestra_state()
+    initial_state.payload = payload
+    initial_state.delivery_id = delivery_id  # Use new delivery_id for tracking
+
+    # Apply human selection based on command
+    if trigger_command.startswith("/choose"):
+        parts = trigger_command.split()
+        if len(parts) < _MIN_CHOOSE_PARTS:
+            logger.warning("Invalid /choose command format", command=trigger_command)
+            return
+        try:
+            # Proposals are displayed 1-based ("Proposal 1"), but the
+            # graph uses 0-based indexes (auto-select uses index 0).
+            proposal_index = int(parts[1]) - 1
+            if proposal_index < 0:
+                logger.warning("Invalid /choose index (must be >= 1)", command=trigger_command)
+                return
+            dry_run = "dry-run" in parts or "dryrun" in parts
+            initial_state.human_selection = {
+                "action": "execute",
+                "index": proposal_index,
+                "dry_run": dry_run,
+            }
+            initial_state.status = "executing"
+        except ValueError:
+            logger.warning("Invalid /choose command format", command=trigger_command)
+            return
+    elif trigger_command.startswith("/refine"):
+        # Extract feedback from command (everything after /refine)
+        feedback = trigger_command[len("/refine") :].strip()
+        initial_state.human_selection = {
+            "action": "refine",
+            "feedback": feedback,
+        }
+        initial_state.status = "refining"
+    elif trigger_command.startswith("/abort"):
+        initial_state.human_selection = {
+            "action": "abort",
+        }
+        initial_state.status = "aborted"
+
+    action = "unknown"
+    if initial_state.human_selection:
+        action = initial_state.human_selection.get("action", "unknown")
+    logger.info(
+        "Human selection applied to restored state",
+        delivery_id=delivery_id,
+        action=action,
+    )
+
+    # Run graph from restored state - it routes to correct node based on human_selection
+    final_state = await supervisor._graph.ainvoke(initial_state)
+    logger.info(
+        "Graph completed from restored state",
+        delivery_id=delivery_id,
+        final_status=final_state.get("status")
+        if isinstance(final_state, dict)
+        else getattr(final_state, "status", "unknown"),
+    )
+
+
 async def process_webhook_event(
     event_type: str,
     payload: AnyPayload,
@@ -123,90 +210,13 @@ async def process_webhook_event(
 
     # Handle resume commands (/choose, /refine, /abort) - find existing orchestration from comments
     if trigger_command and trigger_command.startswith(("/choose", "/refine", "/abort")):
-        existing_state = await _find_state_from_comments(supervisor, event_type, payload)
-        if existing_state:
-            logger.info(
-                "Resuming existing orchestration from comment state",
-                original_delivery_id=existing_state.delivery_id,
-                new_delivery_id=delivery_id,
-                trigger=trigger_command,
-            )
-
-            # Build initial state from saved state
-            initial_state = existing_state.to_orchestra_state()
-            initial_state.payload = payload
-            initial_state.delivery_id = delivery_id  # Use new delivery_id for tracking
-
-            # Apply human selection based on command
-            if trigger_command.startswith("/choose"):
-                parts = trigger_command.split()
-                if len(parts) >= _MIN_CHOOSE_PARTS:
-                    try:
-                        # Proposals are displayed 1-based ("Proposal 1"), but the
-                        # graph uses 0-based indexes (auto-select uses index 0).
-                        proposal_index = int(parts[1]) - 1
-                        if proposal_index < 0:
-                            logger.warning(
-                                "Invalid /choose index (must be >= 1)", command=trigger_command
-                            )
-                            return
-                        dry_run = "dry-run" in parts or "dryrun" in parts
-                        initial_state.human_selection = {
-                            "action": "execute",
-                            "index": proposal_index,
-                            "dry_run": dry_run,
-                        }
-                        initial_state.status = "executing"
-                    except ValueError:
-                        logger.warning("Invalid /choose command format", command=trigger_command)
-                        return
-                else:
-                    logger.warning("Invalid /choose command format", command=trigger_command)
-                    return
-            elif trigger_command.startswith("/refine"):
-                # Extract feedback from command (everything after /refine)
-                feedback = trigger_command[len("/refine") :].strip()
-                initial_state.human_selection = {
-                    "action": "refine",
-                    "feedback": feedback,
-                }
-                initial_state.status = "refining"
-            elif trigger_command.startswith("/abort"):
-                initial_state.human_selection = {
-                    "action": "abort",
-                }
-                initial_state.status = "aborted"
-
-            action = "unknown"
-            if initial_state.human_selection:
-                action = initial_state.human_selection.get("action", "unknown")
-            logger.info(
-                "Human selection applied to restored state",
-                delivery_id=delivery_id,
-                action=action,
-            )
-
-            # Run graph from restored state - it routes to correct node based on human_selection
-            final_state = await supervisor._graph.ainvoke(initial_state)
-            logger.info(
-                "Graph completed from restored state",
-                delivery_id=delivery_id,
-                final_status=final_state.get("status")
-                if isinstance(final_state, dict)
-                else getattr(final_state, "status", "unknown"),
-            )
-            return
-        else:
-            logger.info(
-                "No existing orchestration found in comments for resume command",
-                trigger=trigger_command,
-            )
-            return
+        await _handle_resume_command(supervisor, event_type, payload, trigger_command, delivery_id)
+        return
 
     # Create initial state for new orchestration
     # Use a stable thread_id based on issue/PR number to allow resume across webhook deliveries
     # Gitea generates a new delivery_id for each webhook, but the issue/PR number stays the same
-    thread_id = _get_thread_id(payload)
+    _ = _get_thread_id(payload)
 
     # Create initial state
     initial_state = OrchestraState(
@@ -243,11 +253,6 @@ async def process_webhook_event(
         initial_state.error = str(e)
         with contextlib.suppress(Exception):
             await supervisor._error_handler_node(initial_state)
-    # Run the graph
-    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
-
-    with contextlib.suppress(Exception):
-        await supervisor._graph.ainvoke(initial_state, config=config)
 
 
 def _get_thread_id(payload: AnyPayload) -> str:
