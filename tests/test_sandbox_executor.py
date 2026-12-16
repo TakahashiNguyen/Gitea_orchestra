@@ -92,9 +92,9 @@ class TestGetRepoCloneUrl:
     def test_get_repo_clone_url_from_issue(
         self, executor: SandboxExecutor, sample_state: OrchestraState
     ) -> None:
-        """Returns clone_url from repository in issue payload."""
+        """Returns internal clone URL from repository in issue payload."""
         url = executor._get_repo_clone_url(sample_state.payload)
-        assert url == "http://gitea/testuser/test-repo.git"
+        assert url == "http://gitea:3000/testuser/test-repo.git"
 
     def test_get_repo_clone_url_no_repository(self, executor: SandboxExecutor) -> None:
         """Returns empty string when no repository."""
@@ -108,18 +108,21 @@ class TestGetAuthenticatedCloneUrl:
     """Tests for _get_authenticated_clone_url."""
 
     def test_get_authenticated_clone_url_inserts_token(self, executor: SandboxExecutor) -> None:
-        """Inserts oauth2 token into https clone URL."""
+        """Inserts oauth2 token into internal clone URL."""
         payload = MagicMock()
-        payload.repository.clone_url = "https://gitea/testuser/test-repo.git"
+        payload.repository.owner = "testuser"
+        payload.repository.name = "test-repo"
         with patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", "test-token"):
             url = executor._get_authenticated_clone_url(payload)
-        assert url == "https://oauth2:test-token@gitea/testuser/test-repo.git"
+        assert url == "http://oauth2:test-token@gitea:3000/testuser/test-repo.git"
 
-    def test_get_authenticated_clone_url_non_https(self, executor: SandboxExecutor) -> None:
-        """Non-HTTPS URL returns empty."""
+    def test_get_authenticated_clone_url_no_token(self, executor: SandboxExecutor) -> None:
+        """No token returns empty."""
         payload = MagicMock()
-        payload.repository.clone_url = "git@gitea:testuser/repo.git"
-        url = executor._get_authenticated_clone_url(payload)
+        payload.repository.owner = "testuser"
+        payload.repository.name = "test-repo"
+        with patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", ""):
+            url = executor._get_authenticated_clone_url(payload)
         assert url == ""
 
 
@@ -249,7 +252,13 @@ class TestGenerateExecutionScript:
 class TestRunInSandbox:
     """Tests for _run_in_sandbox."""
 
-    async def test_run_in_sandbox_success(self, executor: SandboxExecutor, tmp_path: Path) -> None:
+    async def test_run_in_sandbox_success(
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
+    ) -> None:
         """Successful run returns ExecutionResult with success=True."""
         sandbox_dir = tmp_path / "sandbox"
         sandbox_dir.mkdir()
@@ -265,13 +274,21 @@ class TestRunInSandbox:
             proc.returncode = 0
             mock_exec.return_value = proc
 
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is True
         assert "hello" in result.output
         assert result.error is None
 
-    async def test_run_in_sandbox_failure(self, executor: SandboxExecutor, tmp_path: Path) -> None:
+    async def test_run_in_sandbox_failure(
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
+    ) -> None:
         """Non-zero exit returns ExecutionResult with success=False."""
         sandbox_dir = tmp_path / "sandbox"
         sandbox_dir.mkdir()
@@ -287,13 +304,21 @@ class TestRunInSandbox:
             proc.returncode = 1
             mock_exec.return_value = proc
 
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is False
         assert "fail" in result.output
         assert "exited with code 1" in result.error
 
-    async def test_run_in_sandbox_timeout(self, executor: SandboxExecutor, tmp_path: Path) -> None:
+    async def test_run_in_sandbox_timeout(
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
+    ) -> None:
         """Timeout raises TimeoutError -> ExecutionResult with timeout error."""
         sandbox_dir = tmp_path / "sandbox"
         sandbox_dir.mkdir()
@@ -304,13 +329,19 @@ class TestRunInSandbox:
             patch.object(executor, "runsc_path", "echo"),
             patch("asyncio.wait_for", side_effect=TimeoutError),
         ):
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is False
         assert "timed out" in result.error.lower()
 
     async def test_run_in_sandbox_exception(
-        self, executor: SandboxExecutor, tmp_path: Path
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
     ) -> None:
         """Subprocess exception -> ExecutionResult with error."""
         sandbox_dir = tmp_path / "sandbox"
@@ -322,7 +353,9 @@ class TestRunInSandbox:
             patch.object(executor, "runsc_path", "echo"),
             patch("asyncio.create_subprocess_exec", side_effect=OSError("no such file")),
         ):
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is False
         assert "failed" in result.error.lower()

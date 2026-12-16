@@ -79,7 +79,7 @@ class TestBaseAgent:
         assert agent.role == AgentRole.ARCHITECT
         assert agent.skill_loader is skill_loader
         assert agent.model_name == settings.CLAUDE_MODEL
-        assert agent.temperature == 0.3
+        assert agent.temperature == 0.0  # Default temperature is 0.0
         assert agent._llm is None
         assert agent._loaded_skills == []
         assert agent._skill_context == ""
@@ -141,12 +141,14 @@ class TestBaseAgent:
     async def test_run_success(self, skill_loader: MagicMock, sample_state: OrchestraState) -> None:
         """run() invokes LLM and parses response."""
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
-        mock_response = MagicMock()
-        mock_response.content = "LLM output with a recommendation line"
+
+        # Mock astream to yield content chunks
+        async def mock_astream(messages):
+            yield MagicMock(content="LLM output with a recommendation line")
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(return_value=mock_response)
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
-        agent._llm.ainvoke.assert_awaited_once()
         assert isinstance(result, AgentOutput)
         assert result.analysis == "LLM output with a recommendation line"
         assert result.role == AgentRole.ARCHITECT
@@ -156,8 +158,14 @@ class TestBaseAgent:
     ) -> None:
         """run() catches LLM exception and returns failed output."""
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
+
+        # Mock astream to raise exception
+        async def mock_astream(messages):
+            raise RuntimeError("boom")
+            yield  # Make it an async generator
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(side_effect=RuntimeError("boom"))
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert result.confidence == 0.0
         assert result.metadata == {"error": "boom"}
@@ -376,8 +384,14 @@ class TestAgentSubclasses:
     ) -> None:
         """run() with LLM exception returns failed output."""
         agent = agent_cls(skill_loader)
+
+        # Mock astream to raise exception
+        async def mock_astream(messages):
+            raise RuntimeError("llm down")
+            yield  # Make it an async generator
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(side_effect=RuntimeError("llm down"))
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert result.confidence == 0.0
         assert "llm down" in result.metadata["error"]

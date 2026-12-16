@@ -336,12 +336,17 @@ async def _wait_for_orchestra_response(
             comment_body = comment.get("body", "")
             comment_author = comment.get("user", {}).get("login", "")
 
-            # Check if it's from the bot (ai-orchestra or similar)
-            is_bot = "orchestra" in comment_author.lower() or "bot" in comment_author.lower()
+            # Check if it's from the orchestra (bot or admin user who triggers the orchestrator)
+            # The orchestrator posts comments using the admin token (gitea_admin)
+            is_orchestra = (
+                "orchestra" in comment_author.lower()
+                or "bot" in comment_author.lower()
+                or comment_author == owner  # Admin user posts as the owner
+            )
             has_keyword = any(
                 keyword.lower() in comment_body.lower() for keyword in expected_keywords
             )
-            if is_bot and has_keyword:
+            if is_orchestra and has_keyword:
                 return comment
 
         last_comment_count = len(comments)

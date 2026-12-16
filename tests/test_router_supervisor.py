@@ -30,10 +30,10 @@ from src.webhook.models import parse_webhook_payload
 def supervisor() -> MultiAgentSupervisor:
     """Create a supervisor with patched heavy components."""
     with (
-        patch("src.orchestra.router.SkillLoader", MagicMock()),
-        patch("src.orchestra.router.SolutionProposer", MagicMock()),
-        patch("src.orchestra.router.SandboxExecutor", MagicMock()),
-        patch("src.orchestra.router.GiteaClient", MagicMock()),
+        patch("src.orchestra.router.supervisor.SkillLoader", MagicMock()),
+        patch("src.orchestra.router.supervisor.SolutionProposer", MagicMock()),
+        patch("src.orchestra.router.supervisor.SandboxExecutor", MagicMock()),
+        patch("src.orchestra.router.supervisor.GiteaClient", MagicMock()),
         patch.object(MultiAgentSupervisor, "_build_graph", return_value=MagicMock()),
     ):
         return MultiAgentSupervisor()
@@ -75,10 +75,10 @@ class TestSupervisorInit:
     def test_init_creates_components(self) -> None:
         """__init__ creates skill loader, agents, proposer, executor, client, graph."""
         with (
-            patch("src.orchestra.router.SkillLoader") as mock_loader,
-            patch("src.orchestra.router.SolutionProposer") as mock_proposer,
-            patch("src.orchestra.router.SandboxExecutor") as mock_executor,
-            patch("src.orchestra.router.GiteaClient") as mock_client,
+            patch("src.orchestra.router.supervisor.SkillLoader") as mock_loader,
+            patch("src.orchestra.router.supervisor.SolutionProposer") as mock_proposer,
+            patch("src.orchestra.router.supervisor.SandboxExecutor") as mock_executor,
+            patch("src.orchestra.router.supervisor.GiteaClient") as mock_client,
             patch.object(MultiAgentSupervisor, "_build_graph", return_value="graph") as build,
         ):
             supervisor = MultiAgentSupervisor()
@@ -92,10 +92,10 @@ class TestSupervisorInit:
     def test_init_agents_dict(self) -> None:
         """All six roles map to agent instances."""
         with (
-            patch("src.orchestra.router.SkillLoader", MagicMock()),
-            patch("src.orchestra.router.SolutionProposer", MagicMock()),
-            patch("src.orchestra.router.SandboxExecutor", MagicMock()),
-            patch("src.orchestra.router.GiteaClient", MagicMock()),
+            patch("src.orchestra.router.supervisor.SkillLoader", MagicMock()),
+            patch("src.orchestra.router.supervisor.SolutionProposer", MagicMock()),
+            patch("src.orchestra.router.supervisor.SandboxExecutor", MagicMock()),
+            patch("src.orchestra.router.supervisor.GiteaClient", MagicMock()),
             patch.object(MultiAgentSupervisor, "_build_graph", return_value=MagicMock()),
         ):
             supervisor = MultiAgentSupervisor()
@@ -206,18 +206,24 @@ class TestRouteNodeAndDecision:
         """Empty roles -> error."""
         state = MagicMock()
         state.agent_roles = []
+        state.proposals = []
+        state.human_selection = None
         assert supervisor._route_decision(state) == "error"
 
     def test_route_decision_single(self, supervisor: MultiAgentSupervisor) -> None:
         """Single role -> role value."""
         state = MagicMock()
         state.agent_roles = [AgentRole.CODER]
+        state.proposals = []
+        state.human_selection = None
         assert supervisor._route_decision(state) == "coder"
 
     def test_route_decision_multi(self, supervisor: MultiAgentSupervisor) -> None:
         """Multiple roles -> multi."""
         state = MagicMock()
         state.agent_roles = [AgentRole.ARCHITECT, AgentRole.CODER]
+        state.proposals = []
+        state.human_selection = None
         assert supervisor._route_decision(state) == "multi"
 
 
@@ -274,7 +280,7 @@ class TestProposeWaitHuman:
     async def test_wait_human_node_posts_and_waits(
         self, supervisor: MultiAgentSupervisor, sample_state: OrchestraState
     ) -> None:
-        """_wait_human_node formats, posts, sets waiting_human status."""
+        """_wait_human_node formats, posts, auto-selects first proposal for automated run."""
         sample_state.proposals = [SolutionProposal(index=0, title="T", description="D")]
         supervisor.proposer.format_for_human = MagicMock(return_value="formatted")
 
@@ -284,8 +290,9 @@ class TestProposeWaitHuman:
         supervisor._post_proposals_to_gitea = AsyncMock(side_effect=capture)  # type: ignore[method-assign]
         result = await supervisor._wait_human_node(sample_state)
         supervisor.proposer.format_for_human.assert_called_once_with(sample_state.proposals)
-        assert result.human_selection is None
-        assert result.status == "waiting_human"
+        # Auto-selects first proposal for automated testing
+        assert result.human_selection == {"action": "execute", "index": 0, "dry_run": True}
+        assert result.status == "executing"
 
     def test_human_decision_none(self, supervisor: MultiAgentSupervisor) -> None:
         """None selection -> error."""
@@ -398,15 +405,20 @@ class TestPostToGitea:
     async def test_post_proposals_issue(
         self, supervisor: MultiAgentSupervisor, sample_state: OrchestraState
     ) -> None:
-        """Issue events post issue comments."""
+        """Issue events post issue comments with embedded state marker."""
         client = self._setup_client(supervisor)
         await supervisor._post_proposals_to_gitea(sample_state, "body")
-        client.create_issue_comment.assert_awaited_once_with("testuser", "test-repo", 1, "body")
+        call_args = client.create_issue_comment.call_args
+        assert call_args[0][0] == "testuser"
+        assert call_args[0][1] == "test-repo"
+        assert call_args[0][2] == 1
+        # Body should contain the original text plus ORCHESTRA_STATE marker
+        assert call_args[0][3].startswith("body\n\n<!-- ORCHESTRA_STATE:v1:")
 
     async def test_post_proposals_pr(
         self, supervisor: MultiAgentSupervisor, sample_issue_payload: dict
     ) -> None:
-        """PR events post PR comments."""
+        """PR events post PR comments with embedded state marker."""
         pr_payload = dict(sample_issue_payload)
         del pr_payload["issue"]  # PR payload has no issue field
         pr_payload["pull_request"] = {
@@ -435,7 +447,11 @@ class TestPostToGitea:
         state = OrchestraState(event_type="pull_request", payload=payload, delivery_id="d2")
         client = self._setup_client(supervisor)
         await supervisor._post_proposals_to_gitea(state, "pbody")
-        client.create_pr_comment.assert_awaited_once_with("testuser", "test-repo", 7, "pbody")
+        call_args = client.create_pr_comment.call_args
+        assert call_args[0][0] == "testuser"
+        assert call_args[0][1] == "test-repo"
+        assert call_args[0][2] == 7
+        assert call_args[0][3].startswith("pbody\n\n<!-- ORCHESTRA_STATE:v1:")
 
     async def test_post_proposals_exception_swallowed(
         self, supervisor: MultiAgentSupervisor, sample_state: OrchestraState
@@ -504,32 +520,32 @@ class TestSingletonAndEndpoints:
     def test_get_and_reset_supervisor(self) -> None:
         """Singleton created once, reset clears it."""
         _reset_supervisor()
-        with patch.object(router_module, "MultiAgentSupervisor") as mock_sup:
+        with patch("src.orchestra.router.supervisor.MultiAgentSupervisor") as mock_sup:
             first = get_supervisor()
             second = get_supervisor()
             assert first is second
             mock_sup.assert_called_once()
         _reset_supervisor()
-        assert router_module._supervisor is None
+        import src.orchestra.router.supervisor as supervisor_module
+
+        assert supervisor_module._supervisor is None
 
     async def test_resume_human_selection(self) -> None:
-        """Resume endpoint acknowledges request."""
+        """Resume endpoint returns error when no state found in comments."""
         request = HumanSelectionRequest(delivery_id="d1", action="execute", index=2, dry_run=True)
         result = await resume_human_selection(request)
         assert result == {
-            "status": "received",
+            "status": "error",
             "delivery_id": "d1",
-            "action": "execute",
-            "index": 2,
-            "dry_run": True,
+            "error": "No orchestration state found in comments",
         }
 
     async def test_get_status(self) -> None:
-        """Status endpoint returns unknown placeholder."""
+        """Status endpoint returns not_found when no state found."""
         result = await get_status("d42")
         assert isinstance(result, StatusResponse)
         assert result.delivery_id == "d42"
-        assert result.status == "unknown"
+        assert result.status == "not_found"
 
     async def test_health_check(self) -> None:
         """Health endpoint returns healthy dict."""
