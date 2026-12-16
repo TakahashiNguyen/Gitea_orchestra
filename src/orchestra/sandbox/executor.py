@@ -12,6 +12,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 from src.config import settings
 from src.observability.logging import get_logger
@@ -199,10 +200,12 @@ class SandboxExecutor:
             payload: Webhook payload object.
 
         Returns:
-            Repository clone URL string.
+            Repository clone URL string, rewritten to the internal Docker
+            hostname when running inside the orchestra container so it is
+            reachable from the sandbox.
         """
         if hasattr(payload, "repository") and payload.repository:
-            return str(payload.repository.clone_url)
+            return self._rewrite_clone_url(str(payload.repository.clone_url))
         return ""
 
     def _get_authenticated_clone_url(self, payload: AnyPayload) -> str:
@@ -219,8 +222,42 @@ class SandboxExecutor:
             # Insert token into URL
             if clone_url.startswith("https://"):
                 token = settings.GITEA_TOKEN
-                return clone_url.replace("https://", f"https://oauth2:{token}@")
+                clone_url = clone_url.replace("https://", f"https://oauth2:{token}@")
+            return self._rewrite_clone_url(clone_url)
         return ""
+
+    def _rewrite_clone_url(self, clone_url: str) -> str:
+        """Rewrite a clone URL to use the internal Gitea hostname.
+
+        Gitea reports the clone URL using its external hostname (e.g.
+        ``http://localhost:32792/...``) which is not reachable from inside the
+        orchestra runner container. Rewrite the host/port to match
+        ``settings.GITEA_URL`` (e.g. ``http://gitea:3000``) so the sandbox can
+        clone the repository over the Docker network.
+
+        Args:
+            clone_url: Original clone URL from the webhook payload.
+
+        Returns:
+            Clone URL with host/port rewritten to the internal Gitea address.
+        """
+        internal = settings.GITEA_URL
+        if not internal or not clone_url:
+            return clone_url
+        internal_parts = urlparse(internal)
+        if not internal_parts.scheme or not internal_parts.netloc:
+            return clone_url
+        clone_parts = urlparse(clone_url)
+        if not clone_parts.scheme or not clone_parts.netloc:
+            return clone_url
+        # Only rewrite when the clone URL's scheme matches and it points at
+        # localhost (external) rather than the internal Docker hostname.
+        if clone_parts.scheme != internal_parts.scheme:
+            return clone_url
+        return clone_url.replace(
+            f"{clone_parts.scheme}://{clone_parts.netloc}",
+            f"{internal_parts.scheme}://{internal_parts.netloc}",
+        )
 
     def _get_target_branch(self, payload: AnyPayload) -> str | None:
         """Get target branch from payload.
