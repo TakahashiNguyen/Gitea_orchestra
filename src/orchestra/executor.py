@@ -232,7 +232,8 @@ class SandboxExecutor:
             Target branch name or None.
         """
         if hasattr(payload, "pull_request") and payload.pull_request:
-            return str(payload.pull_request.head.ref)
+            head = payload.pull_request.head
+            return str(head.get("ref", "") if isinstance(head, dict) else head.ref)
         if hasattr(payload, "repository") and payload.repository:
             return str(payload.repository.default_branch)
         return None
