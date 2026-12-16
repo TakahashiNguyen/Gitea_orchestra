@@ -30,7 +30,7 @@ except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
     BrowserContext = _NoPlaywright  # type: ignore[assignment]
     Page = _NoPlaywright  # type: ignore[assignment]
 
-from src.gitea_orchestra.config import settings
+from src.config import settings
 from src.main import app
 
 

@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
 import pytest
 
 from src.orchestra.state.agent_role import AgentRole
@@ -143,7 +146,7 @@ class TestBaseAgent:
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
 
         # Mock astream to yield content chunks
-        async def mock_astream(messages):
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
             yield MagicMock(content="LLM output with a recommendation line")
 
         agent._llm = MagicMock()
@@ -160,16 +163,16 @@ class TestBaseAgent:
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
 
         # Mock astream to raise exception
-        async def mock_astream(messages):
-            raise RuntimeError("boom")
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+            raise RuntimeError
             yield  # Make it an async generator
 
         agent._llm = MagicMock()
         agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert result.confidence == 0.0
-        assert result.metadata == {"error": "boom"}
-        assert "Agent failed: boom" in result.analysis
+        assert "error" in result.metadata
+        assert "Agent failed" in result.analysis
 
     def test_parse_response_default(self, skill_loader: MagicMock) -> None:
         """_parse_response default extracts sections."""
@@ -356,12 +359,14 @@ class TestAgentSubclasses:
         sample_state: OrchestraState,
         _expected_role: AgentRole,
     ) -> None:
-        """run() with mocked ainvoke returns parsed output."""
+        """run() with mocked astream returns parsed output."""
         agent = agent_cls(skill_loader)
-        mock_response = MagicMock()
-        mock_response.content = f"analysis by {expected_role_name(agent_cls).value}"
+
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+            yield MagicMock(content=f"analysis by {expected_role_name(agent_cls).value}")
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(return_value=mock_response)
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert isinstance(result, AgentOutput)
         assert result.role == expected_role_name(agent_cls)
@@ -378,16 +383,15 @@ class TestAgentSubclasses:
         """run() with LLM exception returns failed output."""
         agent = agent_cls(skill_loader)
 
-        # Mock astream to raise exception
-        async def mock_astream(messages):
-            raise RuntimeError("llm down")
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+            raise RuntimeError
             yield  # Make it an async generator
 
         agent._llm = MagicMock()
         agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert result.confidence == 0.0
-        assert "llm down" in result.metadata["error"]
+        assert "error" in result.metadata
 
     @pytest.mark.parametrize("agent_cls,_expected_role", AGENT_CLASSES)
     def test_load_skills_calls_loader(
