@@ -19,6 +19,10 @@ services:
       - GITEA__webhook__SKIP_TLS_VERIFY=true
       - GITEA__webhook__DELIVER_TIMEOUT=10
       - GITEA__webhook__PROXY_URL=
+      - GITEA__queue__TYPE=redis
+      - GITEA__queue__CONN_STR=redis://redis:6379/0
+      - GITEA__queue__BATCH_LENGTH=10
+      - GITEA__queue__WORKER_NUMBER=5
       - GITEA__security__INSTALL_LOCK=true
       - GITEA__security__SECRET_KEY=${GITEA_SECRET_KEY}
       - GITEA__security__INTERNAL_TOKEN=${GITEA_INTERNAL_TOKEN}
