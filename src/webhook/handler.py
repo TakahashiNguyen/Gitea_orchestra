@@ -32,6 +32,10 @@ from src.webhook.models import (
 
 logger = get_logger(__name__)
 
+# Constants for signature preview length in debug logs
+SIGNATURE_PREVIEW_SHORT = 16
+SIGNATURE_PREVIEW_LONG = 32
+
 router = APIRouter()
 
 
@@ -94,9 +98,11 @@ async def verify_webhook_signature(
     # Debug logging for signature verification failures
     logger.info(
         "Webhook signature verification",
-        received_signature=signature[:16] + "..." if len(signature) > 16 else signature,
-        expected_signature=expected_signature[:16] + "..."
-        if len(expected_signature) > 16
+        received_signature=signature[:SIGNATURE_PREVIEW_SHORT] + "..."
+        if len(signature) > SIGNATURE_PREVIEW_SHORT
+        else signature,
+        expected_signature=expected_signature[:SIGNATURE_PREVIEW_SHORT] + "..."
+        if len(expected_signature) > SIGNATURE_PREVIEW_SHORT
         else expected_signature,
         body_length=len(body),
         body_preview=body[:100].decode("utf-8", errors="replace") if body else "empty",
@@ -108,9 +114,11 @@ async def verify_webhook_signature(
     if not hmac.compare_digest(signature, expected_signature):
         logger.warning(
             "Invalid webhook signature - mismatch",
-            received=signature[:32] + "..." if len(signature) > 32 else signature,
-            expected=expected_signature[:32] + "..."
-            if len(expected_signature) > 32
+            received=signature[:SIGNATURE_PREVIEW_LONG] + "..."
+            if len(signature) > SIGNATURE_PREVIEW_LONG
+            else signature,
+            expected=expected_signature[:SIGNATURE_PREVIEW_LONG] + "..."
+            if len(expected_signature) > SIGNATURE_PREVIEW_LONG
             else expected_signature,
         )
         raise HTTPException(
