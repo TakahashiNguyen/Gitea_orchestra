@@ -409,25 +409,24 @@ jobs:
           # The test fixture _ensure_services_healthy will wait for them
           # Wait for both Gitea and Redis to be healthy
           echo "Waiting for services to become healthy..."
+          echo 'import sys, json' > /tmp/check_health.py
+          echo 'healthy = 0' >> /tmp/check_health.py
+          echo 'total = 0' >> /tmp/check_health.py
+          echo 'for line in sys.stdin:' >> /tmp/check_health.py
+          echo '    line = line.strip()' >> /tmp/check_health.py
+          echo '    if not line:' >> /tmp/check_health.py
+          echo '        continue' >> /tmp/check_health.py
+          echo '    try:' >> /tmp/check_health.py
+          echo "        svc = json.loads(line)" >> /tmp/check_health.py
+          echo "        if svc.get('Service') in ('gitea', 'redis'):" >> /tmp/check_health.py
+          echo '            total += 1' >> /tmp/check_health.py
+          echo "            if svc.get('Health') in ('healthy', ''):" >> /tmp/check_health.py
+          echo '                healthy += 1' >> /tmp/check_health.py
+          echo '    except:' >> /tmp/check_health.py
+          echo '        pass' >> /tmp/check_health.py
+          echo 'sys.exit(0 if healthy == total == 2 else 1)' >> /tmp/check_health.py
           for i in {1..60}; do
-            if docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | python3 -c "
-import sys, json
-healthy = 0
-total = 0
-for line in sys.stdin:
-    line = line.strip()
-    if not line:
-        continue
-    try:
-        svc = json.loads(line)
-        if svc.get('Service') in ('gitea', 'redis'):
-            total += 1
-            if svc.get('Health') in ('healthy', ''):
-                healthy += 1
-    except:
-        pass
-sys.exit(0 if healthy == total == 2 else 1)
-            "; then
+            if docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | python3 /tmp/check_health.py; then
               echo "All services healthy!"
               break
             fi
