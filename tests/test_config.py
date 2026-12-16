@@ -43,7 +43,7 @@ class TestConfig:
                 "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
                 "LOG_FORMAT": "json",
                 "CLAUDE_MODEL": "claude-sonnet-5-5",
-                "SANDBOX_RUNTIME": "runc",
+                "SANDBOX_RUNTIME": "runsc",
             },
             clear=True,
         ):
@@ -52,7 +52,7 @@ class TestConfig:
 
             assert settings.CLAUDE_MODEL == "claude-sonnet-5-5"
             assert settings.CLAUDE_MAX_TOKENS == 4096
-            assert settings.SANDBOX_RUNTIME == "runc"
+            assert settings.SANDBOX_RUNTIME == "runsc"
             assert settings.SANDBOX_TIMEOUT == 300
             assert settings.SANDBOX_MEMORY == "512M"
             assert settings.SANDBOX_CPUS == 1.0

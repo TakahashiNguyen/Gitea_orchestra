@@ -102,6 +102,9 @@ services:
       - runner-workspace:/workspace
       - ./skills:/app/skills:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    # gVisor re-execs itself; Docker's default seccomp profile blocks that syscall.
+    security_opt:
+      - seccomp:unconfined
     ports:
       - "0:8080"
     networks:

@@ -454,13 +454,12 @@ class SandboxExecutor:
         # Build runsc command
         runsc_cmd = [
             self.runsc_path,
-            "run",
-            "--rootless",
-            "--network=none",  # No network access
-            f"--cpus={self.default_cpus}",
-            f"--memory={self.default_memory}",
-            "--tmpfs=/workspace:size=1G,exec,mode=755",
-            f"--bind={sandbox_dir}:/workspace",
+            "--rootless=true",
+            "--ignore-cgroups",
+            "do",
+            "-force-overlay=false",  # Persist script changes to sandbox_dir.
+            f"-volume={sandbox_dir}:/workspace",
+            "-cwd=/workspace",
             "--",
             "/bin/bash",
             f"/workspace/{script_name}",

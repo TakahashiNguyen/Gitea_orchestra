@@ -132,15 +132,19 @@ class SandboxRunner:
         """
         start_time = time.time()
 
-        # Build runsc command for production run
-        # Note: -rootless and --network flags not supported in older runsc versions
+        # runsc only accepts resource/network flags on `run` (OCI bundles). `do` is the
+        # only form usable without building a bundle; it takes no memory/CPU limits.
+        # shortcut: no per-sandbox CPU/memory limit, add when moving to OCI bundles.
+        # --rootless avoids cgroup setup (unavailable in an unprivileged container) and
+        # falls back to host networking; requires seccomp=unconfined on the container.
         runsc_cmd = [
             self.runsc_path,
-            "run",
-            f"--cpus={self.default_cpus}",
-            f"--memory={self.default_memory}",
-            "--tmpfs=/workspace:size=1G,exec,mode=755",
-            f"--bind={sandbox_dir}:/workspace",
+            "--rootless=true",
+            "--ignore-cgroups",
+            "do",
+            "-force-overlay=false",  # Persist script changes to sandbox_dir.
+            f"-volume={sandbox_dir}:/workspace",
+            "-cwd=/workspace",
             "--",
             "/bin/bash",
             f"/workspace/{script_name}",

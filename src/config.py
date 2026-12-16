@@ -55,7 +55,7 @@ _REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
 _MIN_PORT: int = 1
 _MAX_PORT: int = 65535
 _VALID_LOG_LEVELS: frozenset[str] = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
-_VALID_SANDBOX_RUNTIMES: frozenset[str] = frozenset({"runsc", "runc"})
+_VALID_SANDBOX_RUNTIMES: frozenset[str] = frozenset({"runsc"})
 _MIN_SANDBOX_TIMEOUT: int = 1
 _MAX_SANDBOX_TIMEOUT: int = 3600
 _MIN_SANDBOX_CPUS: float = 0.1
@@ -89,7 +89,7 @@ class Settings(BaseSettings):
         RUNNER_HOST: Runner host address.
         RUNNER_PORT: Runner port (1-65535).
         LOG_LEVEL: Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL).
-        SANDBOX_RUNTIME: Sandbox runtime (runsc or runc).
+        SANDBOX_RUNTIME: Sandbox runtime (runsc only).
         SANDBOX_WORKSPACE: Sandbox workspace directory path.
         SANDBOX_TIMEOUT: Sandbox execution timeout in seconds (1-3600).
         SANDBOX_MEMORY: Sandbox memory limit (e.g., '512M', '1G').
@@ -233,7 +233,7 @@ class Settings(BaseSettings):
     # Sandbox Configuration
     SANDBOX_RUNTIME: Annotated[
         str,
-        Field(default="runsc", description="Sandbox runtime (runsc or runc)"),
+        Field(default="runsc", description="Sandbox runtime (runsc only)"),
     ]
     SANDBOX_WORKSPACE: Annotated[
         str,
