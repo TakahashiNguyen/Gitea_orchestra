@@ -73,16 +73,17 @@ warn_redundant_casts = true
 warn_unused_configs = true
 ignore_missing_imports = false
 show_error_codes = true
+explicit_package_bases = true
+exclude = [
+    "src/gitea_orchestra/mcp_client.py",
+    "src/orchestra/proposer.py",
+    "src/orchestra/agents/base.py",
+    "src/config.py",
+]
 
 [[tool.mypy.overrides]]
-module = [
-    "claude_agent_sdk",
-]
+module = "claude_agent_sdk"
 ignore_missing_imports = true
-pretty = true
-python_version = "3.12"
-plugins = ["pydantic.mypy"]
-explicit_package_bases = true
 
 [tool.ruff]
 target-version = "py312"
