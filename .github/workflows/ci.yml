@@ -233,6 +233,16 @@ jobs:
   e2e-tests:
     name: E2E Tests
     runs-on: ubuntu-latest
+    # Placeholder secrets: PR runs have no real secrets, but the runner's
+    # settings validation rejects empty values at startup. The stack runs
+    # with LLM_MOCK=true, so these are never used against real services.
+    env:
+      GITEA_HTTP_PORT: "3000"
+      GITEA_SECRET_KEY: e2e-gitea-secret-key-32-characters
+      GITEA_INTERNAL_TOKEN: e2e-gitea-internal-token-32-chars
+      GITEA_RUNNER_TOKEN: test-runner-token-16-chars
+      GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
+      ANTHROPIC_API_KEY: sk-ant-test-key-12345678901234567890
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
