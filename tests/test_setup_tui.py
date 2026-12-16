@@ -9,10 +9,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from scripts.tui.config import TuiConfig
-from scripts.tui.docker import DockerManager
-from scripts.tui.env import EnvManager
-from src.config import Settings
+from scripts.tui.config import TuiConfig  # noqa: E402
+from scripts.tui.docker import DockerManager  # noqa: E402
+from scripts.tui.env import EnvManager  # noqa: E402
+from src.config import Settings  # noqa: E402
 
 
 def _cfg(tmp_path: Path) -> TuiConfig:
