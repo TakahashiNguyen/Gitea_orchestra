@@ -398,7 +398,9 @@ async def _handle_selection_command(
     return await _resume_orchestration(delivery_id, selection, payload)
 
 
+# Handle both /webhook and /webhook/ to avoid 307 redirect losing request body
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/", status_code=status.HTTP_202_ACCEPTED)
 async def handle_webhook(
     _request: Request,
     background_tasks: BackgroundTasks,
@@ -542,7 +544,9 @@ async def _post_locked_comment(owner: str, repo: str, issue_number: int) -> None
         logger.warning("Failed to post lock comment", error=str(e))
 
 
+# Handle both /webhook/test and /webhook/test/ to avoid 307 redirect
 @router.get("/test", tags=["webhook"])
+@router.get("/test/", tags=["webhook"])
 async def test_webhook() -> dict[str, str]:
     """Test endpoint to verify webhook endpoint is reachable."""
     return {
