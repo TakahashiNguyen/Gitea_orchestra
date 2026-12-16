@@ -70,10 +70,10 @@ class BaseAgent(ABC):
         """
         if self._llm is None:
             self._llm = ChatAnthropic(
-                model=self.model_name,  # type: ignore[call-arg]
+                model=self.model_name,
                 temperature=self.temperature,
-                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),  # type: ignore[arg-type]
-                max_tokens=settings.CLAUDE_MAX_TOKENS,  # type: ignore[call-arg]
+                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),
+                max_tokens=settings.CLAUDE_MAX_TOKENS,
             )
         return self._llm
 
