@@ -131,6 +131,7 @@ services:
 volumes:
   gitea-data:
   gitea-config:
+  redis-data:
   runner-workspace:
 
 networks:

@@ -71,7 +71,9 @@ warn_unused_ignores = true
 no_implicit_optional = true
 warn_redundant_casts = true
 warn_unused_configs = true
-ignore_missing_imports = false
+# claude-agent-sdk is optional and not installed in CI (only used with LLM_MOCK=False).
+# Type checking passes locally (SDK installed) and CI (with ignore_missing_imports).
+ignore_missing_imports = true
 show_error_codes = true
 pretty = true
 python_version = "3.12"

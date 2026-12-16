@@ -16,7 +16,22 @@ from src.observability.logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from claude_agent_sdk import (
+        AssistantMessage,
+        ClaudeAgentOptions,
+        CLINotFoundError,
+        HookEventMessage,
+        ProcessError,
+        ResultError,
+        ResultMessage,
+        SystemMessage,
+        TextBlock,
+        ToolResultBlock,
+        ToolUseBlock,
+        query,
+    )
 
+# Runtime imports - SDK may not be available in all environments (e.g., CI)
 try:
     from claude_agent_sdk import (
         AssistantMessage,
@@ -37,7 +52,7 @@ try:
 except ImportError:
     SDK_AVAILABLE = False
 
-    # Type stubs for when SDK is not available - use Any for flexible typing
+    # Runtime stubs when SDK is not available - use Any for flexible typing
     from typing import Any, ClassVar
 
     class _AssistantMessage:
@@ -81,7 +96,7 @@ except ImportError:
 
     class _ResultError(Exception): ...
 
-    # Type aliases for when SDK is not available - only defined in except block
+    # Type aliases for when SDK is not available
     AssistantMessage = _AssistantMessage  # type: ignore[assignment,misc]
     TextBlock = _TextBlock  # type: ignore[assignment,misc]
     ToolUseBlock = _ToolUseBlock  # type: ignore[assignment,misc]
