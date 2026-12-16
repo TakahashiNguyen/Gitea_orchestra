@@ -306,6 +306,16 @@ jobs:
           # Headless Chromium is the default on Linux; no --browser flags needed
           python -m pytest tests/e2e -v --tb=short
 
+      - name: Capture runner logs on failure
+        if: failure()
+        run: |
+          echo "=== Runner container logs ==="
+          docker compose -p gitea_orchestra_e2e logs ai-orchestra-runner --tail 100
+          echo "=== Gitea container logs ==="
+          docker compose -p gitea_orchestra_e2e logs gitea --tail 50
+          echo "=== Redis container logs ==="
+          docker compose -p gitea_orchestra_e2e logs redis --tail 20
+
   semantic-release:
     name: Semantic Release
     runs-on: ubuntu-latest
