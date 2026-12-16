@@ -14,6 +14,9 @@ from typing import TYPE_CHECKING, Any, Literal
 from src.config import get_settings
 from src.observability.logging import get_logger
 
+# Set True at runtime below when claude_agent_sdk imports successfully.
+SDK_AVAILABLE: bool = False
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
@@ -31,88 +34,84 @@ if TYPE_CHECKING:
         ToolUseBlock,
         query,
     )
+    from langchain_core.messages import BaseMessage
+else:
+    # Runtime: the SDK is optional (CI tests run with LLM_MOCK, no SDK/CLI).
+    try:
+        from claude_agent_sdk import (
+            AssistantMessage,
+            ClaudeAgentOptions,
+            CLINotFoundError,
+            HookEventMessage,
+            ProcessError,
+            ResultError,
+            ResultMessage,
+            SystemMessage,
+            TextBlock,
+            ToolResultBlock,
+            ToolUseBlock,
+            query,
+        )
 
-# Runtime imports - SDK may not be available in all environments (e.g., CI)
-try:
-    from claude_agent_sdk import (
-        AssistantMessage,
-        ClaudeAgentOptions,
-        CLINotFoundError,
-        HookEventMessage,
-        ProcessError,
-        ResultError,
-        ResultMessage,
-        SystemMessage,
-        TextBlock,
-        ToolResultBlock,
-        ToolUseBlock,
-        query,
-    )
+        SDK_AVAILABLE = True
+    except ImportError:
+        # Runtime stubs when SDK is not available - use Any for flexible typing
+        from typing import ClassVar
 
-    SDK_AVAILABLE = True
-except ImportError:
-    SDK_AVAILABLE = False
+        class _AssistantMessage:
+            content: ClassVar[list[Any]] = []
 
-    # Runtime stubs when SDK is not available - use Any for flexible typing
-    from typing import Any, ClassVar
+        class _TextBlock:
+            text: ClassVar[str] = ""
 
-    class _AssistantMessage:
-        content: ClassVar[list[Any]] = []
+        class _ToolUseBlock:
+            name: ClassVar[str] = ""
+            input: ClassVar[dict[str, Any]] = {}
+            id: ClassVar[str] = ""
 
-    class _TextBlock:
-        text: ClassVar[str] = ""
+        class _ToolResultBlock:
+            name: ClassVar[str] = ""
+            content: ClassVar[Any] = None
+            tool_use_id: ClassVar[str] = ""
+            is_error: ClassVar[bool] = False
 
-    class _ToolUseBlock:
-        name: ClassVar[str] = ""
-        input: ClassVar[dict[str, Any]] = {}
-        id: ClassVar[str] = ""
+        class _SystemMessage:
+            subtype: ClassVar[str] = ""
+            data: ClassVar[Any] = None
 
-    class _ToolResultBlock:
-        name: ClassVar[str] = ""
-        content: ClassVar[Any] = None
-        tool_use_id: ClassVar[str] = ""
-        is_error: ClassVar[bool] = False
+        class _HookEventMessage:
+            hook_event_name: str = ""
+            subtype: str = ""
+            data: Any = None
+            session_id: str = ""
+            uuid: str = ""
 
-    class _SystemMessage:
-        subtype: ClassVar[str] = ""
-        data: ClassVar[Any] = None
+        class _ResultMessage:
+            subtype: str = ""
+            duration_ms: int = 0
+            num_turns: int = 0
+            total_cost_usd: float = 0.0
+            is_error: bool = False
 
-    class _HookEventMessage:
-        hook_event_name: str = ""
-        subtype: str = ""
-        data: Any = None
-        session_id: str = ""
-        uuid: str = ""
+        class _CLINotFoundError(Exception): ...
 
-    class _ResultMessage:
-        subtype: str = ""
-        duration_ms: int = 0
-        num_turns: int = 0
-        total_cost_usd: float = 0.0
-        is_error: bool = False
+        class _ProcessError(Exception): ...
 
-    class _CLINotFoundError(Exception): ...
+        class _ResultError(Exception): ...
 
-    class _ProcessError(Exception): ...
-
-    class _ResultError(Exception): ...
-
-    # Type aliases for when SDK is not available (stubs differ from real SDK types)
-    AssistantMessage = _AssistantMessage  # type: ignore[assignment,misc]
-    TextBlock = _TextBlock  # type: ignore[assignment,misc]
-    ToolUseBlock = _ToolUseBlock  # type: ignore[assignment,misc]
-    ToolResultBlock = _ToolResultBlock  # type: ignore[assignment,misc]
-    SystemMessage = _SystemMessage  # type: ignore[assignment,misc]
-    HookEventMessage = _HookEventMessage  # type: ignore[assignment,misc]
-    ResultMessage = _ResultMessage  # type: ignore[assignment,misc]
-    CLINotFoundError = _CLINotFoundError  # type: ignore[assignment,misc]
-    ProcessError = _ProcessError  # type: ignore[assignment,misc]
-    ResultError = _ResultError  # type: ignore[assignment,misc]
+        # Type aliases for when SDK is not available (stubs differ from real SDK types)
+        AssistantMessage = _AssistantMessage
+        TextBlock = _TextBlock
+        ToolUseBlock = _ToolUseBlock
+        ToolResultBlock = _ToolResultBlock
+        SystemMessage = _SystemMessage
+        HookEventMessage = _HookEventMessage
+        ResultMessage = _ResultMessage
+        CLINotFoundError = _CLINotFoundError
+        ProcessError = _ProcessError
+        ResultError = _ResultError
 
 logger = get_logger(__name__)
-
-if TYPE_CHECKING:
-    from langchain_core.messages import BaseMessage
 
 
 class ClaudeSDKError(RuntimeError):

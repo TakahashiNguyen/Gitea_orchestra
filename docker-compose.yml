@@ -42,6 +42,7 @@ services:
     ports:
       - "3000:3000"
       - "22:22"
+      - "5647:5647"
     networks:
       - orchestra-network
     healthcheck:
@@ -60,7 +61,7 @@ services:
     volumes:
       - redis-data:/data
     ports:
-      - "0:6379"
+      - "6379:6379"
     networks:
       - orchestra-network
     healthcheck:
@@ -115,7 +116,7 @@ services:
       - ./skills:/app/skills:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     ports:
-      - "5647:5647"
+      - "8080:8080"
     networks:
       - orchestra-network
     depends_on:
