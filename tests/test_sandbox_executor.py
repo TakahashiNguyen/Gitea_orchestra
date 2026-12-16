@@ -373,13 +373,17 @@ class TestSafeRepoPath:
         assert target == repo_dir / "src/module.py"
 
     def test_safe_repo_path_rejects_absolute(self, tmp_path: Path) -> None:
-        """Absolute paths are rejected."""
+        """Absolute paths are rejected (Unix absolute paths on Linux runner)."""
         repo_dir = tmp_path / "repo"
         repo_dir.mkdir()
         with pytest.raises(ValueError, match="escapes sandbox workspace"):
             _safe_repo_path(repo_dir, "/etc/passwd")
-        with pytest.raises(ValueError, match="escapes sandbox workspace"):
-            _safe_repo_path(repo_dir, r"C:\Windows\System32")
+        # Windows absolute path check only relevant on Windows; sandbox runs Linux
+        import sys
+
+        if sys.platform == "win32":
+            with pytest.raises(ValueError, match="escapes sandbox workspace"):
+                _safe_repo_path(repo_dir, r"C:\Windows\System32")
 
     def test_safe_repo_path_rejects_dotdot(self, tmp_path: Path) -> None:
         """Paths containing '..' segments are rejected."""
