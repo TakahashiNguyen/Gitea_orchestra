@@ -127,7 +127,7 @@ async def _signup_admin_user(
     print(f"Admin user '{user_name}' created and logged in")
 
 
-async def _create_access_token(api: APIRequestContext) -> None:
+async def _create_access_token(api: APIRequestContext) -> str:
     """Create the AI Orchestra runner access token via Gitea API."""
     # Gitea 28.4 expects the "name" field (not "token_name")
     resp = await api.post(
@@ -145,6 +145,7 @@ async def _create_access_token(api: APIRequestContext) -> None:
         print(f"Created access token for '{TOKEN_NAME}': {token_sha1}")
     else:
         print(f"Access token '{TOKEN_NAME}' already exists")
+    return token_sha1
 
 
 async def _create_demo_repo(api: APIRequestContext) -> None:
@@ -170,6 +171,7 @@ async def main() -> int:
         page = await context.new_page()
 
         exit_code = 0
+        token_sha1 = ""
         try:
             await _signup_admin_user(page, base_url)
             # API context for authenticated calls (sign-up session cookies not needed)
@@ -178,7 +180,7 @@ async def main() -> int:
                 extra_http_headers={"Content-Type": "application/json"},
             )
             try:
-                await _create_access_token(api)
+                token_sha1 = await _create_access_token(api)
                 await _create_demo_repo(api)
                 print("Gitea bootstrap completed successfully")
             finally:
@@ -189,6 +191,12 @@ async def main() -> int:
         finally:
             await context.close()
             await browser.close()
+        # Output token for GitHub Actions step output (using GITHUB_OUTPUT file)
+        if token_sha1:
+            github_output = os.getenv("GITHUB_OUTPUT")
+            if github_output:
+                with Path(github_output).open("a", encoding="utf-8") as f:
+                    f.write(f"token={token_sha1}\n")
         return exit_code
 
 

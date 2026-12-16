@@ -253,14 +253,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install .[dev]
 
-      - name: Start docker compose services (Gitea, Redis, Runner)
+      - name: Start docker compose services (Gitea, Redis)
         run: |
-          docker compose -p gitea_orchestra_e2e up -d --build
-          # Wait for services to be healthy
+          docker compose -p gitea_orchestra_e2e up -d --build gitea redis
+          # Wait for Gitea and Redis to be healthy
           for i in {1..60}; do
-            if docker compose -p gitea_orchestra_e2e ps --format json | grep -q '"Health":"healthy"'; then
-              echo "Services healthy"
-              break
+            if docker compose -p gitea_orchestra_e2e ps --format json | grep -q '"Service":"gitea"'; then
+              if docker compose -p gitea_orchestra_e2e ps --format json | grep -q '"Service":"redis"'; then
+                gitea_health=$(docker compose -p gitea_orchestra_e2e ps --format json | grep '"Service":"gitea"' | head -1 | grep -o '"Health":"healthy"')
+                redis_health=$(docker compose -p gitea_orchestra_e2e ps --format json | grep '"Service":"redis"' | head -1 | grep -o '"Health":"healthy"')
+                if [[ -n "$gitea_health" && -n "$redis_health" ]]; then
+                  echo "Gitea and Redis healthy"
+                  break
+                fi
+              fi
             fi
             sleep 5
           done
@@ -279,8 +285,24 @@ jobs:
           GITEA_DEMO_REPO: ai-orchestra-demo
           GITEA_TOKEN_NAME: ai-orchestra-runner
           E2E_PROJECT_NAME: gitea_orchestra_e2e
+        id: bootstrap
         run: |
           python tests/e2e/gitea_bootstrap.py
+
+      - name: Start runner service
+        env:
+          GITEA_RUNNER_TOKEN: ${{ steps.bootstrap.outputs.token }}
+        run: |
+          echo "GITEA_RUNNER_TOKEN=${{ steps.bootstrap.outputs.token }}" >> .env
+          docker compose -p gitea_orchestra_e2e up -d ai-orchestra-runner
+          # Wait for runner to be healthy
+          for i in {1..30}; do
+            if docker compose -p gitea_orchestra_e2e ps --format json | grep '"Service":"ai-orchestra-runner"' | head -1 | grep -q '"Health":"healthy"'; then
+              echo "Runner healthy"
+              break
+            fi
+            sleep 5
+          done
 
       - name: Run e2e tests
         env:

@@ -95,12 +95,12 @@ def _resolve_gitea_url() -> str:
     """Resolve the actual Gitea URL from docker compose dynamic port mapping.
 
     Only uses docker compose when E2E_PROJECT_NAME is set (CI environment).
-    Falls back to default localhost:3000 for local development.
+    Falls back to resolving from default docker compose project for local development.
     """
     project_name = os.getenv("E2E_PROJECT_NAME")
     if project_name:
         # Wait for gitea container to be running and port to be assigned
-        for _ in range(30):  # 30 seconds max wait
+        for _ in range(60):  # 60 seconds max wait (increased for CI)
             result = subprocess.run(
                 ["docker", "compose", "-p", project_name, "port", "gitea", "3000"],
                 capture_output=True,
@@ -126,7 +126,19 @@ def _resolve_gitea_url() -> str:
             stdout=result.stdout,
             stderr=result.stderr,
         )
-    # Local development fallback
+    # Local development fallback - use default compose project
+    for _ in range(10):
+        result = subprocess.run(
+            ["docker", "compose", "port", "gitea", "3000"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=_PROJECT_ROOT,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            port = result.stdout.strip().split(":")[-1]
+            return f"http://localhost:{port}"
+        time.sleep(1)
     return "http://localhost:3000"
 
 
@@ -134,12 +146,12 @@ def _resolve_runner_url() -> str:
     """Resolve the actual Runner URL from docker compose dynamic port mapping.
 
     Only uses docker compose when E2E_PROJECT_NAME is set (CI environment).
-    Falls back to default localhost:5647 for local development.
+    Falls back to resolving from default docker compose project for local development.
     """
     project_name = os.getenv("E2E_PROJECT_NAME")
     if project_name:
         # Wait for runner container to be running and port to be assigned
-        for _ in range(30):  # 30 seconds max wait
+        for _ in range(60):  # 60 seconds max wait (increased for CI)
             result = subprocess.run(
                 ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "8080"],
                 capture_output=True,
@@ -165,7 +177,19 @@ def _resolve_runner_url() -> str:
             stdout=result.stdout,
             stderr=result.stderr,
         )
-    # Local development fallback
+    # Local development fallback - use default compose project
+    for _ in range(10):
+        result = subprocess.run(
+            ["docker", "compose", "port", "ai-orchestra-runner", "8080"],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=_PROJECT_ROOT,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            port = result.stdout.strip().split(":")[-1]
+            return f"http://localhost:{port}"
+        time.sleep(1)
     return "http://localhost:5647"
 
 
