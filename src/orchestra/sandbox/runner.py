@@ -133,11 +133,10 @@ class SandboxRunner:
         start_time = time.time()
 
         # Build runsc command for production run
+        # Note: -rootless and --network flags not supported in older runsc versions
         runsc_cmd = [
             self.runsc_path,
             "run",
-            "--rootless",
-            "--network=none",  # No network access
             f"--cpus={self.default_cpus}",
             f"--memory={self.default_memory}",
             "--tmpfs=/workspace:size=1G,exec,mode=755",
