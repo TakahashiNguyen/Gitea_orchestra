@@ -120,7 +120,7 @@ class TestGiteaOrchestrator:
             mock_mcp_class.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_start_and_run_loop(self, mock_mcp_client, _mock_agent):
+    async def test_start_and_run_loop(self, mock_mcp_client):
         """Test starting the orchestrator and running loop."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
 
