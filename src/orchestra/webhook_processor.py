@@ -38,6 +38,10 @@ async def process_webhook_event(
 
     supervisor = get_supervisor()
 
+    # Use a stable thread_id based on issue/PR number to allow resume across webhook deliveries
+    # Gitea generates a new delivery_id for each webhook, but the issue/PR number stays the same
+    thread_id = _get_thread_id(payload)
+
     # Create initial state
     initial_state = OrchestraState(
         event_type=event_type,
@@ -55,7 +59,31 @@ async def process_webhook_event(
     )
 
     # Run the graph
-    config: RunnableConfig = {"configurable": {"thread_id": delivery_id}}
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
 
     with contextlib.suppress(Exception):
         await supervisor._graph.ainvoke(initial_state, config=config)
+
+
+def _get_thread_id(payload: AnyPayload) -> str:
+    """Extract a stable thread identifier from the payload.
+
+    Uses the issue or PR number (which is stable across webhook deliveries)
+    instead of the delivery_id (which changes per webhook).
+
+    Args:
+        payload: Webhook payload object.
+
+    Returns:
+        Stable thread identifier string.
+    """
+    # Check for issue payload
+    if hasattr(payload, "issue") and payload.issue:
+        return f"issue-{payload.issue.number}"
+    # Check for pull request payload
+    if hasattr(payload, "pull_request") and payload.pull_request:
+        return f"pr-{payload.pull_request.number}"
+    # Fallback to repository-level thread (should not happen for comment events)
+    if hasattr(payload, "repository") and payload.repository:
+        return f"repo-{payload.repository.id}"
+    return "unknown"

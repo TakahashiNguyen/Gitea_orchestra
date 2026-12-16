@@ -17,6 +17,7 @@ from src.observability.logging import get_logger
 from src.orchestra.router import HumanSelectionRequest, resume_human_selection
 from src.orchestra.webhook_processor import process_webhook_event
 from src.webhook.models import (
+    AnyPayload,
     IssueCommentPayload,
     PullRequestCommentPayload,
     parse_webhook_payload,
@@ -201,12 +202,22 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
 
 
 async def _resume_orchestration(
-    delivery_id: str, selection: dict[str, Any]
+    _delivery_id: str,
+    selection: dict[str, Any],
+    payload: AnyPayload,
 ) -> dict[str, str | None]:
-    """Resume orchestration with human selection."""
+    """Resume orchestration with human selection.
+
+    Uses the payload to derive a stable thread_id (issue/PR number)
+    instead of the delivery_id which changes per webhook.
+    """
+    from src.orchestra.webhook_processor import _get_thread_id  # noqa: PLC0415
+
+    thread_id = _get_thread_id(payload)
+
     try:
         request = HumanSelectionRequest(
-            delivery_id=delivery_id,
+            delivery_id=thread_id,  # Use thread_id as delivery_id for the endpoint
             action=selection["action"],
             index=selection.get("index"),
             dry_run=selection.get("dry_run", False),
@@ -216,7 +227,7 @@ async def _resume_orchestration(
         result = await resume_human_selection(request)
         return {
             "status": "accepted",
-            "delivery_id": delivery_id,
+            "delivery_id": thread_id,
             "trigger": selection["action"],
             "note": f"Orchestration resumed: {result}",
         }
@@ -224,7 +235,7 @@ async def _resume_orchestration(
         logger.exception("Failed to resume orchestration", error=str(e))
         return {
             "status": "error",
-            "delivery_id": delivery_id,
+            "delivery_id": thread_id,
             "trigger": selection["action"],
             "note": f"Failed to resume: {e}",
         }
@@ -296,7 +307,8 @@ async def handle_webhook(
         if selection:
             # Call the resume endpoint to continue the LangGraph execution
             # Resume the graph execution with the human selection
-            result = await _resume_orchestration(delivery_id, selection)
+            # Pass payload to derive stable thread_id from issue/PR number
+            result = await _resume_orchestration(delivery_id, selection, payload)
             return result
 
         logger.info(

@@ -29,7 +29,12 @@ from src.orchestra.state.orchestra_state import OrchestraState
 from src.skills.loader import SkillLoader
 
 if TYPE_CHECKING:
-    from langgraph.graph.graph import CompiledGraph
+    from langchain_core.runnables import RunnableConfig
+    from langgraph.graph.state import CompiledStateGraph
+
+    CompiledGraph = CompiledStateGraph
+else:
+    CompiledGraph = Any
 
 logger = get_logger(__name__)
 
@@ -111,7 +116,7 @@ class MultiAgentSupervisor:
         self.gitea_client = GiteaClient()
         self._graph = self._build_graph()
 
-    def _build_graph(self) -> CompiledGraph:
+    def _build_graph(self) -> CompiledGraph[OrchestraState]:
         """Build the LangGraph state machine.
 
         Returns:
@@ -695,7 +700,8 @@ async def resume_human_selection(request: HumanSelectionRequest) -> dict[str, An
     Uses LangGraph's Command(resume=...) to continue the interrupted graph.
 
     Args:
-        request: Human selection request.
+        request: Human selection request. The delivery_id field contains
+        the stable thread_id (issue/PR number), not the webhook delivery_id.
 
     Returns:
         Acknowledgment response.
@@ -715,11 +721,11 @@ async def resume_human_selection(request: HumanSelectionRequest) -> dict[str, An
             human_selection_data["feedback"] = request.feedback
 
         # Resume the graph execution with the human selection
-        # The delivery_id is used as the thread_id for the checkpoint
-        config = {"configurable": {"thread_id": request.delivery_id}}
+        # Use the stable thread_id (issue/PR number) from request.delivery_id
+        config: RunnableConfig = {"configurable": {"thread_id": request.delivery_id}}
 
         # Use Command to resume the graph from the interrupt
-        resume_command: Any = Command(resume=human_selection_data)
+        resume_command: Command[Any] = Command(resume=human_selection_data)
 
         # Invoke the graph with the resume command
         await supervisor._graph.ainvoke(resume_command, config=config)
