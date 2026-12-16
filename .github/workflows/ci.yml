@@ -296,6 +296,11 @@ jobs:
           docker compose -p gitea_orchestra_e2e up -d ai-orchestra-runner
           # Runner started; health check wait handled by test fixture
 
+      - name: Wait for Gitea queue workers to be ready
+        run: |
+          echo "Waiting for Gitea queue workers to start processing..."
+          sleep 30
+
       - name: Run e2e tests
         env:
           GITEA_ADMIN_USER: gitea_admin
