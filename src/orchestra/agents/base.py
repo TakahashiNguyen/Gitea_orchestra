@@ -17,6 +17,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
 from src.config import get_settings
 from src.observability.logging import get_logger
+from src.orchestra.models.claude_code import _canned_mock_response
 from src.orchestra.state.agent_output import AgentOutput
 
 # mypy: disable-error-code="call-arg,arg-type"
@@ -166,6 +167,16 @@ class BaseAgent(ABC):
         Yields:
             Dict with 'type' (text/result) and 'content'.
         """
+        # LLM_MOCK short-circuit: return canned response without calling the LLM
+        if settings.LLM_MOCK:
+            prompt = "\n".join(
+                msg.content if isinstance(msg.content, str) else str(msg.content)
+                for msg in messages
+            )
+            yield {"type": "text", "content": _canned_mock_response(prompt)}
+            yield {"type": "result", "content": ""}
+            return
+
         async for chunk in self.llm.astream(messages):
             if chunk.content:
                 yield {"type": "text", "content": chunk.content}

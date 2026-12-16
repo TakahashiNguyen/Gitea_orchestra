@@ -33,6 +33,42 @@ _DEFAULT_CHANGES_SUMMARY_LIMIT: int = 20
 _FILE_OP_LOOKBACK_LIMIT: int = 10
 _GIT_SECTION_BREAK_THRESHOLD: int = 5
 _MSG_CLONE_FAILED: str = "Failed to clone repository: "
+_MSG_PATH_ESCAPES_SANDBOX: str = "File path escapes sandbox workspace: "
+
+
+def _safe_repo_path(repo_dir: Path, file_path: str) -> Path:
+    """Resolve a file path within the sandbox workspace, rejecting path traversal.
+
+    Rejects absolute paths, ``..`` segments, and any path that resolves outside
+    ``repo_dir``. This prevents LLM-controlled or proposal-controlled strings from
+    writing arbitrary files outside the sandbox.
+
+    Args:
+        repo_dir: Repository directory path (sandbox workspace).
+        file_path: User- or LLM-supplied relative file path.
+
+    Returns:
+        Resolved path safely contained within ``repo_dir``.
+
+    Raises:
+        ValueError: If the path escapes the sandbox workspace.
+    """
+    # Reject absolute paths
+    if file_path.startswith("/") or file_path.startswith("\\"):
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
+
+    # Reject path traversal segments
+    parts = Path(file_path).parts
+    if ".." in parts:
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
+
+    target = (repo_dir / file_path).resolve()
+    try:
+        target.relative_to(repo_dir.resolve())
+    except ValueError as e:
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path) from e
+
+    return target
 
 
 class SandboxExecutor:
@@ -606,11 +642,11 @@ class SandboxExecutor:
                 # Try to infer from context or skip
                 continue
 
-            # Clean up file path
-            if clean_path.startswith("/"):
-                clean_path = clean_path[1:]
-
-            target_path = repo_dir / clean_path
+            try:
+                target_path = _safe_repo_path(repo_dir, clean_path)
+            except ValueError as e:
+                logger.warning("Skipping unsafe contribution path", error=str(e))
+                continue
             target_path.parent.mkdir(parents=True, exist_ok=True)
 
             # Write the file
@@ -627,7 +663,11 @@ class SandboxExecutor:
                 file_matches = re.findall(file_pattern, step_desc)
                 for file_match in file_matches:
                     clean_path = file_match[0]
-                    target_path = repo_dir / clean_path
+                    try:
+                        target_path = _safe_repo_path(repo_dir, clean_path)
+                    except ValueError as e:
+                        logger.warning("Skipping unsafe plan path", error=str(e))
+                        continue
                     if not target_path.exists() and "create" in step_lower:
                         target_path.parent.mkdir(parents=True, exist_ok=True)
                         target_path.write_text(f"# {role}: {step_desc}\n# TODO: Implement\n")
@@ -717,7 +757,11 @@ class SandboxExecutor:
             # For files that should exist but don't have explicit code,
             # we create a basic implementation based on the plan
             for file_path in proposal.affected_files:
-                target_path = repo_dir / file_path
+                try:
+                    target_path = _safe_repo_path(repo_dir, file_path)
+                except ValueError as e:
+                    logger.warning("Skipping unsafe affected file path", error=str(e))
+                    continue
                 if not target_path.exists():
                     target_path.parent.mkdir(parents=True, exist_ok=True)
                     # Create a basic file based on the implementation plan

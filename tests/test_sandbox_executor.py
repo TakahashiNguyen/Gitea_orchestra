@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.orchestra.sandbox.executor import SandboxExecutor
+from src.orchestra.sandbox.executor import _safe_repo_path
 from src.orchestra.state.execution_result import ExecutionResult
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
@@ -359,6 +360,46 @@ class TestRunInSandbox:
 
         assert result.success is False
         assert "failed" in result.error.lower()
+
+
+class TestSafeRepoPath:
+    """Tests for _safe_repo_path path traversal guard."""
+
+    def test_safe_repo_path_accepts_relative(self, tmp_path: Path) -> None:
+        """Relative paths inside sandbox are accepted."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        target = _safe_repo_path(repo_dir, "src/module.py")
+        assert target == repo_dir / "src/module.py"
+
+    def test_safe_repo_path_rejects_absolute(self, tmp_path: Path) -> None:
+        """Absolute paths are rejected."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "/etc/passwd")
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, r"C:\Windows\System32")
+
+    def test_safe_repo_path_rejects_dotdot(self, tmp_path: Path) -> None:
+        """Paths containing '..' segments are rejected."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "../../etc/passwd")
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "src/../src/../../outside")
+
+    def test_safe_repo_path_rejects_outside_resolve(self, tmp_path: Path) -> None:
+        """Paths resolving outside repo_dir are rejected."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        # Symlink attack: link inside repo pointing outside
+        (repo_dir / "link").symlink_to(outside)
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "link/file.txt")
 
 
 class TestExtractChangesSummary:

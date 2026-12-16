@@ -397,7 +397,7 @@ async def _load_settings() -> Settings:
         return get_settings()
     except ValidationError as e:
         logger.warning("Settings validation failed, using defaults", error=str(e))
-        os.environ.setdefault("GITEA_URL", DEFAULT_GITEA_URL)
+        os.environ.setdefault("GITEA_ROOT_URL", DEFAULT_GITEA_URL + "/")
         os.environ.setdefault("GITEA_WEBHOOK_SECRET", "a" * 32)
         os.environ.setdefault("GITEA_RUNNER_TOKEN", "initial-token-for-setup")
         return Settings()
@@ -406,7 +406,7 @@ async def _load_settings() -> Settings:
 def _get_config(settings: Settings) -> SetupConfig:
     """Extract configuration from settings and environment."""
     return SetupConfig(
-        gitea_url=settings.GITEA_URL,
+        gitea_url=settings.GITEA_ROOT_URL.rstrip("/"),
         admin_user=os.getenv("GITEA_ADMIN_USER", DEFAULT_ADMIN_USER),
         admin_password=os.getenv("GITEA_ADMIN_PASSWORD", DEFAULT_ADMIN_PASSWORD),
         admin_email=os.getenv("GITEA_ADMIN_EMAIL", DEFAULT_ADMIN_EMAIL),

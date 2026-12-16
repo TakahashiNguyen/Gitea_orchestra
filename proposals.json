@@ -1,0 +1,164 @@
+{
+  "proposals": [
+    {
+      "title": "Fix Temperature Parameter for Claude Sonnet 5.5",
+      "description": "Remove or default the temperature parameter when using claude-sonnet-5-5 model, as it only supports the default temperature value. Update agent configurations to conditionally apply temperature based on model capabilities.",
+      "pros": [
+        "Minimal code change - only affects model parameter passing",
+        "Maintains backward compatibility with other models that support temperature",
+        "Quick fix that unblocks the architect agent immediately",
+        "Follows Anthropic's documented model constraints"
+      ],
+      "cons": [
+        "Loses temperature control for claude-sonnet-5-5 specifically",
+        "Requires model-specific logic in the LLM calling code",
+        "May need updates when new models are added"
+      ],
+      "risks": [
+        "If temperature logic is scattered, multiple places need fixing",
+        "Future model updates may change temperature support"
+      ],
+      "implementation_plan": [
+        "Identify where temperature is set for agent LLM calls (likely in agent base class or config)",
+        "Add model capability detection for temperature support",
+        "Conditionally omit temperature parameter for claude-sonnet-5-5",
+        "Test architect agent with the fix",
+        "Verify other agents still work with their temperature settings"
+      ],
+      "estimated_effort": "small",
+      "required_skills": [
+        "Python",
+        "Anthropic SDK",
+        "Agent configuration"
+      ],
+      "affected_files": [
+        "src/orchestra/agents/base.py",
+        "src/config.py",
+        "src/orchestra/models/*.py"
+      ],
+      "confidence": 0.95
+    },
+    {
+      "title": "Centralized Model Configuration Registry",
+      "description": "Create a centralized model configuration registry that defines capabilities (temperature support, max tokens, etc.) per model. Agents query this registry instead of hardcoding parameters.",
+      "pros": [
+        "Single source of truth for model capabilities",
+        "Easy to add new models without code changes",
+        "Cleaner agent code - no model-specific logic",
+        "Supports future model capabilities beyond temperature"
+      ],
+      "cons": [
+        "More upfront implementation effort",
+        "Additional abstraction layer to maintain",
+        "Configuration file/schema needed"
+      ],
+      "risks": [
+        "Registry could become stale if not updated with new models",
+        "Over-engineering for current single-model issue"
+      ],
+      "implementation_plan": [
+        "Design model capability schema (temperature_supported, default_temperature, max_tokens, etc.)",
+        "Create model registry (YAML/JSON config + Python loader)",
+        "Update agent base class to query registry for model capabilities",
+        "Migrate existing model configurations to registry",
+        "Add validation for unknown models",
+        "Test with all 5 agent types"
+      ],
+      "estimated_effort": "medium",
+      "required_skills": [
+        "Python",
+        "Configuration management",
+        "Pydantic modeling"
+      ],
+      "affected_files": [
+        "src/config.py",
+        "src/orchestra/agents/base.py",
+        "config/models.yaml (new)",
+        "src/orchestra/agents/*.py"
+      ],
+      "confidence": 0.85
+    },
+    {
+      "title": "Fallback Temperature Strategy with Retry",
+      "description": "Implement automatic fallback: try with configured temperature, if model rejects it, retry with default temperature. Handles any model's temperature constraints dynamically.",
+      "pros": [
+        "Works for any model without pre-configuration",
+        "Self-healing - adapts to model changes automatically",
+        "Preserves temperature intent when supported",
+        "No model-specific code needed"
+      ],
+      "cons": [
+        "Adds latency on first call (failed attempt + retry)",
+        "More complex error handling in LLM client",
+        "May mask configuration issues",
+        "Retry logic needs careful implementation to avoid loops"
+      ],
+      "risks": [
+        "Could hide real API errors if not careful",
+        "Double API call cost on temperature mismatch",
+        "Race conditions if multiple agents call simultaneously"
+      ],
+      "implementation_plan": [
+        "Identify LLM calling wrapper (likely in src/orchestra/models/)",
+        "Add temperature parameter validation before call",
+        "Catch specific 'temperature not supported' error",
+        "Implement retry with default temperature",
+        "Add logging for fallback occurrences",
+        "Set max retry limit to prevent loops"
+      ],
+      "estimated_effort": "small",
+      "required_skills": [
+        "Python",
+        "Error handling",
+        "Anthropic SDK error types"
+      ],
+      "affected_files": [
+        "src/orchestra/models/messages_to_prompt.py",
+        "src/orchestra/models/run_claude_sdk.py"
+      ],
+      "confidence": 0.75
+    },
+    {
+      "title": "Agent-Specific Model Assignment",
+      "description": "Assign different models to different agents based on their capabilities. Use models that support temperature for agents needing creative variation (Coder), and fixed-temperature models for deterministic agents (Reviewer, Security).",
+      "pros": [
+        "Optimizes model choice per agent role",
+        "Eliminates temperature conflicts by design",
+        "Can leverage model strengths (e.g., Sonnet 5.5 for reasoning-heavy Architect)",
+        "Future-proof for adding specialized models"
+      ],
+      "cons": [
+        "Requires model evaluation/benchmarking per agent role",
+        "More complex configuration management",
+        "Potential inconsistency in agent behavior",
+        "Higher operational complexity"
+      ],
+      "risks": [
+        "Model assignments may need frequent adjustment",
+        "Cost implications if using different model tiers",
+        "Testing matrix grows with model x agent combinations"
+      ],
+      "implementation_plan": [
+        "Evaluate model capabilities for each agent role",
+        "Create agent-to-model mapping in config",
+        "Update agent initialization to use assigned model",
+        "Add model-specific parameter handling per agent",
+        "Benchmark agent performance with assigned models",
+        "Document model selection rationale"
+      ],
+      "estimated_effort": "large",
+      "required_skills": [
+        "Python",
+        "LLM evaluation",
+        "Configuration management",
+        "Performance benchmarking"
+      ],
+      "affected_files": [
+        "src/config.py",
+        "src/orchestra/agents/*.py",
+        "src/orchestra/router.py"
+      ],
+      "confidence": 0.65
+    }
+  ]
+}

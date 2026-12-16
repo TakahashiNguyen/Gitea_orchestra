@@ -340,20 +340,20 @@ async def run_claude_sdk(
                 yield msg
     except CLINotFoundError as exc:
         logger.exception("Claude CLI not found", error=str(exc))
-        raise ClaudeSDKError() from exc
+        raise ClaudeSDKError(f"Claude CLI not found: {exc}") from exc  # noqa: TRY003
     except ProcessError as exc:
         logger.exception("Claude process error", exit_code=exc.exit_code, error=str(exc))
-        raise ClaudeSDKError() from exc
+        raise ClaudeSDKError(f"Claude process error (exit {exc.exit_code}): {exc}") from exc  # noqa: TRY003
     except ResultError as exc:
         logger.exception(
             "Claude result error",
             subtype=exc.subtype,
             terminal_reason=exc.terminal_reason,
         )
-        raise ClaudeSDKError() from exc
+        raise ClaudeSDKError(f"Claude result error ({exc.subtype}): {exc}") from exc  # noqa: TRY003
     except Exception as exc:
         logger.exception("Claude SDK unexpected error", error=str(exc))
-        raise ClaudeSDKError() from exc
+        raise ClaudeSDKError(f"Claude SDK error: {exc}") from exc  # noqa: TRY003
 
 
 async def run_claude_cli(
@@ -390,6 +390,6 @@ async def run_claude_cli(
             if message["type"] == "text":
                 text_parts.append(message["content"])
     except Exception as exc:
-        raise ClaudeSDKError() from exc
+        raise ClaudeSDKError(f"Claude CLI failed: {exc}") from exc  # noqa: TRY003
 
     return "\n".join(text_parts) if text_parts else ""

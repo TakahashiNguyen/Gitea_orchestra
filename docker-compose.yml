@@ -80,7 +80,7 @@ services:
       - "host-gateway:host-gateway"
     environment:
       - PYTHONUNBUFFERED=1
-      - GITEA_URL=http://gitea:3000
+      - GITEA_ROOT_URL=http://gitea:3000/
       - GITEA_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_RUNNER_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_WEBHOOK_SECRET=${GITEA_WEBHOOK_SECRET}

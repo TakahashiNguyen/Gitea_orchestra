@@ -156,6 +156,19 @@ class TestBaseAgent:
         assert result.analysis == "LLM output with a recommendation line"
         assert result.role == AgentRole.ARCHITECT
 
+    async def test_run_llm_mock_skips_llm(
+        self, skill_loader: MagicMock, sample_state: OrchestraState
+    ) -> None:
+        """LLM_MOCK=true answers from the canned mock without touching the LLM."""
+        agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
+        agent._llm = MagicMock()
+        agent._llm.astream = MagicMock(side_effect=AssertionError("LLM called"))
+        with patch("src.orchestra.agents.base.settings") as mock_settings:
+            mock_settings.LLM_MOCK = True
+            result = await agent.run(sample_state)
+        assert "Recommendations:" in result.analysis
+        agent._llm.astream.assert_not_called()
+
     async def test_run_exception(
         self, skill_loader: MagicMock, sample_state: OrchestraState
     ) -> None:

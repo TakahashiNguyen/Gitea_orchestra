@@ -18,7 +18,7 @@ from httpx import ASGITransport, AsyncClient
 os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-anthropic-key-32-chars-long")
 os.environ.setdefault("GITEA_RUNNER_TOKEN", "runner-token-16-chars")
-os.environ.setdefault("GITEA_URL", "http://localhost:3000")
+os.environ.setdefault("GITEA_ROOT_URL", "http://localhost:3000/")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
 os.environ.setdefault("SANDBOX_RUNTIME", "runc")
