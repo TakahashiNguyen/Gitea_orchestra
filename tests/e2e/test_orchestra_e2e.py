@@ -99,6 +99,20 @@ def _resolve_gitea_url() -> str:
     """
     project_name = os.getenv("E2E_PROJECT_NAME")
     if project_name:
+        # Wait for gitea container to be running and port to be assigned
+        for _ in range(30):  # 30 seconds max wait
+            result = subprocess.run(
+                ["docker", "compose", "-p", project_name, "port", "gitea", "3000"],
+                capture_output=True,
+                text=True,
+                check=False,
+                cwd=_PROJECT_ROOT,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                port = result.stdout.strip().split(":")[-1]
+                return f"http://localhost:{port}"
+            time.sleep(1)
+        # Final attempt for error message
         result = subprocess.run(
             ["docker", "compose", "-p", project_name, "port", "gitea", "3000"],
             capture_output=True,
@@ -106,9 +120,6 @@ def _resolve_gitea_url() -> str:
             check=False,
             cwd=_PROJECT_ROOT,
         )
-        if result.returncode == 0 and result.stdout.strip():
-            port = result.stdout.strip().split(":")[-1]
-            return f"http://localhost:{port}"
         raise PortResolutionError(
             service="Gitea",
             project_name=project_name,
@@ -127,6 +138,20 @@ def _resolve_runner_url() -> str:
     """
     project_name = os.getenv("E2E_PROJECT_NAME")
     if project_name:
+        # Wait for runner container to be running and port to be assigned
+        for _ in range(30):  # 30 seconds max wait
+            result = subprocess.run(
+                ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "8080"],
+                capture_output=True,
+                text=True,
+                check=False,
+                cwd=_PROJECT_ROOT,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                port = result.stdout.strip().split(":")[-1]
+                return f"http://localhost:{port}"
+            time.sleep(1)
+        # Final attempt for error message
         result = subprocess.run(
             ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "8080"],
             capture_output=True,
@@ -134,9 +159,6 @@ def _resolve_runner_url() -> str:
             check=False,
             cwd=_PROJECT_ROOT,
         )
-        if result.returncode == 0 and result.stdout.strip():
-            port = result.stdout.strip().split(":")[-1]
-            return f"http://localhost:{port}"
         raise PortResolutionError(
             service="Runner",
             project_name=project_name,
