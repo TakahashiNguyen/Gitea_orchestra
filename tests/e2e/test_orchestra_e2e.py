@@ -34,6 +34,16 @@ class E2EError(RuntimeError):
     pass
 
 
+def _is_ci_environment() -> bool:
+    """Check if running in GitHub Actions CI environment."""
+    return os.getenv("GITHUB_ACTIONS") == "true" or os.getenv("CI") == "true"
+
+
+def _get_ci_gitea_url() -> str:
+    """Get Gitea URL for CI environment (from services block)."""
+    return os.getenv("GITEA_URL", "http://localhost:3000")
+
+
 class WebhookRegistrationError(E2EError):
     """Failed to register webhook."""
 
@@ -81,8 +91,35 @@ DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
 WEBHOOK_SECRET: Final[str] = os.getenv("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 RUNNER_TOKEN: Final[str] = os.getenv("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
 
-
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
+
+# CI detection
+IS_CI = _is_ci_environment()
+CI_GITEA_URL = _get_ci_gitea_url() if IS_CI else None
+CI_RUNNER_URL = "http://localhost:8080" if IS_CI else RUNNER_URL
+CI_RUNNER_WEBHOOK_URL = "http://localhost:8080" if IS_CI else RUNNER_WEBHOOK_URL
+
+
+def _resolve_gitea_url() -> str:
+    """Resolve the actual Gitea URL, handling dynamic ports from docker compose."""
+    if IS_CI:
+        # In CI, check if Gitea is from services block (fixed port 3000)
+        # or from compose (dynamic port)
+        port = _get_compose_port("gitea", 3000)
+        if port:
+            return f"http://localhost:{port}"
+        return CI_GITEA_URL or "http://localhost:3000"
+    return GITEA_URL
+
+
+def _resolve_runner_url() -> str:
+    """Resolve the actual Runner URL, handling dynamic ports from docker compose."""
+    if IS_CI:
+        port = _get_compose_port("ai-orchestra-runner", 8080)
+        if port:
+            return f"http://localhost:{port}"
+        return CI_RUNNER_URL
+    return RUNNER_URL
 
 
 def _basic_auth_header() -> str:
@@ -126,6 +163,29 @@ def _get_compose_services() -> list[dict[str, Any]]:
     return services
 
 
+def _get_compose_port(service: str, container_port: int) -> int | None:
+    """Get the host port mapped to a container port for a service."""
+    project_name = _get_e2e_project_name()
+    cmd = ["docker", "compose", "port", service, str(container_port)]
+    if project_name:
+        cmd = ["docker", "compose", "-p", project_name, "port", service, str(container_port)]
+    result = subprocess.run(
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=_PROJECT_ROOT,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    # Output format: "0.0.0.0:32917"
+    try:
+        host_port = int(result.stdout.strip().split(":")[-1])
+        return host_port
+    except (ValueError, IndexError):
+        return None
+
+
 def _services_healthy(services: list[dict[str, Any]]) -> bool:
     """Check if target services are healthy."""
     target = {"gitea", "ai-orchestra-runner"}
@@ -160,30 +220,67 @@ def _wait_for_http_ready(url: str, timeout: int = 60) -> None:
 
 
 def _ensure_services_healthy() -> None:
-    """Ensure docker compose services are running and healthy."""
+    """Ensure docker compose services are running and healthy.
+
+    In CI: Gitea is provided by services block, only start runner+Redis.
+    Locally: start all services via compose.
+    """
     project_name = _get_e2e_project_name()
     services = _get_compose_services()
-    if _services_healthy(services):
-        return
 
-    if project_name:
-        print(f"Starting docker compose services (project: {project_name})...")
-        subprocess.run(
-            ["docker", "compose", "-p", project_name, "up", "-d", "--build"],
-            cwd=_PROJECT_ROOT,
-            check=True,
-        )
+    if IS_CI:
+        # In CI: Gitea comes from services block, check runner+Redis
+        print("CI environment detected: Gitea provided by services block")
+        # Check if runner and redis are already healthy
+        runner_redis = [s for s in services if s.get("Service") in ("redis", "ai-orchestra-runner")]
+        if len(runner_redis) >= 2 and all(s.get("Health") in ("healthy", "") for s in runner_redis):
+            print("Runner and Redis already healthy")
+            return
+        # Start only runner and redis
+        compose_cmd = ["docker", "compose", "up", "-d", "--build", "redis", "ai-orchestra-runner"]
+        if project_name:
+            compose_cmd = [
+                "docker",
+                "compose",
+                "-p",
+                project_name,
+                "up",
+                "-d",
+                "--build",
+                "redis",
+                "ai-orchestra-runner",
+            ]
+        print("Starting runner and Redis services...")
+        subprocess.run(compose_cmd, cwd=_PROJECT_ROOT, check=True)
     else:
-        print("Starting docker compose services...")
-        subprocess.run(
-            ["docker", "compose", "up", "-d", "--build"],
-            cwd=_PROJECT_ROOT,
-            check=True,
-        )
+        # Local: check all services
+        if _services_healthy(services):
+            return
+        if project_name:
+            print(f"Starting docker compose services (project: {project_name})...")
+            subprocess.run(
+                ["docker", "compose", "-p", project_name, "up", "-d", "--build"],
+                cwd=_PROJECT_ROOT,
+                check=True,
+            )
+        else:
+            print("Starting docker compose services...")
+            subprocess.run(
+                ["docker", "compose", "up", "-d", "--build"],
+                cwd=_PROJECT_ROOT,
+                check=True,
+            )
+
     print("Waiting for services to become healthy...")
+    target_services = (
+        {"redis", "ai-orchestra-runner"} if IS_CI else {"gitea", "redis", "ai-orchestra-runner"}
+    )
     for _ in range(90):  # 7.5 minute max wait (increased from 5)
         services = _get_compose_services()
-        if _services_healthy(services):
+        relevant = [s for s in services if s.get("Service") in target_services]
+        if len(relevant) == len(target_services) and all(
+            s.get("Health") in ("healthy", "") for s in relevant
+        ):
             break
         time.sleep(5)
     else:
@@ -197,8 +294,11 @@ def _ensure_services_healthy() -> None:
 def docker_compose_services() -> Generator[None, None, None]:
     """Ensure docker compose services are running and healthy."""
     _ensure_services_healthy()
-    _wait_for_http_ready(f"{GITEA_URL}/api/healthz")
-    _wait_for_http_ready(f"{RUNNER_URL}/healthz")
+    # Resolve actual URLs (handles dynamic ports from docker compose)
+    gitea_url = _resolve_gitea_url()
+    runner_url = _resolve_runner_url()
+    _wait_for_http_ready(f"{gitea_url}/api/healthz")
+    _wait_for_http_ready(f"{runner_url}/healthz")
     yield
     # Don't tear down - let CI handle it
 
@@ -206,9 +306,10 @@ def docker_compose_services() -> Generator[None, None, None]:
 @pytest.fixture
 async def api_context(docker_compose_services: None) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Gitea API calls."""
+    gitea_url = _resolve_gitea_url()
     async with async_playwright() as pw:
         context = await pw.request.new_context(
-            base_url=GITEA_URL,
+            base_url=gitea_url,
             extra_http_headers={
                 "Content-Type": "application/json",
                 "Authorization": _basic_auth_header(),
@@ -223,13 +324,19 @@ async def runner_api_context(
     docker_compose_services: None,
 ) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Runner API calls."""
+    runner_url = _resolve_runner_url()
     async with async_playwright() as pw:
         context = await pw.request.new_context(
-            base_url=RUNNER_URL,
+            base_url=runner_url,
             extra_http_headers={"Content-Type": "application/json"},
         )
         yield context
         await context.dispose()
+
+
+def _get_runner_webhook_url() -> str:
+    """Get the webhook URL for runner, adjusted for CI vs local."""
+    return CI_RUNNER_WEBHOOK_URL if IS_CI else RUNNER_WEBHOOK_URL
 
 
 async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: str) -> None:
@@ -248,7 +355,7 @@ async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: s
             return
 
     # Register webhook - use internal network URL so Gitea container can reach runner
-    webhook_url = f"{RUNNER_WEBHOOK_URL}/webhook/"
+    webhook_url = f"{_get_runner_webhook_url()}/webhook/"
     resp = await api.post(
         f"/api/v1/repos/{owner}/{repo}/hooks",
         data={
