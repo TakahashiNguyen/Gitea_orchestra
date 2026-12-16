@@ -32,13 +32,13 @@ async def _fake_sdk_stream(messages: list[dict]) -> AsyncIterator[dict]:
 class _FakeSDKStream:
     """Fake async iterator for SDK messages."""
 
-    def __init__(self, messages: list[dict]):
+    def __init__(self, messages: list[dict]) -> None:
         self.messages = messages
 
-    def __aiter__(self):
+    def __aiter__(self) -> _FakeSDKStream:
         return self
 
-    async def __anext__(self):
+    async def __anext__(self) -> dict:
         if not self.messages:
             raise StopAsyncIteration
         return self.messages.pop(0)
@@ -123,12 +123,15 @@ class TestRunClaudeCli:
     async def test_sdk_error_propagates(self, mock_sdk: AsyncMock) -> None:
         """SDK errors are propagated."""
 
+        class _FakeSDKError(Exception):
+            """Local test exception for SDK failures."""
+
         class _FailingStream:
-            def __aiter__(self):
+            def __aiter__(self) -> _FailingStream:
                 return self
 
-            async def __anext__(self):
-                raise Exception("SDK failed")
+            async def __anext__(self) -> None:
+                raise _FakeSDKError("SDK failed")  # noqa: TRY003
 
         mock_sdk.return_value = _FailingStream()
         with pytest.raises(ClaudeCLIError):
