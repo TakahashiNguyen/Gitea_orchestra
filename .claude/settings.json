@@ -6,18 +6,20 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python -m ruff check \"{{file_path}}\"",
-            "timeout": 30000
+            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hook_post_edit.py\"",
+            "timeout": 120
           }
         ]
-      },
+      }
+    ],
+    "PreToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Write|Edit",
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"{{project_root}}/scripts/qa-check.sh\" --file \"{{file_path}}\" --fix",
-            "timeout": 120000
+            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hook_guard_env.py\"",
+            "timeout": 5
           }
         ]
       }
