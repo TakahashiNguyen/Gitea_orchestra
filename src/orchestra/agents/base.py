@@ -73,7 +73,7 @@ class BaseAgent(ABC):
                 "max_tokens": settings.CLAUDE_MAX_TOKENS,
             }
             if settings.ANTHROPIC_BASE_URL:
-                kwargs["anthropic_base_url"] = settings.ANTHROPIC_BASE_URL
+                kwargs["anthropic_api_url"] = settings.ANTHROPIC_BASE_URL
             self._llm = ChatAnthropic(**kwargs)
         return self._llm
 

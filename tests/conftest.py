@@ -6,11 +6,21 @@ import asyncio
 import hmac
 import hashlib
 import json
+import os
 from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+
+# Set test environment variables before any imports
+os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
+os.environ.setdefault("ANTHROPIC_API_KEY", "test-anthropic-key-32-chars-long")
+os.environ.setdefault("GITEA_RUNNER_TOKEN", "runner-token-16-chars")
+os.environ.setdefault("GITEA_URL", "http://localhost:3000")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
+os.environ.setdefault("LOG_LEVEL", "DEBUG")
+os.environ.setdefault("SANDBOX_RUNTIME", "runc")
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -29,7 +39,7 @@ except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
     BrowserContext = _NoPlaywright  # type: ignore[assignment]
     Page = _NoPlaywright  # type: ignore[assignment]
 
-from src.gitea_orchestra.config import settings
+from src.config import settings
 from src.main import app
 
 

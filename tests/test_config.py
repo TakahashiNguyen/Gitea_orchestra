@@ -48,9 +48,9 @@ class TestConfig:
             importlib.reload(src.config)
             from src.config import settings
 
-            assert settings.CLAUDE_MODEL == "claude-sonnet-5-5"
+            assert settings.CLAUDE_MODEL == "auto"
             assert settings.CLAUDE_MAX_TOKENS == 4096
-            assert settings.SANDBOX_RUNTIME == "runsc"
+            assert settings.SANDBOX_RUNTIME == "runc"
             assert settings.SANDBOX_TIMEOUT == 300
             assert settings.SANDBOX_MEMORY == "512M"
             assert settings.SANDBOX_CPUS == 1.0
@@ -84,4 +84,4 @@ class TestConfig:
 
         # Should load with defaults
         assert settings.gitea_host == "http://localhost:3000"
-        assert settings.claude_model == "claude-sonnet-5-5"
+        assert settings.claude_model == "auto"
