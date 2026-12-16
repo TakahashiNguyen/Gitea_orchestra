@@ -262,16 +262,8 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || 'test-key' }}
         run: |
           docker compose -p gitea_orchestra_e2e up -d --build gitea redis
-          # Wait for Gitea and Redis to be healthy
-          for i in {1..60}; do
-            gitea_health=$(docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | grep '"Service":"gitea"' | head -1 | grep -o '"Health":"healthy"')
-            redis_health=$(docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | grep '"Service":"redis"' | head -1 | grep -o '"Health":"healthy"')
-            if [[ -n "$gitea_health" && -n "$redis_health" ]]; then
-              echo "Gitea and Redis healthy"
-              break
-            fi
-            sleep 5
-          done
+          # Containers started; health checks take time (start_period: 40s for gitea)
+          # The test fixture _ensure_services_healthy will wait for them
 
       - name: Install headless Chromium
         run: python -m playwright install --with-deps chromium
@@ -301,15 +293,7 @@ jobs:
         run: |
           echo "GITEA_RUNNER_TOKEN=${{ steps.bootstrap.outputs.token }}" >> .env
           docker compose -p gitea_orchestra_e2e up -d ai-orchestra-runner
-          # Wait for runner to be healthy
-          for i in {1..60}; do
-            runner_health=$(docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | grep '"Service":"ai-orchestra-runner"' | head -1 | grep -o '"Health":"healthy"')
-            if [[ -n "$runner_health" ]]; then
-              echo "Runner healthy"
-              break
-            fi
-            sleep 5
-          done
+          # Runner started; health check wait handled by test fixture
 
       - name: Run e2e tests
         env:
