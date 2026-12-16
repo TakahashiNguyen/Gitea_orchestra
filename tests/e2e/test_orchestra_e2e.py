@@ -139,10 +139,12 @@ class HTTPTimeoutError(E2EError):
         super().__init__(f"Timeout waiting for {url}")
 
 
-def _wait_for_http_ready(url: str, timeout: int = 30) -> None:
+def _wait_for_http_ready(url: str, timeout: int = 60) -> None:
     """Wait for HTTP endpoint to be ready."""
     import httpx
 
+    # Initial delay to let the service fully start after container healthcheck passes
+    time.sleep(2)
     for _ in range(timeout):
         try:
             resp = httpx.get(url, timeout=5)
@@ -176,13 +178,16 @@ def _ensure_services_healthy() -> None:
             check=True,
         )
     print("Waiting for services to become healthy...")
-    for _ in range(60):  # 5 minute max wait
+    for _ in range(90):  # 7.5 minute max wait (increased from 5)
         services = _get_compose_services()
         if _services_healthy(services):
             break
         time.sleep(5)
     else:
         pytest.fail("Services did not become healthy in time")
+    # Extra wait for runner health endpoint to be fully ready after container healthcheck
+    print("Services healthy, waiting for runner endpoint...")
+    time.sleep(5)
 
 
 @pytest.fixture(scope="session")
