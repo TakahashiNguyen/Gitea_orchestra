@@ -304,7 +304,7 @@ def _ensure_services_healthy() -> None:
         pytest.fail("Services did not become healthy in time")
     # Extra wait for runner health endpoint to be fully ready after container healthcheck
     print("Services healthy, waiting for runner endpoint and queue workers...")
-    time.sleep(30)
+    time.sleep(60)
 
 
 @pytest.fixture(scope="session")
@@ -452,8 +452,8 @@ async def _wait_for_orchestra_response(
     repo: str,
     issue_number: int,
     expected_keywords: list[str],
-    timeout: int = 120,
-    poll_interval: int = 3,
+    timeout: int = 300,
+    poll_interval: int = 5,
 ) -> dict[str, Any] | None:
     """Wait for orchestra bot to respond with expected keywords in a comment."""
     start_time = time.time()
@@ -481,6 +481,11 @@ async def _wait_for_orchestra_response(
                 return comment
 
         last_comment_count = len(comments)
+        elapsed = int(time.time() - start_time)
+        if elapsed % 30 == 0:
+            print(
+                f"Waiting for orchestra response... {elapsed}s elapsed, {len(comments)} comments so far"
+            )
         await asyncio.sleep(poll_interval)
 
     return None
@@ -566,7 +571,7 @@ We need a simple health check endpoint for the API.
             "success",
             "completed",
         ],
-        timeout=180,
+        timeout=300,
     )
 
     assert response_comment is not None, "Orchestra did not respond within timeout"

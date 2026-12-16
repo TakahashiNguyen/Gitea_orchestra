@@ -440,6 +440,7 @@ jobs:
           LLM_MOCK: "true"
         run: |
           echo "GITEA_RUNNER_TOKEN=${{ steps.bootstrap.outputs.token }}" >> .env
+          echo "LLM_MOCK=true" >> .env
           docker compose -p gitea_orchestra_e2e up -d ai-orchestra-runner
           # Runner started; health check wait handled by test fixture
 
@@ -458,16 +459,16 @@ jobs:
         run: |
           echo "Waiting for Gitea queue workers to start processing..."
           # Wait for queue workers to start (Gitea logs show "Starting queue worker")
-          for i in {1..60}; do
-            echo "Check $i/60: Looking for queue worker startup in logs..."
-            if docker compose -p gitea_orchestra_e2e logs gitea --tail 50 2>/dev/null | grep -q "Starting queue worker"; then
+          for i in {1..90}; do
+            echo "Check $i/90: Looking for queue worker startup in logs..."
+            if docker compose -p gitea_orchestra_e2e logs gitea --tail 100 2>/dev/null | grep -q "Starting queue worker"; then
               echo "Queue workers detected starting!"
               break
             fi
-            sleep 2
+            sleep 3
           done
-          echo "Waiting additional 30s for workers to be fully ready..."
-          sleep 30
+          echo "Waiting additional 60s for workers to be fully ready..."
+          sleep 60
 
       - name: Verify webhook delivery is working
         run: |
@@ -478,7 +479,11 @@ jobs:
           docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/healthz
           echo ""
           echo "=== Checking Gitea logs for queue workers ==="
-          docker compose -p gitea_orchestra_e2e logs gitea --tail 100 | grep -i -E "queue|worker|webhook" || true
+          docker compose -p gitea_orchestra_e2e logs gitea --tail 200 | grep -i -E "queue|worker|webhook" || true
+          echo ""
+          echo "=== Checking runner health and logs ==="
+          docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner curl -sf http://localhost:8080/healthz || true
+          docker compose -p gitea_orchestra_e2e logs ai-orchestra-runner --tail 50
 
       - name: Debug queue workers and internal connectivity
         run: |
