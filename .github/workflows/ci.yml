@@ -59,17 +59,19 @@ jobs:
           echo "All images pulled successfully"
 
       - name: Save Docker images to cache
+        run: |
+          mkdir -p /tmp/docker-images
+          docker save gitea/gitea:28.4 -o /tmp/docker-images/gitea.tar
+          docker save redis:7-alpine -o /tmp/docker-images/redis.tar
+          docker save moby/buildkit:buildx-stable-1 -o /tmp/docker-images/buildkit.tar
+
+      - name: Upload Docker images cache
         uses: actions/cache@v4
         with:
           path: /tmp/docker-images
           key: docker-images-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             docker-images-${{ runner.os }}-
-        run: |
-          mkdir -p /tmp/docker-images
-          docker save gitea/gitea:28.4 -o /tmp/docker-images/gitea.tar
-          docker save redis:7-alpine -o /tmp/docker-images/redis.tar
-          docker save moby/buildkit:buildx-stable-1 -o /tmp/docker-images/buildkit.tar
 
   lint-and-type-check:
     name: Lint & Type Check
@@ -157,9 +159,17 @@ jobs:
 
       - name: Load Docker images from cache
         run: |
+          if [ -f /tmp/docker-images/gitea.tar ]; then
+            echo "Loading gitea image from cache..."
+            docker load -i /tmp/docker-images/gitea.tar
+          fi
           if [ -f /tmp/docker-images/redis.tar ]; then
             echo "Loading redis image from cache..."
             docker load -i /tmp/docker-images/redis.tar
+          fi
+          if [ -f /tmp/docker-images/buildkit.tar ]; then
+            echo "Loading buildkit image from cache..."
+            docker load -i /tmp/docker-images/buildkit.tar
           fi
 
       - name: Start Redis container
@@ -226,6 +236,14 @@ jobs:
 
       - name: Load Docker images from cache
         run: |
+          if [ -f /tmp/docker-images/gitea.tar ]; then
+            echo "Loading gitea image from cache..."
+            docker load -i /tmp/docker-images/gitea.tar
+          fi
+          if [ -f /tmp/docker-images/redis.tar ]; then
+            echo "Loading redis image from cache..."
+            docker load -i /tmp/docker-images/redis.tar
+          fi
           if [ -f /tmp/docker-images/buildkit.tar ]; then
             echo "Loading buildkit image from cache..."
             docker load -i /tmp/docker-images/buildkit.tar
@@ -356,6 +374,14 @@ jobs:
           if [ -f /tmp/docker-images/gitea.tar ]; then
             echo "Loading gitea image from cache..."
             docker load -i /tmp/docker-images/gitea.tar
+          fi
+          if [ -f /tmp/docker-images/redis.tar ]; then
+            echo "Loading redis image from cache..."
+            docker load -i /tmp/docker-images/redis.tar
+          fi
+          if [ -f /tmp/docker-images/buildkit.tar ]; then
+            echo "Loading buildkit image from cache..."
+            docker load -i /tmp/docker-images/buildkit.tar
           fi
 
       - name: Set up Python
