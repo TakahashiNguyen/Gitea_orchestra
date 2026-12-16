@@ -255,7 +255,7 @@ jobs:
 
       - name: Start docker compose services (Gitea, Redis, Runner)
         run: |
-          docker compose up -d --build
+          docker compose -p ${{ github.repository }} up -d --build
           # Wait for services to be healthy
           for i in {1..60}; do
             if docker compose ps --format json | grep -q '"Health":"healthy"'; then
@@ -274,19 +274,19 @@ jobs:
         # Then the access token and demo repo are created via the Gitea API.
         # No curl: the whole bootstrap runs on Playwright.
         env:
-          GITEA_URL: http://localhost:3000
           GITEA_ADMIN_USER: gitea_admin
           GITEA_ADMIN_PASSWORD: admin123
           GITEA_DEMO_REPO: ai-orchestra-demo
           GITEA_TOKEN_NAME: ai-orchestra-runner
+          E2E_PROJECT_NAME: ${{ github.repository }}
         run: |
           python tests/e2e/gitea_bootstrap.py
 
       - name: Run e2e tests
         env:
-          GITEA_URL: http://localhost:3000
           GITEA_ADMIN_USER: gitea_admin
           GITEA_ADMIN_PASSWORD: admin123
+          E2E_PROJECT_NAME: ${{ github.repository }}
         run: |
           # Headless Chromium is the default on Linux; no --browser flags needed
           python -m pytest tests/e2e -v --tb=short

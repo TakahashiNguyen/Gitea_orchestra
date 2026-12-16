@@ -100,16 +100,6 @@ def _resolve_runner_url() -> str:
     return RUNNER_URL
 
 
-def _get_runner_webhook_url() -> str:
-    """Get the webhook URL for runner, adjusted for CI vs local."""
-    # In CI with compose: runner is in compose with dynamic port
-    # Gitea needs to reach runner via host.docker.internal:<runner_port>
-    port = _get_compose_port("ai-orchestra-runner", 8080)
-    if port:
-        return f"http://host.docker.internal:{port}"
-    return RUNNER_WEBHOOK_URL
-
-
 def _basic_auth_header() -> str:
     """Build Basic auth header for API calls."""
     import base64
@@ -292,14 +282,10 @@ async def runner_api_context(
 
 
 def _get_runner_webhook_url() -> str:
-    """Get the webhook URL for runner, adjusted for CI vs local."""
-    if IS_CI:
-        # In CI: runner is in compose with dynamic port, Gitea is in services block
-        # Gitea needs to reach runner via host.docker.internal:<runner_port>
-        port = _get_compose_port("ai-orchestra-runner", 8080)
-        if port:
-            return f"http://host.docker.internal:{port}"
-        return CI_RUNNER_WEBHOOK_URL
+    """Get the webhook URL for runner using dynamic port from docker compose."""
+    port = _get_compose_port("ai-orchestra-runner", 8080)
+    if port:
+        return f"http://host.docker.internal:{port}"
     return RUNNER_WEBHOOK_URL
 
 

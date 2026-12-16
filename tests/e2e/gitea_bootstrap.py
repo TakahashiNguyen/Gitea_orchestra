@@ -4,34 +4,74 @@ Creates the first admin user via browser sign-up (which auto-promotes to site
 admin), then creates the access token and demo repository via Gitea API.
 
 Usage:
-    GITEA_URL=http://localhost:3000 python tests/e2e/gitea_bootstrap.py
+    python tests/e2e/gitea_bootstrap.py
 
 Environment:
-    GITEA_URL: Base URL of the Gitea instance.
     GITEA_ADMIN_USER: Username for the first (admin) user.
     GITEA_ADMIN_PASSWORD: Password for the first (admin) user.
     GITEA_ADMIN_EMAIL: Email for the first (admin) user.
     GITEA_DEMO_REPO: Name of the demo repository to create.
     GITEA_TOKEN_NAME: Name of the runner access token to create.
+    E2E_PROJECT_NAME: Docker compose project name (optional).
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 from typing import Final
 
 from playwright.async_api import APIRequestContext, Page, async_playwright
 
 # Configuration from environment (matches CI e2e-tests job)
-GITEA_URL: Final[str] = os.getenv("GITEA_URL", "http://localhost:3000")
 ADMIN_USER: Final[str] = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
 ADMIN_PASSWORD: Final[str] = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
 ADMIN_EMAIL: Final[str] = os.getenv("GITEA_ADMIN_EMAIL", "admin@example.com")
 DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
 TOKEN_NAME: Final[str] = os.getenv("GITEA_TOKEN_NAME", "ai-orchestra-runner")
+
+_PROJECT_ROOT = Path(__file__).parent.parent.parent
+
+
+def _get_e2e_project_name() -> str | None:
+    """Get the e2e project name from environment if set."""
+    return os.getenv("E2E_PROJECT_NAME")
+
+
+def _get_compose_port(service: str, container_port: int) -> int | None:
+    """Get the host port mapped to a container port for a service."""
+    project_name = _get_e2e_project_name()
+    cmd = ["docker", "compose", "port", service, str(container_port)]
+    if project_name:
+        cmd = ["docker", "compose", "-p", project_name, "port", service, str(container_port)]
+    result = subprocess.run(
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=_PROJECT_ROOT,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    # Output format: "0.0.0.0:32917"
+    try:
+        host_port = int(result.stdout.strip().split(":")[-1])
+        return host_port
+    except (ValueError, IndexError):
+        return None
+
+
+def _resolve_gitea_url() -> str:
+    """Resolve the actual Gitea URL, handling dynamic ports from docker compose."""
+    port = _get_compose_port("gitea", 3000)
+    if port:
+        return f"http://localhost:{port}"
+    return "http://localhost:3000"
 
 
 class GiteaBootstrapError(RuntimeError):
@@ -121,7 +161,7 @@ async def _create_demo_repo(api: APIRequestContext) -> None:
 
 async def main() -> int:
     """Run the Gitea bootstrap sequence."""
-    base_url = GITEA_URL.rstrip("/")
+    base_url = _resolve_gitea_url().rstrip("/")
     print(f"Bootstrapping Gitea at {base_url}")
 
     async with async_playwright() as pw:
