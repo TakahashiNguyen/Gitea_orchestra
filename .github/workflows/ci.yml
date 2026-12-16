@@ -508,6 +508,15 @@ jobs:
           echo "=== Checking runner health and logs ==="
           docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner curl -sf http://localhost:8080/healthz || true
           docker compose -p gitea_orchestra_e2e logs ai-orchestra-runner --tail 50
+          echo ""
+          echo "=== Checking runner environment variables ==="
+          docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner env | grep -E "GITEA|WEBHOOK|LLM" || true
+          echo ""
+          echo "=== Testing direct webhook POST from Gitea to Runner ==="
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data='{"test": "manual"}' --header="Content-Type: application/json" --header="X-Gitea-Event: issue_comment" --header="X-Gitea-Signature: sha256=invalid" http://ai-orchestra-runner:8080/webhook/ 2>&1 || true
+          echo ""
+          echo "=== Testing webhook test endpoint ==="
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://ai-orchestra-runner:8080/webhook/test 2>&1 || true
 
       - name: Debug queue workers and internal connectivity
         run: |

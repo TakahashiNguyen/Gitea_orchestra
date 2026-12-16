@@ -197,6 +197,12 @@ async def _process_webhook_background(params: _WebhookTaskParams) -> None:
     """
     logger = structlog.get_logger(__name__)
 
+    logger.info(
+        "Starting background webhook processing",
+        delivery_id=params.delivery_id,
+        event_type=params.event_type,
+    )
+
     try:
         payload = parse_webhook_payload(params.event_type, params.payload_dict)
     except ValidationError as e:
@@ -208,6 +214,9 @@ async def _process_webhook_background(params: _WebhookTaskParams) -> None:
         )
         return
 
+    logger.info(
+        "Payload parsed successfully, calling process_webhook_event", delivery_id=params.delivery_id
+    )
     try:
         await process_webhook_event(
             event_type=params.event_type,
@@ -215,6 +224,7 @@ async def _process_webhook_background(params: _WebhookTaskParams) -> None:
             trigger_command=params.trigger_command,
             delivery_id=params.delivery_id,
         )
+        logger.info("Background webhook processing completed", delivery_id=params.delivery_id)
     except Exception as e:
         logger.exception(
             "Background: Failed to process webhook event",
@@ -230,6 +240,7 @@ async def _process_webhook_background(params: _WebhookTaskParams) -> None:
             and params.lock_issue is not None
         ):
             lock_registry.release(params.lock_owner, params.lock_repo, params.lock_issue)
+            logger.info("Lock released", delivery_id=params.delivery_id)
 
 
 def extract_repo_info(
@@ -393,6 +404,7 @@ async def handle_webhook(
     background_tasks: BackgroundTasks,
     x_gitea_event: str | None = Header(None, alias="X-Gitea-Event"),
     x_gitea_delivery: str | None = Header(None, alias="X-Gitea-Delivery"),
+    x_gitea_signature: str | None = Header(None, alias="X-Gitea-Signature"),
     body: bytes = Depends(verify_webhook_signature),
 ) -> dict[str, str | bool | None]:
     """Handle incoming Gitea webhook.
@@ -407,6 +419,9 @@ async def handle_webhook(
         "Received webhook",
         event_type=event_type,
         delivery_id=delivery_id,
+        has_signature=bool(x_gitea_signature),
+        body_length=len(body),
+        webhook_secret_configured=bool(settings.GITEA_WEBHOOK_SECRET),
     )
 
     # Parse JSON payload
@@ -476,6 +491,7 @@ async def handle_webhook(
         lock_issue=issue_number,
     )
     background_tasks.add_task(_process_webhook_background, task_params)
+    logger.info("Webhook queued for background processing", delivery_id=delivery_id)
 
     # Handle human selection commands
     if trigger_command is not None:

@@ -109,16 +109,16 @@ async def _handle_resume_command(
     delivery_id: str,
 ) -> None:
     """Handle resume commands (/choose, /refine, /abort) from existing orchestration."""
+    logger = structlog.get_logger(__name__)
+    logger.info("Handling resume command", delivery_id=delivery_id, trigger=trigger_command)
     existing_state = await _find_state_from_comments(supervisor, event_type, payload)
     if not existing_state:
-        logger = structlog.get_logger(__name__)
         logger.info(
             "No existing orchestration found in comments for resume command",
             trigger=trigger_command,
         )
         return
 
-    logger = structlog.get_logger(__name__)
     logger.info(
         "Resuming existing orchestration from comment state",
         original_delivery_id=existing_state.delivery_id,
@@ -206,6 +206,13 @@ async def process_webhook_event(
     """
     logger = structlog.get_logger(__name__)
 
+    logger.info(
+        "process_webhook_event called",
+        delivery_id=delivery_id,
+        event_type=event_type,
+        trigger_command=trigger_command,
+    )
+
     supervisor = get_supervisor()
 
     # Handle resume commands (/choose, /refine, /abort) - find existing orchestration from comments
@@ -246,6 +253,7 @@ async def process_webhook_event(
             else getattr(final_state, "status", "unknown"),
         )
     except Exception as e:
+        logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
         # Log error
         logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
         # Still try to post error message
