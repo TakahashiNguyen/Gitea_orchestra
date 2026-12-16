@@ -17,6 +17,14 @@ from src.gitea_orchestra.models import AgentAction, AgentState, Issue, IssueStat
 class TestError(Exception):
     """Test-specific exception for error handling tests."""
 
+    def __init__(self, message: str = "Test error") -> None:
+        super().__init__(message)
+        self.message = message
+
+    def __str__(self) -> str:
+        """Return the error message."""
+        return self.message
+
 
 class TestGiteaOrchestrator:
     """Tests for GiteaOrchestrator."""
@@ -200,7 +208,7 @@ class TestGiteaOrchestrator:
                     call_count[0] += 1
                     if call_count[0] == 2:
                         orchestrator._running = False
-                    raise TestError("Test error")
+                    raise TestError
 
                 mock_poll.side_effect = poll_and_stop
 
