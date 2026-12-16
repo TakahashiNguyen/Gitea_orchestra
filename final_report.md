@@ -77,7 +77,9 @@ The following ignores remain intentionally — they are **architectural decision
 | Suite | Tests | Passed | Failed | Time |
 |-------|-------|--------|--------|------|
 | Unit tests (`tests/`, excluding `tests/e2e`) | 93 | 93 | 0 | 0.70s |
-| E2E tests (`tests/e2e/`) | 37 | N/A | N/A | Not run (requires live Gitea) |
+| E2E tests (`tests/e2e/`) | 130 collected | 103 | 27 | 13:11 |
+
+**E2E note:** All 27 E2E failures are Playwright `TimeoutError: Page.wait_for_url ... http://localhost:3000/` — they require a live Gitea server (and Playwright browsers) which is not available in this environment. These failures are environmental, not caused by the unignore changes. A concurrent full-suite run also caught `test_settings_defaults` before the `LOG_FORMAT` fix landed; the post-fix run passes.
 
 ---
 

@@ -5,10 +5,10 @@ import contextlib
 import signal
 from typing import cast
 
-from gitea_orchestra.agent import GiteaOrchestraAgent  # type: ignore[import-untyped]  # local package missing py.typed
-from gitea_orchestra.config import settings  # type: ignore[import-untyped]  # local package missing py.typed
-from gitea_orchestra.mcp_client import GiteaMCPClient  # type: ignore[import-untyped]  # local package missing py.typed
-from gitea_orchestra.models import AgentAction, Issue  # type: ignore[import-untyped]  # local package missing py.typed
+from src.gitea_orchestra.agent import GiteaOrchestraAgent
+from src.gitea_orchestra.config import settings
+from src.gitea_orchestra.mcp_client import GiteaMCPClient
+from src.gitea_orchestra.models import AgentAction, Issue
 
 
 class GiteaOrchestrator:

@@ -5,9 +5,9 @@ from datetime import datetime
 from anthropic import AsyncAnthropic
 from anthropic.types.beta import BetaUserMessageParam
 
-from gitea_orchestra.config import settings  # type: ignore[import-untyped]  # local package missing py.typed
-from gitea_orchestra.mcp_client import CreatePullRequestParams, GiteaMCPClient  # type: ignore[import-untyped]  # local package missing py.typed
-from gitea_orchestra.models import AgentAction, AgentState, Issue, MCPToolResult  # type: ignore[import-untyped]  # local package missing py.typed
+from src.gitea_orchestra.config import settings
+from src.gitea_orchestra.mcp_client import CreatePullRequestParams, GiteaMCPClient
+from src.gitea_orchestra.models import AgentAction, AgentState, Issue, MCPToolResult
 
 
 class GiteaOrchestraAgent:

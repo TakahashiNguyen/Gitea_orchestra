@@ -11,8 +11,8 @@ from anthropic.lib.tools.mcp import async_mcp_tool
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from gitea_orchestra.config import settings  # type: ignore[import-untyped]  # local package missing py.typed
-from gitea_orchestra.models import (  # type: ignore[import-untyped]  # local package missing py.typed
+from src.gitea_orchestra.config import settings
+from src.gitea_orchestra.models import (
     Issue,
     IssueState,
     MCPToolResult,
@@ -301,7 +301,7 @@ class GiteaMCPClient:
             number=data.get("number", 0),
             title=data.get("title", ""),
             body=data.get("body"),
-            state=IssueState(data.get("state", "open")),
+            state=IssueState(str(data.get("state", "open"))),
             labels=[lbl.get("name", "") for lbl in data.get("labels", [])],  # type: ignore[attr-defined]  # MCP dynamic structure
             assignees=[assignee.get("login", "") for assignee in data.get("assignees", [])],  # type: ignore[attr-defined]  # MCP dynamic structure
             author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
@@ -318,7 +318,7 @@ class GiteaMCPClient:
             number=data.get("number", 0),
             title=data.get("title", ""),
             body=data.get("body"),
-            state=PRState(data.get("state", "open")),
+            state=PRState(str(data.get("state", "open"))),
             head_branch=data.get("head", {}).get("ref", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
             base_branch=data.get("base", {}).get("ref", "main"),  # type: ignore[attr-defined]  # MCP dynamic structure
             author=data.get("user", {}).get("login", ""),  # type: ignore[attr-defined]  # MCP dynamic structure
