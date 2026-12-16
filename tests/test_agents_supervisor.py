@@ -294,17 +294,10 @@ class TestAgentSubclasses:
             delivery_id="d",
         )
         agent = agent_cls(skill_loader)
-        # Some agents have a bug where they access pr.base.ref / pr.head.ref
-        # but the PullRequest model uses dict for head/base, not objects with .ref attribute.
-        # For those agents, the prompt will raise AttributeError.
-        if agent_cls in [ArchitectAgent, CoderAgent, ReviewerAgent, TeamLeadAgent]:
-            import pytest
-
-            with pytest.raises(AttributeError):
-                agent._build_task_prompt(state)
-        else:
-            prompt = agent._build_task_prompt(state)
-            assert "Test PR" in prompt
+        # PullRequest model uses dict for head/base; both object-access and
+        # dict-access forms work after the agents were made dict-aware.
+        prompt = agent._build_task_prompt(state)
+        assert "Test PR" in prompt
 
     @pytest.mark.parametrize("agent_cls,_expected_role", AGENT_CLASSES)
     def test_build_task_prompt_no_payload_context(
