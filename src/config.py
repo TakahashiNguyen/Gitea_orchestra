@@ -291,6 +291,16 @@ class Settings(BaseSettings):
         Field(default=None, description="Git commit SHA for version tracking (optional)"),
     ]
 
+    # Playwright Configuration (for E2E tests)
+    PLAYWRIGHT_HEADLESS: Annotated[
+        bool,
+        Field(default=True, description="Run Playwright in headless mode"),
+    ]
+    PLAYWRIGHT_TIMEOUT: Annotated[
+        int,
+        Field(default=30000, description="Playwright default timeout in milliseconds"),
+    ]
+
     # Anthropic Configuration
     ANTHROPIC_BASE_URL: Annotated[
         str | None,
