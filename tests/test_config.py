@@ -60,6 +60,12 @@ class TestConfig:
             assert settings.LOG_FORMAT == "json"
             assert settings.OTEL_ENABLED is False
             assert settings.OTEL_CONSOLE_EXPORT is False
+            # New Playwright settings
+            assert settings.PLAYWRIGHT_HEADLESS is True
+            assert settings.PLAYWRIGHT_TIMEOUT == 30000
+            assert settings.GITEA_HOST == "http://localhost:3000"
+            assert settings.GITEA_ADMIN_USER == "gitea_admin"
+            assert settings.GITEA_ADMIN_PASSWORD == "gitea_admin"
 
     def test_settings_validation_alias(self):
         """Test that GITEA_TOKEN can be set via GITEA_RUNNER_TOKEN."""
