@@ -52,7 +52,7 @@ async def playwright() -> AsyncGenerator:
 async def browser(playwright: object) -> AsyncGenerator[Browser, None]:
     """Browser instance for each test."""
     browser = await playwright.chromium.launch(
-        headless=settings.playwright_headless,
+        headless=settings.PLAYWRIGHT_HEADLESS,
         args=["--no-sandbox", "--disable-setuid-sandbox"],
     )
     yield browser
@@ -74,7 +74,7 @@ async def context(browser: Browser) -> AsyncGenerator[BrowserContext, None]:
 async def page(context: BrowserContext) -> AsyncGenerator[Page, None]:
     """Page for each test."""
     page = await context.new_page()
-    page.set_default_timeout(settings.playwright_timeout)
+    page.set_default_timeout(settings.PLAYWRIGHT_TIMEOUT)
     yield page
     await page.close()
 
