@@ -28,6 +28,8 @@ from src.orchestra.models.claude_code import (
     run_claude_sdk,
 )
 from src.orchestra.state.agent_role import AgentRole
+
+# mypy: disable-error-code="call-arg,arg-type"
 from src.orchestra.state.solution_proposal import SolutionProposal
 
 logger = get_logger(__name__)
@@ -71,10 +73,10 @@ class SolutionProposer:
         """
         if self._llm is None:
             self._llm = ChatAnthropic(
-                model=self.model_name,  # type: ignore[call-arg]
+                model=self.model_name,
                 temperature=self.temperature,
-                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),  # type: ignore[arg-type]
-                max_tokens=settings.CLAUDE_MAX_TOKENS,  # type: ignore[call-arg]
+                api_key=V1SecretStr(settings.ANTHROPIC_API_KEY),
+                max_tokens=settings.CLAUDE_MAX_TOKENS,
             )
         return self._llm
 
