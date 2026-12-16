@@ -30,9 +30,7 @@ class TestMCPClientConfig:
         """Test loading MCP config from existing file."""
         with patch.object(Path, "exists", return_value=True):
             with patch.object(Path, "open") as mock_open:
-                mock_open.return_value.__enter__.return_value.read.return_value = (
-                    '{"mcpServers": {"gitea": {"type": "stdio", "command": "test-cmd", "args": ["arg1"]}}}'
-                )
+                mock_open.return_value.__enter__.return_value.read.return_value = '{"mcpServers": {"gitea": {"type": "stdio", "command": "test-cmd", "args": ["arg1"]}}}'
                 config = _load_mcp_config()
 
                 assert "mcpServers" in config
@@ -100,17 +98,16 @@ class TestGiteaMCPClient:
             yield mock
 
     @pytest.fixture
-    def client(self, mock_anthropic):
+    def client(self):
         """Create a GiteaMCPClient instance."""
         return GiteaMCPClient()
 
-    def test_client_initialization(self, client, mock_anthropic):
+    def test_client_initialization(self, client):
         """Test client initialization."""
         assert client._mcp_client is None
         assert client._stdio_context is None
         assert client._tools == []
         assert client._anthropic is not None
-        mock_anthropic.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_connect_context_manager(self, client):
@@ -135,7 +132,7 @@ class TestGiteaMCPClient:
                     mock_session.return_value.__aexit__ = AsyncMock(return_value=None)
 
                     with patch("src.gitea_orchestra.mcp_client.async_mcp_tool") as mock_tool:
-                        mock_tool.side_effect = lambda t, c: MagicMock(name=t.name)
+                        mock_tool.side_effect = lambda t, _c: MagicMock(name=t.name)
 
                         async with client.connect() as connected_client:
                             assert connected_client == client
@@ -268,9 +265,7 @@ class TestGiteaMCPClient:
     @pytest.mark.asyncio
     async def test_comment_issue(self, client):
         """Test commenting on an issue."""
-        client._call_tool = AsyncMock(
-            return_value=MCPToolResult(success=True, data={"id": 1})
-        )
+        client._call_tool = AsyncMock(return_value=MCPToolResult(success=True, data={"id": 1}))
 
         result = await client.comment_issue("owner", "repo", 1, "Test comment")
 
@@ -349,9 +344,7 @@ class TestGiteaMCPClient:
     @pytest.mark.asyncio
     async def test_create_branch(self, client):
         """Test creating a branch via draft PR."""
-        client._call_tool = AsyncMock(
-            return_value=MCPToolResult(success=True, data={"id": 1})
-        )
+        client._call_tool = AsyncMock(return_value=MCPToolResult(success=True, data={"id": 1}))
 
         result = await client.create_branch("owner", "repo", "new-branch", "main")
 

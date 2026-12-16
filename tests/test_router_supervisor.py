@@ -43,9 +43,7 @@ def supervisor() -> MultiAgentSupervisor:
 def mock_agent() -> MagicMock:
     """Create a mock agent with AsyncMock run method."""
     agent = MagicMock()
-    agent.run = AsyncMock(
-        return_value=AgentOutput(role=AgentRole.ARCHITECT, analysis="analysis")
-    )
+    agent.run = AsyncMock(return_value=AgentOutput(role=AgentRole.ARCHITECT, analysis="analysis"))
     return agent
 
 
@@ -296,9 +294,7 @@ class TestProposeWaitHuman:
         assert supervisor._human_decision(state) == "error"
 
     @pytest.mark.parametrize("action", ["execute", "refine", "abort"])
-    def test_human_decision_actions(
-        self, supervisor: MultiAgentSupervisor, action: str
-    ) -> None:
+    def test_human_decision_actions(self, supervisor: MultiAgentSupervisor, action: str) -> None:
         """Valid actions map to themselves."""
         state = MagicMock()
         state.human_selection = {"action": action}
@@ -436,9 +432,7 @@ class TestPostToGitea:
             "patch_url": "http://gitea/testuser/test-repo/pulls/7.patch",
         }
         payload = parse_webhook_payload("pull_request", pr_payload)
-        state = OrchestraState(
-            event_type="pull_request", payload=payload, delivery_id="d2"
-        )
+        state = OrchestraState(event_type="pull_request", payload=payload, delivery_id="d2")
         client = self._setup_client(supervisor)
         await supervisor._post_proposals_to_gitea(state, "pbody")
         client.create_pr_comment.assert_awaited_once_with("testuser", "test-repo", 7, "pbody")
@@ -447,6 +441,7 @@ class TestPostToGitea:
         self, supervisor: MultiAgentSupervisor, sample_state: OrchestraState
     ) -> None:
         """Exceptions are logged, not raised."""
+
         def boom() -> None:
             raise RuntimeError("nope")
 
@@ -466,7 +461,7 @@ class TestPostToGitea:
         )
         sample_state.human_selection = {"action": "execute", "index": 0, "dry_run": False}
         await supervisor._post_execution_result(sample_state)
-        _, call_args = client.create_issue_comment.call_args
+        _, _call_args = client.create_issue_comment.call_args
         body = client.create_issue_comment.call_args[0][3]
         assert "AI Orchestra Execution Result" in body
         assert "My Proposal" in body
@@ -519,9 +514,7 @@ class TestSingletonAndEndpoints:
 
     async def test_resume_human_selection(self) -> None:
         """Resume endpoint acknowledges request."""
-        request = HumanSelectionRequest(
-            delivery_id="d1", action="execute", index=2, dry_run=True
-        )
+        request = HumanSelectionRequest(delivery_id="d1", action="execute", index=2, dry_run=True)
         result = await resume_human_selection(request)
         assert result == {
             "status": "received",

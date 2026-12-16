@@ -28,9 +28,7 @@ class TestGiteaOrchestraAgent:
         client.create_pull_request = AsyncMock(
             return_value=MCPToolResult(success=True, data={"number": 1})
         )
-        client.comment_issue = AsyncMock(
-            return_value=MCPToolResult(success=True, data={"id": 1})
-        )
+        client.comment_issue = AsyncMock(return_value=MCPToolResult(success=True, data={"id": 1}))
         return client
 
     @pytest.fixture
@@ -102,14 +100,14 @@ class TestGiteaOrchestraAgent:
 
             # Create an async iterator
             class MockAsyncIterator:
-                def __init__(self, items):
+                def __init__(self, items: list) -> None:
                     self.items = items
                     self.index = 0
 
-                def __aiter__(self):
+                def __aiter__(self) -> MockAsyncIterator:
                     return self
 
-                async def __anext__(self):
+                async def __anext__(self) -> object:
                     if self.index >= len(self.items):
                         raise StopAsyncIteration
                     item = self.items[self.index]
@@ -118,7 +116,9 @@ class TestGiteaOrchestraAgent:
 
             mock_runner = MockAsyncIterator([mock_message])
 
-            with patch.object(agent.anthropic.beta.messages, "tool_runner", return_value=mock_runner):
+            with patch.object(
+                agent.anthropic.beta.messages, "tool_runner", return_value=mock_runner
+            ):
                 actions = await agent.process_issue(sample_issue)
 
             assert isinstance(actions, list)

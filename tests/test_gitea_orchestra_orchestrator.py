@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import datetime
+from typing import Never
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from src.gitea_orchestra.orchestrator import GiteaOrchestrator, run_orchestrator
 from src.gitea_orchestra.models import AgentAction, AgentState, Issue, IssueState, MCPToolResult
+
+
+class TestError(Exception):
+    """Test-specific exception for error handling tests."""
 
 
 class TestGiteaOrchestrator:
@@ -130,7 +136,7 @@ class TestGiteaOrchestrator:
         orchestrator._running = True
 
         # Create a real task that will be cancelled
-        async def dummy_task():
+        async def dummy_task() -> None:
             await asyncio.sleep(10)
 
         task = asyncio.create_task(dummy_task())
@@ -161,9 +167,11 @@ class TestGiteaOrchestrator:
         with patch("src.gitea_orchestra.orchestrator.settings") as mock_settings:
             mock_settings.agent_poll_interval = 0  # No sleep for test
 
-            with patch.object(orchestrator, "_poll_and_process", new_callable=AsyncMock) as mock_poll:
+            with patch.object(
+                orchestrator, "_poll_and_process", new_callable=AsyncMock
+            ) as mock_poll:
                 # Run for one iteration then stop
-                async def stop_after_one():
+                async def stop_after_one() -> None:
                     await mock_poll()
                     orchestrator._running = False
 
@@ -182,14 +190,17 @@ class TestGiteaOrchestrator:
         with patch("src.gitea_orchestra.orchestrator.settings") as mock_settings:
             mock_settings.agent_poll_interval = 0
 
-            with patch.object(orchestrator, "_poll_and_process", new_callable=AsyncMock) as mock_poll:
+            with patch.object(
+                orchestrator, "_poll_and_process", new_callable=AsyncMock
+            ) as mock_poll:
                 # First call raises, second call sets _running False
                 call_count = [0]
-                async def poll_and_stop():
+
+                async def poll_and_stop() -> Never:
                     call_count[0] += 1
                     if call_count[0] == 2:
                         orchestrator._running = False
-                    raise Exception("Test error")
+                    raise TestError("Test error")
 
                 mock_poll.side_effect = poll_and_stop
 
@@ -207,18 +218,32 @@ class TestGiteaOrchestrator:
 
         # Setup mock issues - one without pr label, one with
         issue1 = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
         issue2 = Issue(
-            id=2, number=2, title="Issue 2", body="Body 2",
-            state=IssueState.OPEN, labels=["pr"], assignees=[],
-            author="author2", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/2"
+            id=2,
+            number=2,
+            title="Issue 2",
+            body="Body 2",
+            state=IssueState.OPEN,
+            labels=["pr"],
+            assignees=[],
+            author="author2",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/2",
         )
 
         # Create a mock result with list data (bypassing Pydantic validation)
@@ -246,11 +271,18 @@ class TestGiteaOrchestrator:
         orchestrator.agent = mock_agent
 
         issue1 = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
 
         mock_result = MagicMock()
@@ -288,11 +320,18 @@ class TestGiteaOrchestrator:
         orchestrator.agent = mock_agent
 
         issue1 = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
 
         # Create a mock result with list data (bypassing Pydantic validation)
@@ -318,11 +357,18 @@ class TestGiteaOrchestrator:
         orchestrator.agent = mock_agent
 
         issue = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
 
         action = AgentAction(
@@ -346,11 +392,18 @@ class TestGiteaOrchestrator:
         orchestrator.agent = mock_agent
 
         issue = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
 
         action = AgentAction(
@@ -383,11 +436,18 @@ class TestGiteaOrchestrator:
         orchestrator.agent = mock_agent
 
         issue = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
 
         action = AgentAction(
@@ -415,11 +475,18 @@ class TestGiteaOrchestrator:
         orchestrator.agent = mock_agent
 
         issue = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
 
         action = AgentAction(
@@ -438,11 +505,18 @@ class TestGiteaOrchestrator:
         orchestrator.agent = mock_agent
 
         issue = Issue(
-            id=1, number=1, title="Issue 1", body="Body 1",
-            state=IssueState.OPEN, labels=[], assignees=[],
-            author="author1", repository="owner/repo",
-            created_at=datetime.now(), updated_at=datetime.now(),
-            url="http://gitea/owner/repo/issues/1"
+            id=1,
+            number=1,
+            title="Issue 1",
+            body="Body 1",
+            state=IssueState.OPEN,
+            labels=[],
+            assignees=[],
+            author="author1",
+            repository="owner/repo",
+            created_at=datetime.now(),
+            updated_at=datetime.now(),
+            url="http://gitea/owner/repo/issues/1",
         )
 
         action = AgentAction(
@@ -503,9 +577,7 @@ class TestRunOrchestrator:
             with patch("asyncio.get_event_loop") as mock_loop:
                 mock_loop.return_value.add_signal_handler = MagicMock()
 
-                try:
+                with contextlib.suppress(Exception):
                     await run_orchestrator("owner", "repo")
-                except Exception:
-                    pass  # Expected to propagate
 
                 mock_orch.stop.assert_called_once()

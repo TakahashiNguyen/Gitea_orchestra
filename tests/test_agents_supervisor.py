@@ -64,7 +64,7 @@ class ConcreteAgent(BaseAgent):
     def skill_categories(self) -> list[str]:
         return ["cat1"]
 
-    def _build_task_prompt(self, state: OrchestraState) -> str:
+    def _build_task_prompt(self, _state: OrchestraState) -> str:
         return "task prompt"
 
 
