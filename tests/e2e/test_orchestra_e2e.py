@@ -303,8 +303,8 @@ def _ensure_services_healthy() -> None:
     else:
         pytest.fail("Services did not become healthy in time")
     # Extra wait for runner health endpoint to be fully ready after container healthcheck
-    print("Services healthy, waiting for runner endpoint...")
-    time.sleep(5)
+    print("Services healthy, waiting for runner endpoint and queue workers...")
+    time.sleep(30)
 
 
 @pytest.fixture(scope="session")
