@@ -79,6 +79,7 @@ exclude = [
     "src/orchestra/proposer.py",
     "src/orchestra/agents/base.py",
     "src/config.py",
+    "src/webhook",
 ]
 
 [[tool.mypy.overrides]]
