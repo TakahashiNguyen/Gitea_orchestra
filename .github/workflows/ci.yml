@@ -93,18 +93,25 @@ jobs:
           # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
+      - name: Login to Docker Hub (anonymous for higher rate limits)
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Pull redis image (with retries for rate limits)
         run: |
-          for i in {1..10}; do
-            echo "Pulling redis:7-alpine (attempt $i/10)..."
+          for i in {1..15}; do
+            echo "Pulling redis:7-alpine (attempt $i/15)..."
             if docker pull redis:7-alpine; then
               echo "Successfully pulled redis:7-alpine"
               exit 0
             fi
-            echo "Pull failed, waiting 20s before retry..."
-            sleep 20
+            wait_time=$((20 + RANDOM % 10))
+            echo "Pull failed, waiting ${wait_time}s before retry..."
+            sleep ${wait_time}
           done
-          echo "All 10 attempts failed to pull redis:7-alpine"
+          echo "All 15 attempts failed to pull redis:7-alpine"
           exit 1
 
       - name: Start Redis container
@@ -160,18 +167,25 @@ jobs:
           # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
+      - name: Login to Docker Hub (anonymous for higher rate limits)
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Pull buildkit image (with retries for rate limits)
         run: |
-          for i in {1..10}; do
-            echo "Pulling moby/buildkit:buildx-stable-1 (attempt $i/10)..."
+          for i in {1..15}; do
+            echo "Pulling moby/buildkit:buildx-stable-1 (attempt $i/15)..."
             if docker pull moby/buildkit:buildx-stable-1; then
               echo "Successfully pulled moby/buildkit:buildx-stable-1"
               exit 0
             fi
-            echo "Pull failed, waiting 20s before retry..."
-            sleep 20
+            wait_time=$((20 + RANDOM % 10))
+            echo "Pull failed, waiting ${wait_time}s before retry..."
+            sleep ${wait_time}
           done
-          echo "All 10 attempts failed to pull moby/buildkit:buildx-stable-1"
+          echo "All 15 attempts failed to pull moby/buildkit:buildx-stable-1"
           exit 1
 
       - name: Set up Docker Buildx
@@ -285,6 +299,12 @@ jobs:
           # Fetch the head branch (or push ref), never a stale PR merge-preview SHA
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
+      - name: Login to Docker Hub (anonymous for higher rate limits)
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -300,18 +320,19 @@ jobs:
       - name: Pull Docker images (with retries for rate limits)
         run: |
           for img in gitea/gitea:28.4 redis:7-alpine; do
-            for i in {1..10}; do
-              echo "Pulling $img (attempt $i/10)..."
+            for i in {1..15}; do
+              echo "Pulling $img (attempt $i/15)..."
               if docker pull $img; then
                 echo "Successfully pulled $img"
                 break
               fi
-              echo "Pull failed, waiting 20s before retry..."
-              sleep 20
+              wait_time=$((20 + RANDOM % 10))
+              echo "Pull failed, waiting ${wait_time}s before retry..."
+              sleep ${wait_time}
             done
             # Verify the image was actually pulled
             if ! docker image inspect $img >/dev/null 2>&1; then
-              echo "ERROR: Failed to pull $img after 10 attempts"
+              echo "ERROR: Failed to pull $img after 15 attempts"
               exit 1
             fi
           done
