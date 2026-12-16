@@ -16,6 +16,7 @@ from src.observability.logging import get_logger
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
     from claude_agent_sdk import (
         AssistantMessage,
         ClaudeAgentOptions,
