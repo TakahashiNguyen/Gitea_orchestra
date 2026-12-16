@@ -325,6 +325,20 @@ jobs:
             docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null || true
           fi
 
+      - name: Test webhook delivery with manual trigger
+        run: |
+          echo "=== Testing webhook delivery by manually triggering ==="
+          HOOK_ID=$(docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null | python3 -c "import sys,json; data=json.load(sys.stdin); print([h['id'] for h in data if 'orchestra' in h.get('config',{}).get('url','') or 'webhook' in h.get('config',{}).get('url','')][0])" 2>/dev/null || echo "")
+          if [ -n "$HOOK_ID" ]; then
+            echo "Testing webhook delivery for hook ID: $HOOK_ID"
+            docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data="" --header="Content-Type: application/json" "http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks/$HOOK_ID/test" 2>/dev/null || true
+            echo "Waiting 5s for delivery..."
+            sleep 5
+            docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- "http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks/$HOOK_ID/deliveries" 2>/dev/null || true
+          else
+            echo "No webhook to test"
+          fi
+
       - name: Run e2e tests
         env:
           GITEA_ADMIN_USER: gitea_admin
