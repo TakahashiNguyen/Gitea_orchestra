@@ -7,6 +7,8 @@ import hmac
 import hashlib
 import json
 import os
+import subprocess
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -22,6 +24,53 @@ os.environ.setdefault("GITEA_ROOT_URL", "http://localhost:3000/")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
 os.environ.setdefault("SANDBOX_RUNTIME", "runc")
+
+_PROJECT_ROOT = Path(__file__).parent.parent
+
+
+def _get_e2e_project_name() -> str | None:
+    """Get the e2e project name from environment if set."""
+    return os.getenv("E2E_PROJECT_NAME")
+
+
+def _get_compose_port(service: str, container_port: int) -> int | None:
+    """Get the host port mapped to a container port for a service."""
+    project_name = _get_e2e_project_name()
+    cmd = ["docker", "compose", "port", service, str(container_port)]
+    if project_name:
+        cmd = ["docker", "compose", "-p", project_name, "port", service, str(container_port)]
+    result = subprocess.run(
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=_PROJECT_ROOT,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    # Output format: "0.0.0.0:32917"
+    try:
+        host_port = int(result.stdout.strip().split(":")[-1])
+        return host_port
+    except (ValueError, IndexError):
+        return None
+
+
+def _resolve_gitea_host() -> str:
+    """Resolve the actual Gitea host URL, handling dynamic ports from docker compose."""
+    port = _get_compose_port("gitea", 3000)
+    if port:
+        return f"http://localhost:{port}"
+    return "http://localhost:3000"
+
+
+# Set GITEA_HOST dynamically before importing settings
+os.environ.setdefault("GITEA_HOST", _resolve_gitea_host())
+
+# These imports MUST come after GITEA_HOST is set (E402 disabled intentionally)
+from src.config import settings  # noqa: E402
+from src.main import app  # noqa: E402
+from src.orchestra.locks import lock_registry  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -39,10 +88,6 @@ except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
     Browser = _NoPlaywright  # type: ignore[assignment]
     BrowserContext = _NoPlaywright  # type: ignore[assignment]
     Page = _NoPlaywright  # type: ignore[assignment]
-
-from src.config import settings
-from src.main import app
-from src.orchestra.locks import lock_registry
 
 
 def _playwright_required() -> None:
