@@ -96,6 +96,7 @@ services:
       - OTEL_ENABLED=false
       - OTEL_CONSOLE_EXPORT=false
       - WORKSPACE_ROOT=/workspace
+      - LLM_MOCK=${LLM_MOCK:-false}
     volumes:
       - runner-workspace:/workspace
       - ./skills:/app/skills:ro
