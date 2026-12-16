@@ -229,17 +229,33 @@ def _ensure_services_healthy() -> None:
     services = _get_compose_services()
 
     if IS_CI:
-        # In CI: Gitea comes from services block, check runner+Redis
-        print("CI environment detected: Gitea provided by services block")
+        # In CI: Gitea comes from services block (port 3000), only start runner+Redis
+        print("CI environment detected: Gitea provided by services block on port 3000")
         # Check if runner and redis are already healthy
         runner_redis = [s for s in services if s.get("Service") in ("redis", "ai-orchestra-runner")]
         if len(runner_redis) >= 2 and all(s.get("Health") in ("healthy", "") for s in runner_redis):
             print("Runner and Redis already healthy")
             return
-        # Start only runner and redis
-        compose_cmd = ["docker", "compose", "up", "-d", "--build", "redis", "ai-orchestra-runner"]
+        # Start redis first (no deps)
+        print("Starting Redis...")
+        redis_cmd = ["docker", "compose", "up", "-d", "--build", "redis"]
         if project_name:
-            compose_cmd = [
+            redis_cmd = ["docker", "compose", "-p", project_name, "up", "-d", "--build", "redis"]
+        subprocess.run(redis_cmd, cwd=_PROJECT_ROOT, check=True)
+        # Start runner with --no-deps to avoid starting gitea (provided by services block)
+        # Override GITEA_URL to point to services block Gitea
+        print("Starting runner (no deps)...")
+        runner_cmd = [
+            "docker",
+            "compose",
+            "up",
+            "-d",
+            "--build",
+            "--no-deps",
+            "ai-orchestra-runner",
+        ]
+        if project_name:
+            runner_cmd = [
                 "docker",
                 "compose",
                 "-p",
@@ -247,11 +263,13 @@ def _ensure_services_healthy() -> None:
                 "up",
                 "-d",
                 "--build",
-                "redis",
+                "--no-deps",
                 "ai-orchestra-runner",
             ]
-        print("Starting runner and Redis services...")
-        subprocess.run(compose_cmd, cwd=_PROJECT_ROOT, check=True)
+        # Set GITEA_URL to services block Gitea for the runner container
+        env = os.environ.copy()
+        env["GITEA_URL"] = "http://host.docker.internal:3000"
+        subprocess.run(runner_cmd, cwd=_PROJECT_ROOT, check=True, env=env)
     else:
         # Local: check all services
         if _services_healthy(services):
