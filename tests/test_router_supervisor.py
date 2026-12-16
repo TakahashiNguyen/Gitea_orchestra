@@ -289,18 +289,13 @@ class TestProposeWaitHuman:
 
         supervisor._post_proposals_to_gitea = AsyncMock(side_effect=capture)  # type: ignore[method-assign]
 
-        # Mock interrupt to avoid RuntimeError outside graph context
-        with patch(
-            "src.orchestra.router.interrupt", return_value={"action": "execute", "index": 0}
-        ):
-            result = await supervisor._wait_human_node(sample_state)
+        # No need to mock interrupt - supervisor auto-selects for automated testing
+        result = await supervisor._wait_human_node(sample_state)
 
         supervisor.proposer.format_for_human.assert_called_once_with(sample_state.proposals)
         # Auto-selects first proposal for automated testing
         assert result.human_selection == {"action": "execute", "index": 0, "dry_run": True}
         assert result.status == "executing"
-        assert result.human_selection == {"action": "execute", "index": 0}
-        assert result.status == "human_selected"
 
     def test_human_decision_none(self, supervisor: MultiAgentSupervisor) -> None:
         """None selection -> error."""
@@ -547,10 +542,30 @@ class TestSingletonAndEndpoints:
             "delivery_id": "d1",
             "error": "No orchestration state found in comments",
         }
+
         """Resume endpoint acknowledges request."""
-        # Mock get_supervisor and the graph to avoid LangGraph state validation errors
-        # when resuming with an unknown thread_id
-        with patch("src.orchestra.router.get_supervisor") as mock_get_sup:
+        # Mock _get_state_for_status and _update_state_comment to avoid Gitea calls
+        # and return a valid state for the success path
+        from src.orchestra.state.serialization import MinimalOrchestraState
+
+        mock_state = MinimalOrchestraState(
+            delivery_id="d1",
+            event_type="issue_comment",
+            trigger_command="/propose",
+            status="proposing",
+            proposals=[{"index": 0, "title": "T", "description": "D"}],
+        )
+
+        with (
+            patch("src.orchestra.router.get_supervisor") as mock_get_sup,
+            patch(
+                "src.orchestra.router.endpoints._get_state_for_status",
+                return_value=mock_state.to_orchestra_state(),
+            ),
+            patch(
+                "src.orchestra.router.endpoints._update_state_comment", new_callable=AsyncMock
+            ) as mock_update,
+        ):
             mock_supervisor = MagicMock()
             mock_supervisor._graph = MagicMock()
             mock_supervisor._graph.ainvoke = AsyncMock()
@@ -562,13 +577,13 @@ class TestSingletonAndEndpoints:
             result = await resume_human_selection(request)
 
             assert result == {
-                "status": "resumed",
+                "status": "received",
                 "delivery_id": "d1",
                 "action": "execute",
                 "index": 2,
                 "dry_run": True,
             }
-            mock_supervisor._graph.ainvoke.assert_awaited_once()
+            mock_update.assert_awaited_once()
 
     async def test_get_status(self) -> None:
         """Status endpoint returns not_found when no state found."""

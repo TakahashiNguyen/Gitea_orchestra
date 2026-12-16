@@ -42,6 +42,7 @@ except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
 
 from src.config import settings
 from src.main import app
+from src.orchestra.locks import lock_registry
 
 
 def _playwright_required() -> None:
@@ -273,3 +274,9 @@ def test_repo_name() -> str:
 def test_owner() -> str:
     """Test repository owner."""
     return "gitea_admin"
+
+
+@pytest.fixture(autouse=True)
+def _reset_locks() -> None:
+    """Reset lock registry before each test to avoid event loop conflicts."""
+    lock_registry.reset()

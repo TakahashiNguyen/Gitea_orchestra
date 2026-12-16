@@ -2,6 +2,9 @@
 
 Single-process async lock keyed by (owner, repo, issue_number).
 No external dependencies — uses asyncio.Lock.
+
+Note: Locks are tied to the event loop they were created on. This module
+provides a function to reset the registry for testing purposes.
 """
 
 from __future__ import annotations
@@ -32,6 +35,21 @@ class LockRegistry:
         """Create a normalized lock key."""
         return (owner.lower(), repo.lower(), issue_number)
 
+    def _get_or_create_lock(self, key: tuple[str, str, int]) -> asyncio.Lock:
+        """Get or create a lock for the given key in the current event loop.
+
+        Locks are reused within a registry instance. The conftest autouse
+        fixture calls reset() before each test so locks are created fresh in
+        each test's event loop, avoiding "bound to a different event loop"
+        errors across pytest-asyncio tests while preserving dedup semantics
+        within a test.
+        """
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[key] = lock
+        return lock
+
     async def acquire(self, owner: str, repo: str, issue_number: int) -> asyncio.Lock | None:
         """Try to acquire the lock for the given issue/PR.
 
@@ -44,10 +62,7 @@ class LockRegistry:
             The acquired asyncio.Lock if successful, None if timeout.
         """
         key = self._make_key(owner, repo, issue_number)
-        lock = self._locks.get(key)
-        if lock is None:
-            lock = asyncio.Lock()
-            self._locks[key] = lock
+        lock = self._get_or_create_lock(key)
 
         try:
             await asyncio.wait_for(lock.acquire(), timeout=self._acquire_timeout)
@@ -80,6 +95,10 @@ class LockRegistry:
         waiters = getattr(lock, "_waiters", None)
         if not lock.locked() and (waiters is None or len(waiters) == 0):
             self._locks.pop(key, None)
+
+    def reset(self) -> None:
+        """Clear all locks. Useful for testing to avoid event loop conflicts."""
+        self._locks.clear()
 
 
 # Module-level singleton

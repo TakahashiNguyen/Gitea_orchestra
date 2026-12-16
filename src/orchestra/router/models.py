@@ -20,7 +20,7 @@ class HumanSelectionRequest(BaseModel):
 
     delivery_id: str
     action: str  # "execute", "refine", "abort"
-    index: int  # Index of selected proposal
+    index: int | None = None  # Index of selected proposal
     dry_run: bool = False
     feedback: str | None = None
 
