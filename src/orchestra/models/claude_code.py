@@ -98,17 +98,17 @@ except ImportError:
     class _ResultError(Exception): ...
 
     # Type aliases for when SDK is not available (mypy ignores missing imports)
-    # Using type: ignore because these replace SDK types with stubs at runtime
-    AssistantMessage = _AssistantMessage  # type: ignore
-    TextBlock = _TextBlock  # type: ignore
-    ToolUseBlock = _ToolUseBlock  # type: ignore
-    ToolResultBlock = _ToolResultBlock  # type: ignore
-    SystemMessage = _SystemMessage  # type: ignore
-    HookEventMessage = _HookEventMessage  # type: ignore
-    ResultMessage = _ResultMessage  # type: ignore
-    CLINotFoundError = _CLINotFoundError  # type: ignore
-    ProcessError = _ProcessError  # type: ignore
-    ResultError = _ResultError  # type: ignore
+    # type-ignore assignment,misc needed because TYPE_CHECKING may import real types
+    AssistantMessage = _AssistantMessage  # type: ignore[assignment,misc]
+    TextBlock = _TextBlock  # type: ignore[assignment,misc]
+    ToolUseBlock = _ToolUseBlock  # type: ignore[assignment,misc]
+    ToolResultBlock = _ToolResultBlock  # type: ignore[assignment,misc]
+    SystemMessage = _SystemMessage  # type: ignore[assignment,misc]
+    HookEventMessage = _HookEventMessage  # type: ignore[assignment,misc]
+    ResultMessage = _ResultMessage  # type: ignore[assignment,misc]
+    CLINotFoundError = _CLINotFoundError  # type: ignore[assignment,misc]
+    ProcessError = _ProcessError  # type: ignore[assignment,misc]
+    ResultError = _ResultError  # type: ignore[assignment,misc]
 
 logger = get_logger(__name__)
 
