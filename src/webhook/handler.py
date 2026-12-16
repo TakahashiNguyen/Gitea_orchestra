@@ -42,8 +42,8 @@ async def verify_webhook_signature(
     """Verify Gitea webhook HMAC signature.
 
     Gitea normally sends the signature as ``sha256=<hex_digest>``.
-    Some versions (e.g., 1.22 with API-set secret) send just the raw
-    hex digest without the ``sha256=`` prefix.
+    Some versions send just the raw hex digest without the ``sha256=``
+    prefix when the secret is set via API.
 
     Args:
         request: Incoming request (for the raw body).
