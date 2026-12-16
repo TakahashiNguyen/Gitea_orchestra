@@ -67,11 +67,11 @@ def _get_compose_port(service: str, container_port: int) -> int | None:
 
 
 def _resolve_gitea_url() -> str:
-    """Resolve the actual Gitea URL, handling dynamic ports from docker compose."""
+    """Resolve the actual Gitea URL (compose dynamic port or CI services block)."""
     port = _get_compose_port("gitea", 3000)
     if port:
         return f"http://localhost:{port}"
-    return "http://localhost:3000"
+    return os.getenv("GITEA_URL", "http://localhost:3000")
 
 
 class GiteaBootstrapError(RuntimeError):

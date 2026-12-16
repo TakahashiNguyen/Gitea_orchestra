@@ -85,7 +85,7 @@ _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 
 def _resolve_gitea_url() -> str:
-    """Resolve the actual Gitea URL, handling dynamic ports from docker compose."""
+    """Resolve the actual Gitea URL (compose dynamic port or CI services block)."""
     port = _get_compose_port("gitea", 3000)
     if port:
         return f"http://localhost:{port}"
@@ -93,7 +93,7 @@ def _resolve_gitea_url() -> str:
 
 
 def _resolve_runner_url() -> str:
-    """Resolve the actual Runner URL, handling dynamic ports from docker compose."""
+    """Resolve the actual Runner URL (compose dynamic port or CI services block)."""
     port = _get_compose_port("ai-orchestra-runner", 8080)
     if port:
         return f"http://localhost:{port}"
