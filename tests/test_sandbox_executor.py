@@ -393,7 +393,7 @@ class TestExecute:
         executor: SandboxExecutor,
         proposal: SolutionProposal,
         sample_state: OrchestraState,
-        tmp_path: Path,
+        _tmp_path: Path,
     ) -> None:
         """Full execute flow on success."""
         with (
