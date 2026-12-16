@@ -32,7 +32,7 @@ class SettingsValidationError(ValueError):
 _MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
-_MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must be provided"
+_MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must not be empty"
 _MSG_REDIS_URL: str = "REDIS_URL must start with redis:// or rediss://"
 _MSG_RUNNER_PORT: str = "RUNNER_PORT must be between 1 and 65535"
 _MSG_SBX_TIMEOUT: str = "SANDBOX_TIMEOUT must be between 1 and 3600 seconds"
@@ -113,7 +113,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=True,
-        extra="forbid",
+        extra="ignore",
     )
 
     # Gitea Configuration
@@ -168,7 +168,7 @@ class Settings(BaseSettings):
         str,
         Field(
             default="sk-ant-test-key-12345678901234567890",
-            description="Anthropic API Key (must start with 'sk-ant-')",
+            description="Anthropic API Key (must not be empty)",
         ),
     ]
     ANTHROPIC_BASE_URL: Annotated[
@@ -325,7 +325,7 @@ class Settings(BaseSettings):
     @field_validator("ANTHROPIC_API_KEY")
     @classmethod
     def validate_anthropic_key(cls, v: str) -> str:
-        """Validate Anthropic API key is provided."""
+        """Validate Anthropic API key is not empty."""
         if not v:
             raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
         return v
