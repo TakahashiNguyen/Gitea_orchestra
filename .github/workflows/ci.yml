@@ -86,16 +86,6 @@ jobs:
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 3
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -110,6 +100,27 @@ jobs:
             docker pull redis:7-alpine && break
             echo "Pull failed, waiting 15s before retry..."
             sleep 15
+          done
+
+      - name: Start Redis container
+        run: |
+          docker run -d --name redis-integration \
+            -p 6379:6379 \
+            --health-cmd "redis-cli ping" \
+            --health-interval 10s \
+            --health-timeout 5s \
+            --health-retries 3 \
+            redis:7-alpine redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+
+      - name: Wait for Redis to be healthy
+        run: |
+          for i in {1..30}; do
+            if docker exec redis-integration redis-cli ping 2>/dev/null | grep -q PONG; then
+              echo "Redis is healthy"
+              break
+            fi
+            echo "Waiting for Redis... ($i/30)"
+            sleep 2
           done
 
       - name: Set up Python
@@ -128,6 +139,11 @@ jobs:
         run: |
           # e2e tests import playwright (not installed here) and need a live Gitea; skip collecting them
           python -m pytest tests/ --ignore=tests/e2e -v --tb=short -k "not unit" --cov=src --cov-report=term-missing
+
+      - name: Cleanup Redis container
+        if: always()
+        run: |
+          docker rm -f redis-integration || true
 
   docker-build:
     name: Docker Build
@@ -290,7 +306,7 @@ jobs:
           GITEA_WEBHOOK_SECRET: ${{ secrets.GITEA_WEBHOOK_SECRET || 'test-webhook-secret-32-chars-long' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || 'test-key' }}
         run: |
-          docker compose -p gitea_orchestra_e2e up -d --no-pull gitea redis
+          docker compose -p gitea_orchestra_e2e up -d --pull never gitea redis
           # Containers started; health checks take time (start_period: 40s for gitea)
           # The test fixture _ensure_services_healthy will wait for them
           # Wait a bit for Gitea to fully initialize and start queue workers
