@@ -325,6 +325,14 @@ jobs:
             docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null || true
           fi
 
+      - name: Register webhook before tests
+        run: |
+          echo "=== Registering webhook for demo repo ==="
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data='{"type":"gitea","config":{"url":"http://ai-orchestra-runner:8080/webhook/","content_type":"json","secret":"test-webhook-secret-32-chars-long"},"events":["issue_comment","pull_request_comment","issues","pull_request"],"active":true}' --header="Content-Type: application/json" http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null || true
+          echo "Waiting 3s for webhook registration..."
+          sleep 3
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null || true
+
       - name: Test webhook delivery with manual trigger
         run: |
           echo "=== Testing webhook delivery by manually triggering ==="
