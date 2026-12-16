@@ -290,6 +290,7 @@ jobs:
           GITEA_RUNNER_TOKEN: ${{ steps.bootstrap.outputs.token }}
           GITEA_WEBHOOK_SECRET: ${{ secrets.GITEA_WEBHOOK_SECRET || 'test-webhook-secret-32-chars-long' }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || 'test-key' }}
+          LLM_MOCK: "true"
         run: |
           echo "GITEA_RUNNER_TOKEN=${{ steps.bootstrap.outputs.token }}" >> .env
           docker compose -p gitea_orchestra_e2e up -d ai-orchestra-runner
