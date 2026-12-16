@@ -184,6 +184,30 @@ class Settings(BaseSettings):
         Field(default=4096, description="Max tokens for Claude responses"),
     ]
 
+    @field_validator("CLAUDE_MODEL")
+    @classmethod
+    def validate_claude_model(cls, v: str) -> str:
+        """Validate Claude model name."""
+        valid_models = frozenset(
+            {
+                "claude-opus-4-0",
+                "claude-sonnet-4-0",
+                "claude-3-5-sonnet-20241022",
+                "claude-3-5-haiku-20241022",
+                "claude-3-opus-20240229",
+                "claude-3-sonnet-20240229",
+                "claude-3-haiku-20240307",
+                "claude-sonnet-5-5",
+                "claude-opus-5-5",
+                "claude-haiku-5-5",
+                "claude-fable-5-2",
+            }
+        )
+        if v not in valid_models:
+            msg = f"CLAUDE_MODEL must be one of: {', '.join(sorted(valid_models))}"
+            raise SettingsValidationError(msg)
+        return v
+
     # Redis Configuration
     REDIS_URL: Annotated[
         str,

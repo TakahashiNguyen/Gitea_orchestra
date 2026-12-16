@@ -183,7 +183,7 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command)
     if match and result is None:
         index = int(match.group(1))
-        option = match.group(2) or "dry-run"
+        option = match.group(2) or "execute"
         result = {"action": "choose", "index": index, "dry_run": option == "dry-run"}
 
     # /execute <n>
@@ -231,6 +231,9 @@ async def _resume_orchestration(
             "trigger": selection["action"],
             "note": f"Orchestration resumed: {result}",
         }
+    except HTTPException:
+        # Re-raise HTTPException to preserve status code (e.g., 500 from resume_human_selection)
+        raise
     except Exception as e:
         logger.exception("Failed to resume orchestration", error=str(e))
         return {

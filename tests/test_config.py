@@ -42,7 +42,7 @@ class TestConfig:
                 "ANTHROPIC_API_KEY": "sk-ant-test-key-12345678901234567890",
                 "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
                 "LOG_FORMAT": "json",
-                "CLAUDE_MODEL": "auto",
+                "CLAUDE_MODEL": "claude-sonnet-5-5",
                 "SANDBOX_RUNTIME": "runc",
             },
             clear=True,
@@ -50,7 +50,7 @@ class TestConfig:
             importlib.reload(src.config)
             from src.config import settings
 
-            assert settings.CLAUDE_MODEL == "auto"
+            assert settings.CLAUDE_MODEL == "claude-sonnet-5-5"
             assert settings.CLAUDE_MAX_TOKENS == 4096
             assert settings.SANDBOX_RUNTIME == "runc"
             assert settings.SANDBOX_TIMEOUT == 300
