@@ -106,6 +106,7 @@ ban-relative-imports = "all"
     "B017",
     "SIM117",
     "PLR0913", "PLR0917",
+    "E402",
     "E501",
     "TRY300",
     "I001",

@@ -260,9 +260,11 @@ jobs:
 
       - name: Wait for services to be healthy
         run: |
+          # An empty .Health ("") means the healthcheck has not reported yet,
+          # NOT healthy — treat it as "starting" (jq // only catches null/missing).
           for i in {1..15}; do
             # Check if all required services are healthy
-            STATUS=$(docker compose -f docker-compose.yml ps --format json | jq -r 'select(.Service=="gitea" or .Service=="ai-orchestra-runner" or .Service=="redis") | .Health // "starting"')
+            STATUS=$(docker compose -f docker-compose.yml ps --format json | jq -r 'select(.Service=="gitea" or .Service=="ai-orchestra-runner" or .Service=="redis") | if (.Health // "") == "" then "starting" else .Health end')
             if echo "$STATUS" | grep -q "starting"; then
               echo "Waiting for services... ($i/15)"
               sleep 3
@@ -270,13 +272,18 @@ jobs:
             fi
             if echo "$STATUS" | grep -q "unhealthy"; then
               echo "Some services are unhealthy"
+              docker compose logs ai-orchestra-runner --tail 100
               exit 1
             fi
             echo "All services healthy"
-            break
+            # Print final status
+            docker compose -f docker-compose.yml ps --format json | jq -r '.Service + ": " + (.Health // "starting")'
+            exit 0
           done
-          # Print final status
+          echo "Services did not become healthy after 15 tries"
           docker compose -f docker-compose.yml ps --format json | jq -r '.Service + ": " + (.Health // "starting")'
+          docker compose logs ai-orchestra-runner --tail 100
+          exit 1
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -298,6 +305,7 @@ jobs:
         # site admin) is created through the web sign-up form in a real browser.
         # Then the access token and demo repo are created via the Gitea API.
         # No curl: the whole bootstrap runs on Playwright.
+        id: gitea-bootstrap
         env:
           GITEA_URL: http://localhost:3000
           GITEA_ADMIN_USER: gitea_admin
@@ -305,7 +313,39 @@ jobs:
           GITEA_DEMO_REPO: ai-orchestra-demo
           GITEA_TOKEN_NAME: ai-orchestra-runner
         run: |
-          python tests/e2e/gitea_bootstrap.py
+          BOOTSTRAP_OUTPUT=$(python tests/e2e/gitea_bootstrap.py)
+          echo "$BOOTSTRAP_OUTPUT"
+          TOKEN=$(echo "$BOOTSTRAP_OUTPUT" | grep "Created access token for" | awk '{print $NF}')
+          echo "runner-token=$TOKEN" >> "$GITHUB_OUTPUT"
+
+      - name: Point runner at the real Gitea token
+        # The runner first booted with the compose default token; the real
+        # token only exists after bootstrap, which users the admin account
+        # as "bot". Restart the runner with the matching secret + webhook
+        # secret, then wait for its healthcheck again.
+        if: steps.gitea-bootstrap.outputs.runner-token != ''
+        env:
+          RUNNER_TOKEN: ${{ steps.gitea-bootstrap.outputs.runner-token }}
+        run: |
+          docker compose -f docker-compose.yml up -d --force-recreate \
+            -e GITEA_RUNNER_TOKEN="$RUNNER_TOKEN" \
+            -e GITEA_TOKEN="$RUNNER_TOKEN" \
+            -e GITEA_WEBHOOK_SECRET="test-webhook-secret-32-chars-long" \
+            ai-orchestra-runner
+          for i in {1..20}; do
+            STATUS=$(docker compose -f docker-compose.yml ps --format json | jq -r 'select(.Service=="ai-orchestra-runner") | if (.Health // "") == "" then "starting" else .Health end')
+            if [ "$STATUS" = "healthy" ]; then
+              echo "Runner healthy with real token"
+              break
+            fi
+            if [ "$i" = "20" ]; then
+              echo "Runner did not become healthy (status: $STATUS)"
+              docker compose logs ai-orchestra-runner --tail 100
+              exit 1
+            fi
+            echo "Waiting for runner... ($i/20)"
+            sleep 3
+          done
 
       - name: Run e2e tests
         env:
@@ -313,6 +353,7 @@ jobs:
           RUNNER_URL: http://localhost:8080
           GITEA_ADMIN_USER: gitea_admin
           GITEA_ADMIN_PASSWORD: admin123
+          GITEA_WEBHOOK_SECRET: test-webhook-secret-32-chars-long
         run: |
           # Headless Chromium is the default on Linux; no --browser flags needed
           python -m pytest tests/e2e -v --tb=short

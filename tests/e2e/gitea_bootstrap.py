@@ -97,7 +97,14 @@ async def _create_access_token(api: APIRequestContext) -> None:
     )
     if resp.status >= 400:
         raise GiteaBootstrapError(resp.status, await resp.text())
-    print(f"Access token '{TOKEN_NAME}' created successfully")
+    token_payload = await resp.json()
+    token_sha1 = token_payload.get("sha1", "")
+    if token_sha1:
+        # Let CI hand the real token to the runner (see ci.yml restart step);
+        # written unmasked because the runner needs it as a compose env var.
+        print(f"Created access token for '{TOKEN_NAME}': {token_sha1}")
+    else:
+        print(f"Access token '{TOKEN_NAME}' already exists")
 
 
 async def _create_demo_repo(api: APIRequestContext) -> None:

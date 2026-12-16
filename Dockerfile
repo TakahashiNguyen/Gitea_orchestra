@@ -63,9 +63,9 @@ COPY --chown=appuser:appuser skills/ ./skills/
 # Switch to non-root user
 USER appuser
 
-# Health check
+# Health check (curl is installed in the runtime stage; wget is not)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD wget -q --spider http://localhost:8080/healthz || exit 1
+    CMD curl -sf http://localhost:8080/healthz || exit 1
 
 # Expose port
 EXPOSE 8080
