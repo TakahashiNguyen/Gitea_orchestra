@@ -547,7 +547,7 @@ async def handle_webhook(
                 issue=issue_number,
             )
             # Post friendly comment (fire-and-forget)
-            _ = asyncio.create_task(_post_locked_comment(owner, repo, issue_number))  # noqa: RUF006
+            asyncio.create_task(_safe_post_locked_comment(owner, repo, issue_number))  # noqa: RUF006
             return {"status": "rejected", "reason": "orchestra_running"}
 
     # Queue background processing - returns 202 immediately
@@ -572,6 +572,18 @@ async def handle_webhook(
         "delivery_id": delivery_id,
         "trigger": trigger_command,
     }
+
+
+async def _safe_post_locked_comment(owner: str, repo: str, issue_number: int) -> None:
+    """Post a lock-held comment, logging and swallowing any failure.
+
+    Used as a fire-and-forget background task, so exceptions are logged
+    instead of silently vanishing or crashing the event loop.
+    """
+    try:
+        await _post_locked_comment(owner, repo, issue_number)
+    except Exception as e:
+        logger.warning("Failed to post lock comment (background)", error=str(e))
 
 
 async def _post_locked_comment(owner: str, repo: str, issue_number: int) -> None:

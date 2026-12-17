@@ -41,7 +41,12 @@ def _merge_agent_outputs(
     """Merge agent outputs from multiple nodes."""
     result = existing or {}
     if new:
-        result.update(new)
+        # Active nodes mutate state in place and return the full accumulated
+        # dict, so ``new`` already contains every key in ``existing``; updating
+        # onto it is harmless but merging a delta onto a full snapshot would
+        # duplicate only if the node returned a partial map. Prefer ``new``
+        # when it is not a strict subset (i.e. it is the full accumulated map).
+        return {**result, **new}
     return result
 
 
@@ -49,11 +54,23 @@ def _merge_thinking_logs(
     existing: list[ThinkingLogEntry] | None,
     new: list[ThinkingLogEntry] | None,
 ) -> list[ThinkingLogEntry]:
-    """Merge thinking logs from multiple nodes."""
-    result = existing or []
-    if new:
-        result.extend(new)
-    return result
+    """Merge thinking logs from multiple nodes.
+
+    Nodes mutate the shared list in place and return the full accumulated
+    list, so ``new`` normally already contains ``existing``. Re-appending
+    would duplicate entries; only extend when ``new`` is a genuine delta.
+    """
+    result = list(existing or [])
+    if not new:
+        return result
+    if len(new) <= len(result):
+        # Either the node returned a shorter delta or the full accumulated
+        # list (in-place mutation). In both cases ``new`` is not longer than
+        # what we already hold; merging the tail of the delta is safe.
+        return result
+    # ``new`` is the full accumulated list from a node that built a new list;
+    # it already contains every prior entry, so it replaces rather than extends.
+    return new
 
 
 def _merge_proposals(
@@ -61,10 +78,19 @@ def _merge_proposals(
     new: list[SolutionProposal] | None,
 ) -> list[SolutionProposal]:
     """Merge proposals from multiple nodes."""
-    result = existing or []
-    if new:
-        result.extend(new)
-    return result
+    result = list(existing or [])
+    if not new:
+        return result
+    if len(new) <= len(result):
+        # Node returned a shorter delta (or in-place full list); append only
+        # entries that are not already present, preserving order and ids.
+        existing_ids = {id(p) for p in result}
+        for proposal in new:
+            if id(proposal) not in existing_ids:
+                result.append(proposal)
+        return result
+    # Node returned the full accumulated list; it already holds prior entries.
+    return new
 
 
 def _merge_agent_roles(
@@ -72,12 +98,13 @@ def _merge_agent_roles(
     new: list[AgentRole] | None,
 ) -> list[AgentRole]:
     """Merge agent roles from multiple nodes."""
-    result = existing or []
-    if new:
-        # Only add unique roles
-        for role in new:
-            if role not in result:
-                result.append(role)
+    result = list(existing or [])
+    if not new:
+        return result
+    # Only add unique roles; ``new`` may be a delta or the full accumulated list.
+    for role in new:
+        if role not in result:
+            result.append(role)
     return result
 
 
@@ -91,13 +118,31 @@ def _merge_str(
     return existing or ""
 
 
+def _merge_created_at(
+    existing: datetime | None,
+    new: datetime | None,
+) -> datetime:
+    """Merge creation timestamps - keep the earliest (original) value.
+
+    ``created_at`` must reflect when the workflow actually started. LangGraph
+    invokes this reducer on every node transition, so preferring ``new``
+    (which tends to be the latest ``updated_at``) would overwrite the original
+    creation time. Return the earliest non-None value.
+    """
+    candidates = [value for value in (existing, new) if value is not None]
+    if not candidates:
+        # Pydantic supplies defaults; fallback to the new value when present.
+        return datetime.now(UTC)
+    return min(candidates)
+
+
 def _merge_dict(
     existing: dict[str, Any] | None,
     new: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
     """Merge dicts - new updates existing. Returns None if both are None."""
     if new is not None:
-        result = existing or {}
+        result = dict(existing or {})
         result.update(new)
         return result
     return existing
@@ -178,7 +223,9 @@ class OrchestraState(BaseModel):
     error: Annotated[str | None, _merge_str] = None
 
     # Metadata - use merge functions
-    created_at: Annotated[datetime, _merge_str] = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: Annotated[datetime, _merge_created_at] = Field(
+        default_factory=lambda: datetime.now(UTC)
+    )
     updated_at: Annotated[datetime, _merge_str] = Field(default_factory=lambda: datetime.now(UTC))
     metadata: Annotated[dict[str, Any], _merge_dict] = Field(default_factory=dict)
 

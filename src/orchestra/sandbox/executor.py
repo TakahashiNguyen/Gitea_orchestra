@@ -258,7 +258,7 @@ class SandboxExecutor:
 
         # Fallback: construct URL from persisted Gitea context in state
         if state is not None and state.gitea_owner and state.gitea_repo:
-            internal = settings.GITEA_URL
+            internal = settings.GITEA_ROOT_URL
             if internal:
                 # Build clone URL: http://gitea:3000/owner/repo.git
                 internal_parts = urlparse(internal)

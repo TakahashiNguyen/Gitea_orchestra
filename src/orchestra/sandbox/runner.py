@@ -116,25 +116,25 @@ class SandboxRunner:
                 output=output,
                 error=error,
                 execution_time_seconds=execution_time,
-                dry_run=True,
+                dry_run=dry_run,
             )
         except TimeoutError:
             execution_time = time.time() - start_time
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Dry-run timed out after {self.default_timeout}s",
+                error=f"Script timed out after {self.default_timeout}s",
                 execution_time_seconds=execution_time,
-                dry_run=True,
+                dry_run=dry_run,
             )
         except Exception as e:
             execution_time = time.time() - start_time
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Dry-run failed: {e!s}",
+                error=f"Script failed: {e!s}",
                 execution_time_seconds=execution_time,
-                dry_run=True,
+                dry_run=dry_run,
             )
 
     async def _run_production(

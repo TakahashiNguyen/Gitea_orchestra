@@ -57,6 +57,12 @@ class MinimalOrchestraState(BaseModel):
         default_factory=dict, description="Issue/PR info (type, number)"
     )
 
+    # Persisted Gitea context for checkpoint recovery (when payload is lost)
+    gitea_owner: str = Field(default="", description="Repository owner login")
+    gitea_repo: str = Field(default="", description="Repository name")
+    gitea_issue_number: int | None = Field(default=None, description="Issue number")
+    gitea_pr_number: int | None = Field(default=None, description="Pull request number")
+
     @classmethod
     def from_orchestra_state(cls, state: OrchestraState) -> MinimalOrchestraState:
         """Create minimal state from full OrchestraState.
@@ -76,6 +82,7 @@ class MinimalOrchestraState(BaseModel):
         repo_info = state.repo_info or {}
         issue_or_pr_info = state.issue_or_pr_info or {}
 
+        # Include persisted Gitea context for checkpoint recovery
         return cls(
             delivery_id=state.delivery_id,
             event_type=state.event_type,
@@ -86,6 +93,11 @@ class MinimalOrchestraState(BaseModel):
             human_selection=state.human_selection,
             repo_info=repo_info,
             issue_or_pr_info=issue_or_pr_info,
+            # Persisted Gitea fields for fallback when payload is lost
+            gitea_owner=state.gitea_owner or "",
+            gitea_repo=state.gitea_repo or "",
+            gitea_issue_number=state.gitea_issue_number,
+            gitea_pr_number=state.gitea_pr_number,
         )
 
     @staticmethod
@@ -178,6 +190,12 @@ class MinimalOrchestraState(BaseModel):
             thinking_logs=[],
             repo_info=self.repo_info,
             issue_or_pr_info=self.issue_or_pr_info,
+            # Restore persisted Gitea context so downstream nodes (proposal
+            # posting, sandbox clone) can resolve the target without the payload.
+            gitea_owner=self.gitea_owner,
+            gitea_repo=self.gitea_repo,
+            gitea_issue_number=self.gitea_issue_number,
+            gitea_pr_number=self.gitea_pr_number,
         )
 
 
@@ -293,8 +311,9 @@ def decode_state_from_comment(encoded: str) -> MinimalOrchestraState | None:
 
         return MinimalOrchestraState(**data)
 
-    except Exception:
-        # Any error (invalid base64, gzip, JSON, signature, validation) -> None
+    except (ValueError, TypeError, json.JSONDecodeError, KeyError, OSError):
+        # Invalid encoding, base64, gzip, JSON, signature, or validation error.
+        # Do not catch KeyboardInterrupt/SystemExit (allows clean shutdown).
         return None
 
 
