@@ -423,36 +423,30 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || 'test-key' }}
         run: |
           docker compose -p gitea_orchestra_e2e up -d --pull never gitea redis
-          # Containers started; health checks take time (start_period: 40s for gitea)
-          # The test fixture _ensure_services_healthy will wait for them
-          # Wait for both Gitea and Redis to be healthy
+          # Wait for both Gitea and Redis to be healthy (max 90s)
           echo "Waiting for services to become healthy..."
-          echo 'import sys, json' > /tmp/check_health.py
-          echo 'healthy = 0' >> /tmp/check_health.py
-          echo 'total = 0' >> /tmp/check_health.py
-          echo 'for line in sys.stdin:' >> /tmp/check_health.py
-          echo '    line = line.strip()' >> /tmp/check_health.py
-          echo '    if not line:' >> /tmp/check_health.py
-          echo '        continue' >> /tmp/check_health.py
-          echo '    try:' >> /tmp/check_health.py
-          echo "        svc = json.loads(line)" >> /tmp/check_health.py
-          echo "        if svc.get('Service') in ('gitea', 'redis'):" >> /tmp/check_health.py
-          echo '            total += 1' >> /tmp/check_health.py
-          echo "            if svc.get('Health') in ('healthy', ''):" >> /tmp/check_health.py
-          echo '                healthy += 1' >> /tmp/check_health.py
-          echo '    except:' >> /tmp/check_health.py
-          echo '        pass' >> /tmp/check_health.py
-          echo 'sys.exit(0 if healthy == total == 2 else 1)' >> /tmp/check_health.py
-          for i in {1..60}; do
-            if docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | python3 /tmp/check_health.py; then
+          for i in {1..30}; do
+            if docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | python3 -c "
+import sys, json
+healthy = total = 0
+for line in sys.stdin:
+    line = line.strip()
+    if not line: continue
+    try:
+        svc = json.loads(line)
+        if svc.get('Service') in ('gitea', 'redis'):
+            total += 1
+            if svc.get('Health') in ('healthy', ''):
+                healthy += 1
+    except: pass
+sys.exit(0 if healthy == total == 2 else 1)
+"; then
               echo "All services healthy!"
               break
             fi
-            echo "Waiting for services... ($i/60)"
+            echo "Waiting for services... ($i/30)"
             sleep 3
           done
-          echo "=== Initial Gitea logs (checking for queue workers) ==="
-          docker compose -p gitea_orchestra_e2e logs gitea --tail 50
 
       - name: Install headless Chromium
         run: python -m playwright install --with-deps chromium
@@ -501,82 +495,36 @@ jobs:
         run: |
           echo "Waiting for Gitea queue workers to start processing..."
           # Wait for queue workers to start (Gitea logs show "Starting queue worker")
-          for i in {1..90}; do
-            echo "Check $i/90: Looking for queue worker startup in logs..."
+          for i in {1..30}; do
             if docker compose -p gitea_orchestra_e2e logs gitea --tail 200 2>/dev/null | grep -q "Starting queue worker"; then
               echo "Queue workers detected starting!"
               break
             fi
-            sleep 3
+            echo "Check $i/30: Waiting for queue workers..."
+            sleep 2
           done
-          echo "Waiting additional 60s for workers to be fully ready..."
-          sleep 60
 
-      - name: Verify webhook delivery is working
+      - name: Verify webhook and runner health
         run: |
           echo "=== Checking Gitea webhook configuration ==="
           docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks
           echo ""
-          echo "=== Checking Gitea queue status ==="
-          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://localhost:3000/api/healthz
-          echo ""
-          echo "=== Checking Gitea logs for queue workers ==="
-          docker compose -p gitea_orchestra_e2e logs gitea --tail 200 | grep -i -E "queue|worker|webhook" || true
-          echo ""
-          echo "=== Checking runner health and logs ==="
+          echo "=== Checking runner health ==="
           docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner curl -sf http://localhost:5678/healthz || true
-          docker compose -p gitea_orchestra_e2e logs ai-orchestra-runner --tail 50
-          echo ""
-          echo "=== Checking runner environment variables ==="
-          docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner env | grep -E "GITEA|WEBHOOK|LLM" || true
-          echo ""
-          echo "=== Testing direct webhook POST from Gitea to Runner ==="
-          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data='{"test": "manual"}' --header="Content-Type: application/json" --header="X-Gitea-Event: issue_comment" --header="X-Gitea-Signature: sha256=invalid" http://ai-orchestra-runner:5678/webhook/ 2>&1 || true
-          echo ""
-          echo "=== Testing webhook test endpoint ==="
-          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://ai-orchestra-runner:5678/webhook/test 2>&1 || true
-          echo ""
-          echo "=== Computing expected signature for test payload ==="
-          echo '{"test": "manual"}' | python3 -c "import sys, hmac, hashlib; secret='test-webhook-secret-32-chars-long'; body=sys.stdin.read().encode(); sig=hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(); print('Expected signature:', sig)"
 
-      - name: Debug queue workers and internal connectivity
+      - name: Test webhook delivery
         run: |
-          echo "=== Checking Gitea logs for queue worker startup ==="
-          docker compose -p gitea_orchestra_e2e logs gitea --tail 100 | grep -i -E "queue|worker|webhook" || true
-          echo "=== Testing internal connectivity from Gitea to Runner ==="
-          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --timeout=10 http://ai-orchestra-runner:5678/healthz || true
-          echo "=== Checking webhook delivery history (if any) ==="
-          # Get webhook ID first
-          HOOK_ID=$(docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null | python3 -c "import sys,json; data=json.load(sys.stdin); ids=[h['id'] for h in data if 'orchestra' in h.get('config',{}).get('url','') or 'webhook' in h.get('config',{}).get('url','') or 'ai-orchestra-runner' in h.get('config',{}).get('url','')]; print(ids[0] if ids else '')" 2>/dev/null || echo "")
-          if [ -n "$HOOK_ID" ]; then
-            echo "Webhook ID: $HOOK_ID"
-            docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks/$HOOK_ID/deliveries 2>/dev/null || true
-          else
-            echo "Could not find webhook ID - dumping all hooks for debugging"
-            docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null || true
-          fi
-
-      - name: Test webhook delivery with manual trigger
-        run: |
-          echo "=== Testing webhook delivery by manually triggering ==="
+          echo "=== Testing webhook delivery ==="
           HOOK_OUTPUT=$(docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null)
-          echo "All hooks: $HOOK_OUTPUT"
           HOOK_ID=$(echo "$HOOK_OUTPUT" | python3 -c "import sys,json; data=json.load(sys.stdin); ids=[h['id'] for h in data if 'orchestra' in h.get('config',{}).get('url','') or 'webhook' in h.get('config',{}).get('url','') or 'ai-orchestra-runner' in h.get('config',{}).get('url','')]; print(ids[0] if ids else '')" 2>/dev/null || echo "")
           if [ -n "$HOOK_ID" ]; then
             echo "Testing webhook delivery for hook ID: $HOOK_ID"
-            # Compute the expected signature for empty body
-            EXPECTED_SIG=$(echo -n "" | python3 -c "import sys, hmac, hashlib; secret='test-webhook-secret-32-chars-long'; body=sys.stdin.read().encode(); sig=hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(); print(sig)")
-            echo "Expected signature for empty body: $EXPECTED_SIG"
             docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data="" --header="Content-Type: application/json" "http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks/$HOOK_ID/test" 2>/dev/null || true
-            echo "Waiting 15s for delivery..."
-            sleep 15
+            sleep 5
             echo "=== Webhook deliveries ==="
             docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks/$HOOK_ID/deliveries 2>/dev/null || true
-            echo "=== Runner logs after test webhook ==="
-            docker compose -p gitea_orchestra_e2e logs ai-orchestra-runner --tail 50
           else
-            echo "No webhook to test - checking if webhook was registered properly"
-            echo "$HOOK_OUTPUT" | python3 -c "import sys,json; data=json.load(sys.stdin); [print(f\"Hook {h['id']}: {h.get('config',{}).get('url','')}\") for h in data]" 2>/dev/null || true
+            echo "No webhook found"
             exit 1
           fi
 

@@ -5,3 +5,5 @@
 **/.coverage
 secret/
 plans/
+*.json
+!/.mcp.json
