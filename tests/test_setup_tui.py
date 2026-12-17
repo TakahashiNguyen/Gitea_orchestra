@@ -19,12 +19,13 @@ def _cfg(tmp_path: Path) -> TuiConfig:
     return TuiConfig(
         gitea_url="http://localhost:3000",
         gitea_port=3000,
+        gitea_ssh_port=22,
         admin_user="admin",
         admin_password="admin123",
         admin_email="admin@example.com",
         token_name="runner",
         anthropic_base_url=None,
-        anthropic_api_key_helper=None,
+        anthropic_auth_token=None,
         mcp_gitea_token=None,
         mcp_scopes="issue,pull_request",
         runner_port=5647,
@@ -82,8 +83,8 @@ def test_prepare_env_writes_only_declared_settings_keys(tmp_path: Path) -> None:
     existing_secret = "a" * 40
     env.write({"GITEA_SECRET_KEY": existing_secret})
 
-    values = env.prepare_values(cfg.gitea_port, cfg.gitea_url)
-    env.write(values, remove=(*env.LEGACY_ENV_KEYS, "GITEA_ADMIN_USER", "GITEA_RUNNER_URL"))
+    values = env.prepare_values(cfg.gitea_port, cfg.gitea_ssh_port, cfg.gitea_url)
+    env.write(values, remove=("GITEA_ADMIN_USER", "GITEA_RUNNER_URL"))
 
     assert values["GITEA_SECRET_KEY"] == existing_secret  # reused, not regenerated
     assert len(values["GITEA_WEBHOOK_SECRET"]) >= 32
@@ -101,27 +102,28 @@ def test_prepare_env_includes_anthropic_keys(tmp_path: Path) -> None:
 
     values = env.prepare_values(
         cfg.gitea_port,
+        cfg.gitea_ssh_port,
         cfg.gitea_url,
         anthropic_base_url="https://api.anthropic.com",
-        anthropic_api_key_helper="cat secret/anthropic-api-key",
+        anthropic_auth_token="test-auth-token",
     )
     env.write(values)
 
     assert values["ANTHROPIC_BASE_URL"] == "https://api.anthropic.com"
-    assert values["ANTHROPIC_API_KEY_HELPER"] == "cat secret/anthropic-api-key"
+    assert values["ANTHROPIC_AUTH_TOKEN"] == "test-auth-token"
     written = cfg.env_file.read_text(encoding="utf-8")
     assert "ANTHROPIC_BASE_URL=https://api.anthropic.com" in written
-    assert "ANTHROPIC_API_KEY_HELPER=cat secret/anthropic-api-key" in written
+    assert "ANTHROPIC_AUTH_TOKEN=test-auth-token" in written
 
 
 def test_prepare_env_omits_anthropic_keys_when_unset(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
 
-    values = env.prepare_values(cfg.gitea_port, cfg.gitea_url)
+    values = env.prepare_values(cfg.gitea_port, cfg.gitea_ssh_port, cfg.gitea_url)
 
     assert "ANTHROPIC_BASE_URL" not in values
-    assert "ANTHROPIC_API_KEY_HELPER" not in values
+    assert "ANTHROPIC_AUTH_TOKEN" not in values
 
 
 def test_prepare_env_reuses_existing_anthropic_values(tmp_path: Path) -> None:
@@ -130,13 +132,13 @@ def test_prepare_env_reuses_existing_anthropic_values(tmp_path: Path) -> None:
     env.write(
         {
             "ANTHROPIC_BASE_URL": "https://proxy.example.com",
-            "ANTHROPIC_API_KEY_HELPER": "cat secret/anthropic-api-key",
+            "ANTHROPIC_AUTH_TOKEN": "cat secret/anthropic-api-key",
         }
     )
 
     read_back = env.read()
     assert read_back["ANTHROPIC_BASE_URL"] == "https://proxy.example.com"
-    assert read_back["ANTHROPIC_API_KEY_HELPER"] == "cat secret/anthropic-api-key"
+    assert read_back["ANTHROPIC_AUTH_TOKEN"] == "cat secret/anthropic-api-key"
 
 
 def test_prepare_env_includes_mcp_keys(tmp_path: Path) -> None:
@@ -145,6 +147,7 @@ def test_prepare_env_includes_mcp_keys(tmp_path: Path) -> None:
 
     values = env.prepare_values(
         cfg.gitea_port,
+        cfg.gitea_ssh_port,
         cfg.gitea_url,
         mcp_gitea_token="test-mcp-token",
         mcp_scopes="issue,pull_request",
@@ -163,7 +166,7 @@ def test_prepare_env_omits_mcp_keys_when_unset(tmp_path: Path) -> None:
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
 
-    values = env.prepare_values(cfg.gitea_port, cfg.gitea_url)
+    values = env.prepare_values(cfg.gitea_port, cfg.gitea_ssh_port, cfg.gitea_url)
 
     assert "MCP_GITEA_TOKEN" not in values
     assert "MCP_GITEA_SCOPES" not in values

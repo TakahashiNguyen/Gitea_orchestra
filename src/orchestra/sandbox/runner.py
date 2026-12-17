@@ -137,12 +137,15 @@ class SandboxRunner:
                 dry_run=True,
             )
 
-    async def _run_production(self, sandbox_dir: Path, script_name: str) -> ExecutionResult:
+    async def _run_production(
+        self, sandbox_dir: Path, script_name: str, dry_run: bool = False
+    ) -> ExecutionResult:
         """Run script in gVisor sandbox for production.
 
         Args:
             sandbox_dir: Sandbox workspace directory.
             script_name: Name of the script to execute.
+            dry_run: Whether this is a dry run.
 
         Returns:
             ExecutionResult with outcome.

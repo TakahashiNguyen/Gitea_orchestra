@@ -12,9 +12,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from src.orchestra.state.agent_output import AgentOutput
     from src.orchestra.state.orchestra_state import OrchestraState
-    from src.webhook.models import AnyPayload
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -140,7 +138,21 @@ class SolutionProposer:
 
         for role in AgentRole:
             if role in state.agent_outputs:
-                parts.append(self._format_agent_output(role, state.agent_outputs[role]))
+                output = state.agent_outputs[role]
+                parts.append(f"### {role.value.upper()}")
+                parts.append(f"**Analysis:** {output.analysis}")
+
+                if output.recommendations:
+                    parts.append("**Recommendations:**")
+                    for rec in output.recommendations:
+                        parts.append(f"  - {rec}")
+
+                if output.risks:
+                    parts.append("**Risks:**")
+                    for risk in output.risks:
+                        parts.append(f"  - {risk}")
+
+                parts.append("")
 
         # Add trigger context
         if state.trigger_command:
@@ -160,7 +172,7 @@ class SolutionProposer:
                 if pr.body:
                     parts.append(f"**Description:** {pr.body[:500]}")
 
-        return parts
+        return "\n".join(parts)
 
     def _build_agent_contributions(self, state: OrchestraState) -> dict[AgentRole, str]:
         """Build agent contributions dictionary for code extraction.
@@ -326,6 +338,29 @@ Return ONLY valid JSON matching the specified format."""
             return [self._create_fallback_proposal(state)]
         else:
             return proposals
+
+    @staticmethod
+    def _normalize_risks(risks: list[Any]) -> list[str]:
+        """Normalize risk objects to strings for SolutionProposal.
+
+        Args:
+            risks: Raw risk entries from LLM (may be dicts or strings).
+
+        Returns:
+            List of risk description strings.
+        """
+        normalized: list[str] = []
+        for risk in risks:
+            if isinstance(risk, dict):
+                if "risk" in risk:
+                    normalized.append(str(risk["risk"]))
+                elif "description" in risk:
+                    normalized.append(str(risk["description"]))
+                else:
+                    normalized.append(str(risk))
+            else:
+                normalized.append(str(risk))
+        return normalized
 
     def _create_fallback_proposal(self, state: OrchestraState) -> SolutionProposal:
         """Create a basic fallback proposal when LLM fails.

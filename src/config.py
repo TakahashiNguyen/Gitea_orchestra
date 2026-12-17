@@ -29,6 +29,7 @@ class SettingsValidationError(ValueError):
 
 
 # Named error message constants (TRY003: long messages must not be inline).
+_MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
 _MSG_GITEA_ROOT_URL: str = "GITEA_ROOT_URL must start with http:// or https:// and end with /"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
@@ -118,6 +119,13 @@ class Settings(BaseSettings):
     )
 
     # Gitea Configuration
+    GITEA_URL: Annotated[
+        str,
+        Field(
+            default="http://gitea:3000",
+            description="Gitea base URL (must be valid HTTP/HTTPS URL)",
+        ),
+    ]
     GITEA_ROOT_URL: Annotated[
         str,
         Field(
@@ -161,10 +169,6 @@ class Settings(BaseSettings):
             default="test-runner-token-16-chars",
             description="Runner token for Gitea API (minimum 16 characters)",
         ),
-    ]
-    GITEA_HTTP_PORT: Annotated[
-        int,
-        Field(default=3000, description="Gitea HTTP host port (docker compose)"),
     ]
     GITEA_HTTP_PORT: Annotated[
         int,
@@ -374,6 +378,14 @@ class Settings(BaseSettings):
     ]
 
     # Validators
+    @field_validator("GITEA_URL")
+    @classmethod
+    def validate_gitea_url(cls, v: str) -> str:
+        """Validate Gitea URL is a valid HTTP/HTTPS URL."""
+        if not v.startswith(_URL_PREFIXES):
+            raise SettingsValidationError(_MSG_GITEA_URL)
+        return v
+
     @field_validator("GITEA_ROOT_URL")
     @classmethod
     def validate_gitea_root_url(cls, v: str) -> str:

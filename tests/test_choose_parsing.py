@@ -13,8 +13,7 @@ from src.webhook.models import ActionType, Comment, Issue, IssueCommentPayload, 
 
 
 @pytest.mark.asyncio
-@patch("src.orchestra.webhook_processor._find_state_from_comments")
-async def test_choose_index_parsing(mock_find_state):
+async def test_choose_index_parsing():
     """Test that /choose 1 parses to index 0 and dry_run=False."""
     # Use real OrchestraState for state, mock the serialization
     payload = IssueCommentPayload(
@@ -45,20 +44,27 @@ async def test_choose_index_parsing(mock_find_state):
         sender=User(id=1, login="owner"),
     )
 
-    mock_state_obj = OrchestraState(delivery_id="test", event_type="test", payload=payload)
-    mock_state_proxy = MagicMock()
-    mock_state_proxy.to_orchestra_state.return_value = mock_state_obj
-    mock_find_state.return_value = mock_state_proxy
+    # The fix branch's webhook_processor doesn't use _find_state_from_comments
+    # The handler handles the selection directly via _handle_selection_command
+    # This test verifies the choose command parsing in the handler
+    from src.webhook.handler import _parse_selection_command
 
-    with patch("src.orchestra.webhook_processor.get_supervisor") as mock_get_sup:
-        sup = mock_get_sup.return_value
-        sup._graph.ainvoke = AsyncMock(return_value={"status": "completed"})
+    selection = _parse_selection_command("/choose 1")
+    assert selection is not None
+    assert selection["action"] == "choose"
+    assert selection["index"] == 0  # 1-based "1" -> 0-based index 0
+    assert selection["dry_run"] is False
 
-        await process_webhook_event("issue_comment", payload, "/choose 1", "delivery-123")
+    # Also test with dry-run option
+    selection_dry = _parse_selection_command("/choose 2 dry-run")
+    assert selection_dry is not None
+    assert selection_dry["action"] == "choose"
+    assert selection_dry["index"] == 1  # 1-based "2" -> 0-based index 1
+    assert selection_dry["dry_run"] is True
 
-        # Verify human selection set index = 0 (1-based "1" -> 0-based index 0)
-        assert mock_state_obj.human_selection == {
-            "action": "execute",
-            "index": 0,
-            "dry_run": False,
-        }
+    # Test with execute option
+    selection_exec = _parse_selection_command("/choose 3 execute")
+    assert selection_exec is not None
+    assert selection_exec["action"] == "choose"
+    assert selection_exec["index"] == 2  # 1-based "3" -> 0-based index 2
+    assert selection_exec["dry_run"] is False

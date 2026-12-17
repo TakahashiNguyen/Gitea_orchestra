@@ -536,27 +536,7 @@ class TestWebhookHandler:
         mock_supervisor._graph = mock_graph
         mock_graph.ainvoke.return_value = {"status": "resumed"}
 
-        # Mock _find_state_from_comments to return a valid state
-        from src.orchestra.state.serialization import MinimalOrchestraState
-
-        mock_state = MinimalOrchestraState(
-            delivery_id="testuser/test-repo/issue/1",
-            event_type="issue_comment",
-            trigger_command="/propose",
-            status="proposing",
-            proposals=[
-                {"index": 0, "title": "T0", "description": "D0"},
-                {"index": 1, "title": "T1", "description": "D1"},
-                {"index": 2, "title": "T2", "description": "D2"},
-            ],
-        )
-
-        with (
-            patch("src.orchestra.webhook_processor.get_supervisor", return_value=mock_supervisor),
-            patch(
-                "src.orchestra.webhook_processor._find_state_from_comments", return_value=mock_state
-            ),
-        ):
+        with patch("src.orchestra.router.get_supervisor", return_value=mock_supervisor):
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )

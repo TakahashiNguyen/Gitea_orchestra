@@ -23,9 +23,10 @@ def test_gitea_mcp_env_values() -> None:
         # Prepare values with gitea-mcp configuration
         values = env_manager.prepare_values(
             gitea_port=3000,
+            gitea_ssh_port=22,
             gitea_url="http://localhost:3000",
             anthropic_base_url=None,
-            anthropic_api_key_helper=None,
+            anthropic_auth_token=None,
             mcp_gitea_token="test-mcp-token",
         )
 
@@ -47,12 +48,13 @@ def test_gitea_mcp_config_model() -> None:
     cfg = TuiConfig(
         gitea_url="http://localhost:3000",
         gitea_port=3000,
+        gitea_ssh_port=22,
         admin_user="admin",
         admin_password="admin123",
         admin_email="admin@example.com",
         token_name="runner",
         anthropic_base_url="https://api.anthropic.com",
-        anthropic_api_key_helper="cat secret/anthropic-api-key",
+        anthropic_auth_token="test-auth-token",
         mcp_gitea_token="test-mcp-token",
         mcp_scopes="issue,pull_request",
         runner_port=5647,
@@ -68,7 +70,7 @@ def test_gitea_mcp_config_model() -> None:
     assert cfg.mcp_gitea_token == "test-mcp-token"
     assert cfg.mcp_scopes == "issue,pull_request"
     assert cfg.anthropic_base_url == "https://api.anthropic.com"
-    assert cfg.anthropic_api_key_helper == "cat secret/anthropic-api-key"
+    assert cfg.anthropic_auth_token == "test-auth-token"
 
 
 def test_gitea_mcp_optional_fields() -> None:
@@ -76,12 +78,13 @@ def test_gitea_mcp_optional_fields() -> None:
     cfg = TuiConfig(
         gitea_url="http://localhost:3000",
         gitea_port=3000,
+        gitea_ssh_port=22,
         admin_user="admin",
         admin_password="admin123",
         admin_email="admin@example.com",
         token_name="runner",
         anthropic_base_url=None,
-        anthropic_api_key_helper=None,
+        anthropic_auth_token=None,
         mcp_gitea_token=None,
         mcp_scopes="issue,pull_request",
         runner_port=5647,

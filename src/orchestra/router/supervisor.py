@@ -669,12 +669,12 @@ class MultiAgentSupervisor:
 
                 repo_owner = payload.repository.owner
                 if isinstance(repo_owner, User):
-                    owner = repo_owner.login
+                    owner: str = repo_owner.login
                 elif repo_owner:
                     owner = str(repo_owner)
                 else:
                     owner = ""
-                repo = payload.repository.name
+                repo: str = payload.repository.name or ""
 
                 if (
                     state.event_type in ["issue_comment", "issues"]
@@ -708,12 +708,12 @@ class MultiAgentSupervisor:
 
                 repo_owner = payload.repository.owner
                 if isinstance(repo_owner, User):
-                    owner = repo_owner.login
+                    owner: str = repo_owner.login
                 elif repo_owner:
                     owner = str(repo_owner)
                 else:
                     owner = ""
-                repo = payload.repository.name
+                repo: str = payload.repository.name or ""
 
                 result = state.execution_result
                 if result is None:
@@ -776,12 +776,12 @@ class MultiAgentSupervisor:
 
                 repo_owner = payload.repository.owner
                 if isinstance(repo_owner, User):
-                    owner = repo_owner.login
+                    owner: str = repo_owner.login
                 elif repo_owner:
                     owner = str(repo_owner)
                 else:
                     owner = ""
-                repo = payload.repository.name
+                repo: str = payload.repository.name or ""
 
                 body = (
                     "## 🛑 AI Orchestra Aborted\n\n"
@@ -820,12 +820,12 @@ class MultiAgentSupervisor:
 
                 repo_owner = payload.repository.owner
                 if isinstance(repo_owner, User):
-                    owner = repo_owner.login
+                    owner: str = repo_owner.login
                 elif repo_owner:
                     owner = str(repo_owner)
                 else:
                     owner = ""
-                repo = payload.repository.name
+                repo: str = payload.repository.name or ""
 
                 body = (
                     "## ❌ AI Orchestra Error\n\n"
@@ -887,12 +887,12 @@ class MultiAgentSupervisor:
 
         repo_owner = payload.repository.owner
         if isinstance(repo_owner, User):
-            owner = repo_owner.login
+            owner: str = repo_owner.login
         elif repo_owner:
             owner = str(repo_owner)
         else:
             owner = ""
-        repo = payload.repository.name
+        repo: str = payload.repository.name or ""
 
         issue_number = 0
         is_pr = False

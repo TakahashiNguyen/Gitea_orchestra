@@ -24,7 +24,6 @@ if TYPE_CHECKING:
 from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.state.execution_result import ExecutionResult
-from src.webhook.models import User
 
 logger = get_logger(__name__)
 
@@ -35,6 +34,42 @@ _FILE_OP_LOOKBACK_LIMIT: int = 10
 _GIT_SECTION_BREAK_THRESHOLD: int = 5
 _MSG_CLONE_FAILED: str = "Failed to clone repository: "
 _MSG_NO_PAYLOAD: str = "Cannot clone repository: payload is None (checkpoint recovery issue)"
+_MSG_PATH_ESCAPES_SANDBOX: str = "File path escapes sandbox workspace: "
+
+
+def _safe_repo_path(repo_dir: Path, file_path: str) -> Path:
+    """Resolve a file path within the sandbox workspace, rejecting path traversal.
+
+    Rejects absolute paths, ``..`` segments, and any path that resolves outside
+    ``repo_dir``. This prevents LLM-controlled or proposal-controlled strings from
+    writing arbitrary files outside the sandbox.
+
+    Args:
+        repo_dir: Repository directory path (sandbox workspace).
+        file_path: User- or LLM-supplied relative file path.
+
+    Returns:
+        Resolved path safely contained within ``repo_dir``.
+
+    Raises:
+        ValueError: If the path escapes the sandbox workspace.
+    """
+    # Reject absolute paths
+    if file_path.startswith("/") or file_path.startswith("\\"):
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
+
+    # Reject path traversal segments
+    parts = Path(file_path).parts
+    if ".." in parts:
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
+
+    target = (repo_dir / file_path).resolve()
+    try:
+        target.relative_to(repo_dir.resolve())
+    except ValueError as e:
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path) from e
+
+    return target
 
 
 class SandboxExecutor:

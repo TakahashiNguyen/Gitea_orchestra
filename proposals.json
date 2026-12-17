@@ -1,0 +1,189 @@
+{
+  "proposals": [
+    {
+      "title": "Incremental Webhook Processing Pipeline",
+      "description": "Add a lightweight async queue between webhook reception and agent orchestration to handle burst traffic and provide retry semantics without changing the core agent logic.",
+      "pros": [
+        "Minimal code change - leverages existing Redis infrastructure",
+        "Provides natural backpressure and retry handling",
+        "Decouples webhook latency from agent execution time",
+        "Easy to monitor and debug with existing observability"
+      ],
+      "cons": [
+        "Adds operational complexity (queue monitoring)",
+        "Introduces eventual consistency for webhook responses",
+        "Requires idempotency keys for duplicate detection"
+      ],
+      "risks": [
+        "Queue growth under sustained load - mitigate with max queue depth and dead-letter handling",
+        "Message ordering guarantees - mitigate with per-repo partitioning",
+        "Redis as single point of failure - mitigate with replica setup"
+      ],
+      "implementation_plan": [
+        "Add Redis queue consumer in src/webhook/handler.py",
+        "Create WebhookQueueMessage model in src/webhook/models.py",
+        "Implement idempotency key generation from Gitea delivery UUID",
+        "Add queue depth metrics to src/observability/metrics.py",
+        "Update docker-compose.yml with queue worker service",
+        "Add integration test for retry semantics",
+        "Document operational runbook for queue monitoring"
+      ],
+      "estimated_effort": "small",
+      "required_skills": [
+        "FastAPI background tasks",
+        "Redis pub/sub patterns",
+        "Pydantic v2 serialization"
+      ],
+      "affected_files": [
+        "src/webhook/handler.py",
+        "src/webhook/models.py",
+        "src/observability/metrics.py",
+        "docker-compose.yml",
+        "src/config.py"
+      ],
+      "confidence": 0.85
+    },
+    {
+      "title": "Unified Agent Interface with Pluggable Skills",
+      "description": "Refactor the 5 specialized agents to share a common base with dynamic skill loading, reducing code duplication and enabling runtime skill composition.",
+      "pros": [
+        "Eliminates ~40% duplicate boilerplate across agents",
+        "Enables new agent types without code changes",
+        "Skills become reusable across different workflows",
+        "Easier testing - skills can be unit tested in isolation"
+      ],
+      "cons": [
+        "Significant refactor of agent system",
+        "Runtime skill resolution adds latency",
+        "More complex debugging (dynamic dispatch)",
+        "Breaking change for custom agent extensions"
+      ],
+      "risks": [
+        "Skill version conflicts - mitigate with explicit skill version pinning",
+        "Circular skill dependencies - mitigate with DAG validation at load time",
+        "Loss of agent-specific optimizations - mitigate with escape hatches"
+      ],
+      "implementation_plan": [
+        "Create AgentSkill protocol in src/orchestra/agents/base.py",
+        "Extract common LLM interaction logic to BaseAgent",
+        "Migrate Architect/Coder/Reviewer/DevOps/Security to skill-based",
+        "Implement skill registry with dependency resolution",
+        "Add skill loading from skills/ directory at startup",
+        "Update router.py to use unified agent factory",
+        "Add regression tests for all 5 agent types",
+        "Document skill development guide"
+      ],
+      "estimated_effort": "large",
+      "required_skills": [
+        "Python ABCs and protocols",
+        "Dynamic import/importlib",
+        "LangGraph node composition",
+        "Dependency injection patterns"
+      ],
+      "affected_files": [
+        "src/orchestra/agents/base.py",
+        "src/orchestra/agents/architect.py",
+        "src/orchestra/agents/coder.py",
+        "src/orchestra/agents/reviewer.py",
+        "src/orchestra/agents/devops.py",
+        "src/orchestra/agents/security.py",
+        "src/orchestra/router.py",
+        "src/skills/loader.py",
+        "src/skills/registry.py"
+      ],
+      "confidence": 0.7
+    },
+    {
+      "title": "Sandbox-First Execution with Deterministic Replay",
+      "description": "Make the gVisor sandbox the default execution path for all code changes, with full input/output capture for deterministic replay and debugging.",
+      "pros": [
+        "Eliminates 'works on my machine' class of bugs",
+        "Enables perfect replay for debugging failed runs",
+        "Provides strong isolation guarantees by default",
+        "Creates audit trail for compliance requirements"
+      ],
+      "cons": [
+        "Higher latency per execution (sandbox startup)",
+        "Increased resource consumption (memory/CPU)",
+        "Complexity in capturing/replaying full execution context",
+        "gVisor platform limitations (no GPU, limited syscalls)"
+      ],
+      "risks": [
+        "Sandbox escape vulnerabilities - mitigate with seccomp profiles and regular updates",
+        "Replay storage growth - mitigate with TTL and compression",
+        "Flaky tests from timing differences - mitigate with deterministic clock"
+      ],
+      "implementation_plan": [
+        "Modify SandboxExecutor to always use gVisor (remove local fallback)",
+        "Add ExecutionCapture model with stdin/stdout/stderr/env/fs snapshots",
+        "Implement replay runner in src/orchestra/sandbox/runner.py",
+        "Add capture storage to Redis with TTL (configurable)",
+        "Create replay CLI command for debugging",
+        "Add sandbox health checks to readiness_check",
+        "Benchmark and document performance characteristics",
+        "Add integration test for replay fidelity"
+      ],
+      "estimated_effort": "medium",
+      "required_skills": [
+        "gVisor/runsc configuration",
+        "Linux namespaces and cgroups",
+        "Snapshot/restore patterns",
+        "Prometheus metrics for sandbox health"
+      ],
+      "affected_files": [
+        "src/orchestra/sandbox/executor.py",
+        "src/orchestra/sandbox/runner.py",
+        "src/orchestra/sandbox/plan.py",
+        "src/orchestra/state/execution_result.py",
+        "src/config.py",
+        "docker-compose.yml"
+      ],
+      "confidence": 0.75
+    },
+    {
+      "title": "Conservative: Status Quo with Observability Hardening",
+      "description": "Keep current architecture, focus on production hardening: structured logging, distributed tracing, alerting, and runbook documentation.",
+      "pros": [
+        "Zero architectural risk",
+        "Immediate operational value",
+        "No migration effort required",
+        "Builds foundation for future changes"
+      ],
+      "cons": [
+        "Does not address scaling bottlenecks",
+        "Technical debt accumulates in agent code",
+        "No improvement to developer experience",
+        "Sandbox isolation remains optional"
+      ],
+      "risks": [
+        "Postpones necessary refactoring - mitigate with tech debt budget",
+        "Observability gaps in async flows - mitigate with trace context propagation"
+      ],
+      "implementation_plan": [
+        "Add trace context propagation through webhook → router → agents",
+        "Implement structured logging with correlation IDs",
+        "Add SLO-based alerts (latency, error rate, queue depth)",
+        "Create runbooks for top 5 failure scenarios",
+        "Add health check endpoints for all components",
+        "Document operational procedures in docs/operations.md",
+        "Load test current architecture to establish baselines"
+      ],
+      "estimated_effort": "small",
+      "required_skills": [
+        "OpenTelemetry instrumentation",
+        "Prometheus alerting rules",
+        "Grafana dashboard design",
+        "Incident response procedures"
+      ],
+      "affected_files": [
+        "src/observability/tracing.py",
+        "src/observability/logging.py",
+        "src/observability/metrics.py",
+        "src/main.py",
+        "src/webhook/handler.py",
+        "src/orchestra/router.py"
+      ],
+      "confidence": 0.95
+    }
+  ]
+}

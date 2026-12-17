@@ -9,10 +9,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import structlog
-
 if TYPE_CHECKING:
-    from src.orchestra.router.supervisor import MultiAgentSupervisor
+    from langchain_core.runnables import RunnableConfig
+
     from src.webhook.models import AnyPayload
 
 from src.observability.logging import get_logger
@@ -36,26 +35,15 @@ async def process_webhook_event(
         trigger_command: Trigger command extracted from comment.
         delivery_id: Unique delivery identifier for tracking.
     """
-    logger = structlog.get_logger(__name__)
-
-    logger.info(
-        "process_webhook_event called",
-        delivery_id=delivery_id,
-        event_type=event_type,
-        trigger_command=trigger_command,
-    )
+    # Import here to avoid circular import
+    from src.orchestra.router import get_supervisor  # noqa: PLC0415  # circular import avoidance
+    from src.orchestra.state.orchestra_state import OrchestraState  # noqa: PLC0415  # circular import avoidance
 
     supervisor = get_supervisor()
 
-    # Handle resume commands (/choose, /refine, /abort) - find existing orchestration from comments
-    if trigger_command and trigger_command.startswith(("/choose", "/refine", "/abort")):
-        await _handle_resume_command(supervisor, event_type, payload, trigger_command, delivery_id)
-        return
-
-    # Create initial state for new orchestration
     # Use a stable thread_id based on issue/PR number to allow resume across webhook deliveries
     # Gitea generates a new delivery_id for each webhook, but the issue/PR number stays the same
-    _ = _get_thread_id(payload)
+    thread_id = _get_thread_id(payload)
 
     # Extract persisted Gitea context for checkpoint recovery
     gitea_owner = ""
