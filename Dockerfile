@@ -65,10 +65,10 @@ USER appuser
 
 # Health check (curl is installed in the runtime stage; wget is not)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD curl -sf http://localhost:8080/healthz || exit 1
+    CMD curl -sf http://localhost:5678/healthz || exit 1
 
 # Expose port
-EXPOSE 8080
+EXPOSE 5678
 
 # Run the application
 CMD ["python", "-m", "src.main"]

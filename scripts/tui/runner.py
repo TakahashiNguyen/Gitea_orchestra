@@ -18,7 +18,7 @@ MCP_SERVER_NAME: Final[str] = "gitea"
 MCP_IMAGE: Final[str] = "docker.gitea.com/gitea-mcp-server:latest"
 # Must match the runner's RUNNER_PORT in docker-compose.yml (in-container only).
 RUNNER_SERVICE: Final[str] = "ai-orchestra-runner"
-RUNNER_PORT: Final[int] = 8080
+RUNNER_PORT: Final[int] = 5678
 
 
 class RunnerManager:

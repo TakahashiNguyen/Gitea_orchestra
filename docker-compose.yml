@@ -91,7 +91,7 @@ services:
       - CLAUDE_MAX_TOKENS=${CLAUDE_MAX_TOKENS:-4096}
       - REDIS_URL=redis://redis:6379/0
       - RUNNER_HOST=0.0.0.0
-      - RUNNER_PORT=8080
+      - RUNNER_PORT=5678
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - SANDBOX_RUNTIME=runsc
       - SANDBOX_WORKSPACE=/workspace
@@ -112,7 +112,7 @@ services:
     security_opt:
       - seccomp:unconfined
     ports:
-      - "0:8080"
+      - "0:5678"
     networks:
       - orchestra-network
     depends_on:
@@ -121,7 +121,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8080/healthz"]
+      test: ["CMD", "curl", "-sf", "http://localhost:5678/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
