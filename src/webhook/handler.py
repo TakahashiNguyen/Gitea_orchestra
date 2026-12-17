@@ -160,8 +160,8 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     command_lower = stripped.lower()
     result: dict[str, Any] | None = None
 
-    # /abort - exact match with optional trailing text (use regex to avoid prefix over-match)
-    if re.match(r"^/abort(\s.*)?$", command_lower, re.IGNORECASE):
+    # /abort - exact match only (no trailing text except whitespace)
+    if re.match(r"^/abort\s*$", command_lower, re.IGNORECASE):
         result = {"action": "abort", "index": None, "dry_run": False}
 
     # /refine <text> - no index, has feedback (preserve original case in feedback)

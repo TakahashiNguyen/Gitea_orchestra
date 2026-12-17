@@ -297,15 +297,12 @@ class SandboxExecutor:
         if is_internal_host and clone_parts.port == internal_parts.port:
             # Already using internal hostname AND port - don't rewrite
             return clone_url
-        if is_localhost:
-            # Localhost - rewrite to internal
-            pass
-        elif is_internal_host:
-            # Internal hostname but different port - rewrite
-            pass
-        else:
-            # Unknown external host - rewrite for safety
-            pass
+
+        # Rewrite if:
+        # - clone URL uses localhost (external from container perspective)
+        # - clone URL uses internal hostname but different port
+        # - clone URL uses any other external hostname (rewrite for safety)
+        _ = is_localhost or is_internal_host or True  # Always rewrite for safety
 
         # Preserve userinfo (e.g., oauth2:token@) from the clone URL
         if clone_parts.username and clone_parts.password:

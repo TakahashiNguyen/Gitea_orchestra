@@ -6,6 +6,7 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -318,14 +319,19 @@ class MultiAgentSupervisor:
 
         # Multi-agent triggers (full pipeline) - check these FIRST
         multi_triggers = ["@ai-orchestra", "@orchestra", "/orchestra", "/propose", "/ai propose"]
-        if any(t in trigger_lower for t in multi_triggers):
-            return [
-                AgentRole.ARCHITECT,
-                AgentRole.CODER,
-                AgentRole.REVIEWER,
-                AgentRole.SECURITY,
-                AgentRole.DEVOPS,
-            ]
+        # Use word boundary to avoid substring matches (e.g. "/design" in "/design-review")
+        for t in multi_triggers:
+            if t in trigger_lower:
+                # Ensure it's a whole word match (space, newline, or end of string)
+                pattern = rf"(^|\s){re.escape(t)}(\s|$)"
+                if re.search(pattern, trigger_lower):
+                    return [
+                        AgentRole.ARCHITECT,
+                        AgentRole.CODER,
+                        AgentRole.REVIEWER,
+                        AgentRole.SECURITY,
+                        AgentRole.DEVOPS,
+                    ]
 
         # Single agent triggers mapping
         single_agent_triggers: dict[str, AgentRole] = {
@@ -348,7 +354,9 @@ class MultiAgentSupervisor:
         }
 
         for trigger_key, role in single_agent_triggers.items():
-            if trigger_key in trigger_lower:
+            # Use word boundary matching to avoid substring issues
+            pattern = rf"(^|\s){re.escape(trigger_key)}(\s|$)"
+            if re.search(pattern, trigger_lower):
                 return [role]
 
         # Human selection triggers (/choose, /execute, /dry-run, /abort, /refine)
@@ -560,8 +568,8 @@ class MultiAgentSupervisor:
         if action == "abort":
             return "abort"
 
-        # Default to execute when index is explicitly provided (not None)
-        return "execute" if index is not None else "error"
+        # If action is None or unknown, require explicit action - don't default to execute
+        return "error"
 
     async def _execute_node(self, state: OrchestraState) -> OrchestraState:
         """Execute selected solution in sandbox.

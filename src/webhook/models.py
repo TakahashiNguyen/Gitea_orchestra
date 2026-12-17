@@ -74,7 +74,7 @@ class User(BaseModel):
 
     Attributes:
         id: Unique user ID.
-        login: Username/login.
+        login: Username/login (required).
         full_name: Full name (optional).
         email: Email address (optional).
         avatar_url: Avatar image URL (optional).
@@ -84,7 +84,7 @@ class User(BaseModel):
     """
 
     id: int | None = None
-    login: str | None = None
+    login: str = Field(..., description="Username/login")
     full_name: str | None = None
     email: str | None = None
     avatar_url: str | None = None
