@@ -62,9 +62,9 @@ async def test_choose_index_parsing():
     assert selection_dry["index"] == 1  # 1-based "2" -> 0-based index 1
     assert selection_dry["dry_run"] is True
 
-    # Test with execute option
-    selection_exec = _parse_selection_command("/choose 3 execute")
-    assert selection_exec is not None
-    assert selection_exec["action"] == "choose"
-    assert selection_exec["index"] == 2  # 1-based "3" -> 0-based index 2
-    assert selection_exec["dry_run"] is False
+        # Verify human selection set index = 0 (1-based "1" -> 0-based index 0)
+        assert mock_state_obj.human_selection == {
+            "action": "choose",
+            "index": 0,
+            "dry_run": False,
+        }

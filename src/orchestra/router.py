@@ -588,17 +588,10 @@ class MultiAgentSupervisor:
             return state
 
         index = state.human_selection.get("index")
-        if index is None:
-            logger.error("No proposal index in human selection")
-            state.error = "No proposal index specified"
-            return state
-
-        # Index is 0-based (from interrupt or webhook handler)
-        if not (0 <= index < len(state.proposals)):
-            logger.error("Proposal index out of range", index=index, count=len(state.proposals))
-            state.error = (
-                f"Invalid proposal index {index} (valid range: 0-{len(state.proposals) - 1})"
-            )
+        if not isinstance(index, int) or index < 0 or index >= len(state.proposals):
+            logger.error("Invalid proposal index", index=index, count=len(state.proposals))
+            state.error = f"Invalid proposal index {index} (have {len(state.proposals)} proposals)"
+            state.status = "error"
             return state
 
         selected_proposal = state.proposals[index]

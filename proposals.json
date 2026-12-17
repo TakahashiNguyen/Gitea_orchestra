@@ -1,189 +1,178 @@
 {
   "proposals": [
     {
-      "title": "Incremental Webhook Processing Pipeline",
-      "description": "Add a lightweight async queue between webhook reception and agent orchestration to handle burst traffic and provide retry semantics without changing the core agent logic.",
+      "title": "Minimal Feature Implementation (Conservative)",
+      "description": "Implement the simplest possible feature that satisfies the test issue requirements. Focus on core functionality with minimal code changes, leveraging existing patterns and infrastructure.",
       "pros": [
-        "Minimal code change - leverages existing Redis infrastructure",
-        "Provides natural backpressure and retry handling",
-        "Decouples webhook latency from agent execution time",
-        "Easy to monitor and debug with existing observability"
+        "Low risk - minimal code changes reduce surface area for bugs",
+        "Fast to implement and verify",
+        "Follows existing codebase patterns and conventions",
+        "Easy to rollback if issues arise",
+        "Minimal review burden"
       ],
       "cons": [
-        "Adds operational complexity (queue monitoring)",
-        "Introduces eventual consistency for webhook responses",
-        "Requires idempotency keys for duplicate detection"
+        "May not address edge cases or future extensibility",
+        "Limited architectural improvement",
+        "Could require rework if requirements expand",
+        "No innovation or technical debt reduction"
       ],
       "risks": [
-        "Queue growth under sustained load - mitigate with max queue depth and dead-letter handling",
-        "Message ordering guarantees - mitigate with per-repo partitioning",
-        "Redis as single point of failure - mitigate with replica setup"
+        "Requirements may be underspecified for test issue",
+        "Existing patterns may not fit the new feature cleanly"
       ],
       "implementation_plan": [
-        "Add Redis queue consumer in src/webhook/handler.py",
-        "Create WebhookQueueMessage model in src/webhook/models.py",
-        "Implement idempotency key generation from Gitea delivery UUID",
-        "Add queue depth metrics to src/observability/metrics.py",
-        "Update docker-compose.yml with queue worker service",
-        "Add integration test for retry semantics",
-        "Document operational runbook for queue monitoring"
+        "Analyze the test issue requirements in detail",
+        "Identify existing similar features to model after",
+        "Create minimal implementation in appropriate module",
+        "Add unit tests for core functionality",
+        "Run existing test suite to ensure no regressions",
+        "Submit for code review"
       ],
       "estimated_effort": "small",
       "required_skills": [
-        "FastAPI background tasks",
-        "Redis pub/sub patterns",
-        "Pydantic v2 serialization"
+        "Python/FastAPI",
+        "Existing codebase patterns",
+        "Pydantic modeling"
       ],
       "affected_files": [
-        "src/webhook/handler.py",
-        "src/webhook/models.py",
-        "src/observability/metrics.py",
-        "docker-compose.yml",
-        "src/config.py"
-      ],
-      "confidence": 0.85
-    },
-    {
-      "title": "Unified Agent Interface with Pluggable Skills",
-      "description": "Refactor the 5 specialized agents to share a common base with dynamic skill loading, reducing code duplication and enabling runtime skill composition.",
-      "pros": [
-        "Eliminates ~40% duplicate boilerplate across agents",
-        "Enables new agent types without code changes",
-        "Skills become reusable across different workflows",
-        "Easier testing - skills can be unit tested in isolation"
-      ],
-      "cons": [
-        "Significant refactor of agent system",
-        "Runtime skill resolution adds latency",
-        "More complex debugging (dynamic dispatch)",
-        "Breaking change for custom agent extensions"
-      ],
-      "risks": [
-        "Skill version conflicts - mitigate with explicit skill version pinning",
-        "Circular skill dependencies - mitigate with DAG validation at load time",
-        "Loss of agent-specific optimizations - mitigate with escape hatches"
-      ],
-      "implementation_plan": [
-        "Create AgentSkill protocol in src/orchestra/agents/base.py",
-        "Extract common LLM interaction logic to BaseAgent",
-        "Migrate Architect/Coder/Reviewer/DevOps/Security to skill-based",
-        "Implement skill registry with dependency resolution",
-        "Add skill loading from skills/ directory at startup",
-        "Update router.py to use unified agent factory",
-        "Add regression tests for all 5 agent types",
-        "Document skill development guide"
-      ],
-      "estimated_effort": "large",
-      "required_skills": [
-        "Python ABCs and protocols",
-        "Dynamic import/importlib",
-        "LangGraph node composition",
-        "Dependency injection patterns"
-      ],
-      "affected_files": [
-        "src/orchestra/agents/base.py",
-        "src/orchestra/agents/architect.py",
         "src/orchestra/agents/coder.py",
-        "src/orchestra/agents/reviewer.py",
-        "src/orchestra/agents/devops.py",
-        "src/orchestra/agents/security.py",
-        "src/orchestra/router.py",
-        "src/skills/loader.py",
-        "src/skills/registry.py"
+        "src/orchestra/state/",
+        "tests/"
       ],
-      "confidence": 0.7
+      "confidence": 0.9
     },
     {
-      "title": "Sandbox-First Execution with Deterministic Replay",
-      "description": "Make the gVisor sandbox the default execution path for all code changes, with full input/output capture for deterministic replay and debugging.",
+      "title": "Modular Feature with Extension Points (Balanced)",
+      "description": "Implement the feature as a self-contained module with well-defined interfaces, allowing future extensions without modifying core code. Includes plugin architecture for the specific feature domain.",
       "pros": [
-        "Eliminates 'works on my machine' class of bugs",
-        "Enables perfect replay for debugging failed runs",
-        "Provides strong isolation guarantees by default",
-        "Creates audit trail for compliance requirements"
+        "Good balance of immediate delivery and future flexibility",
+        "Clean separation of concerns",
+        "Enables testing in isolation",
+        "Follows SOLID principles",
+        "Supports multiple implementations"
       ],
       "cons": [
-        "Higher latency per execution (sandbox startup)",
-        "Increased resource consumption (memory/CPU)",
-        "Complexity in capturing/replaying full execution context",
-        "gVisor platform limitations (no GPU, limited syscalls)"
+        "More initial code than minimal approach",
+        "Requires interface design upfront",
+        "Slightly longer implementation time",
+        "May be over-engineered for simple test issue"
       ],
       "risks": [
-        "Sandbox escape vulnerabilities - mitigate with seccomp profiles and regular updates",
-        "Replay storage growth - mitigate with TTL and compression",
-        "Flaky tests from timing differences - mitigate with deterministic clock"
+        "Interface design may not anticipate all future needs",
+        "Additional abstraction layer adds complexity"
       ],
       "implementation_plan": [
-        "Modify SandboxExecutor to always use gVisor (remove local fallback)",
-        "Add ExecutionCapture model with stdin/stdout/stderr/env/fs snapshots",
-        "Implement replay runner in src/orchestra/sandbox/runner.py",
-        "Add capture storage to Redis with TTL (configurable)",
-        "Create replay CLI command for debugging",
-        "Add sandbox health checks to readiness_check",
-        "Benchmark and document performance characteristics",
-        "Add integration test for replay fidelity"
+        "Design feature interface/protocol",
+        "Implement base feature module",
+        "Create concrete implementation",
+        "Add integration tests",
+        "Document extension patterns",
+        "Update relevant agents to use new module"
       ],
       "estimated_effort": "medium",
       "required_skills": [
-        "gVisor/runsc configuration",
-        "Linux namespaces and cgroups",
-        "Snapshot/restore patterns",
-        "Prometheus metrics for sandbox health"
+        "Python/FastAPI",
+        "Interface/protocol design",
+        "Dependency injection patterns",
+        "Testing strategies"
       ],
       "affected_files": [
-        "src/orchestra/sandbox/executor.py",
-        "src/orchestra/sandbox/runner.py",
-        "src/orchestra/sandbox/plan.py",
-        "src/orchestra/state/execution_result.py",
-        "src/config.py",
-        "docker-compose.yml"
+        "src/orchestra/agents/coder.py",
+        "src/orchestra/state/",
+        "src/orchestra/agents/base.py",
+        "tests/"
       ],
-      "confidence": 0.75
+      "confidence": 0.8
     },
     {
-      "title": "Conservative: Status Quo with Observability Hardening",
-      "description": "Keep current architecture, focus on production hardening: structured logging, distributed tracing, alerting, and runbook documentation.",
+      "title": "AI-Enhanced Feature with Autonomous Refinement (Innovative)",
+      "description": "Implement the feature using the orchestra's multi-agent system itself - have the Architect design, Coder implement, Reviewer validate, and Security audit in an autonomous loop. The feature includes self-improvement capabilities.",
       "pros": [
-        "Zero architectural risk",
-        "Immediate operational value",
-        "No migration effort required",
-        "Builds foundation for future changes"
+        "Demonstrates the orchestra's core value proposition",
+        "Self-documenting through agent interactions",
+        "Built-in quality gates via Reviewer/Security agents",
+        "Learns from each iteration",
+        "Showcases innovative use of the platform"
       ],
       "cons": [
-        "Does not address scaling bottlenecks",
-        "Technical debt accumulates in agent code",
-        "No improvement to developer experience",
-        "Sandbox isolation remains optional"
+        "High complexity and implementation effort",
+        "Unpredictable execution time",
+        "Debugging multi-agent flows is challenging",
+        "May produce over-engineered solution for simple issue",
+        "Requires robust orchestration infrastructure"
       ],
       "risks": [
-        "Postpones necessary refactoring - mitigate with tech debt budget",
-        "Observability gaps in async flows - mitigate with trace context propagation"
+        "Agent loops may not converge",
+        "Token costs could be significant",
+        "Non-deterministic outputs",
+        "Orchestration bugs could block delivery"
       ],
       "implementation_plan": [
-        "Add trace context propagation through webhook → router → agents",
-        "Implement structured logging with correlation IDs",
-        "Add SLO-based alerts (latency, error rate, queue depth)",
-        "Create runbooks for top 5 failure scenarios",
-        "Add health check endpoints for all components",
-        "Document operational procedures in docs/operations.md",
-        "Load test current architecture to establish baselines"
+        "Define feature specification as agent task",
+        "Configure multi-agent workflow (Architect→Coder→Reviewer→Security)",
+        "Implement orchestration loop with convergence criteria",
+        "Add human-in-the-loop checkpoints",
+        "Build result synthesis and validation",
+        "Create monitoring for agent interactions",
+        "Test with sample issues"
+      ],
+      "estimated_effort": "large",
+      "required_skills": [
+        "LangGraph/orchestration",
+        "Multi-agent systems",
+        "Prompt engineering",
+        "Observability/tracing",
+        "Async Python patterns"
+      ],
+      "affected_files": [
+        "src/orchestra/router.py",
+        "src/orchestra/agents/",
+        "src/orchestra/state/",
+        "src/orchestra/proposer.py",
+        "src/orchestra/executor.py"
+      ],
+      "confidence": 0.6
+    },
+    {
+      "title": "Configuration-Driven Feature Toggle (Pragmatic)",
+      "description": "Implement the feature behind a feature flag with configuration-driven behavior. Allows gradual rollout, A/B testing, and instant rollback without code changes. Uses existing config system.",
+      "pros": [
+        "Safe rollout with instant rollback capability",
+        "Enables canary deployments",
+        "Configuration changes don't require redeployment",
+        "Supports environment-specific behavior",
+        "Leverages existing Pydantic Settings infrastructure"
+      ],
+      "cons": [
+        "Adds configuration complexity",
+        "Feature flag debt if not cleaned up",
+        "Testing requires multiple config combinations",
+        "Runtime branching can hide bugs"
+      ],
+      "risks": [
+        "Feature flag proliferation if not managed",
+        "Configuration drift between environments"
+      ],
+      "implementation_plan": [
+        "Add feature flag to src/config.py",
+        "Implement feature with flag guards",
+        "Create default configuration values",
+        "Add configuration documentation",
+        "Write tests for both enabled/disabled states",
+        "Plan flag removal timeline"
       ],
       "estimated_effort": "small",
       "required_skills": [
-        "OpenTelemetry instrumentation",
-        "Prometheus alerting rules",
-        "Grafana dashboard design",
-        "Incident response procedures"
+        "Pydantic Settings",
+        "Feature flag patterns",
+        "Configuration management"
       ],
       "affected_files": [
-        "src/observability/tracing.py",
-        "src/observability/logging.py",
-        "src/observability/metrics.py",
-        "src/main.py",
-        "src/webhook/handler.py",
-        "src/orchestra/router.py"
+        "src/config.py",
+        "src/orchestra/agents/coder.py",
+        "tests/"
       ],
-      "confidence": 0.95
+      "confidence": 0.85
     }
   ]
 }

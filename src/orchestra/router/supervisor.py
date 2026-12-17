@@ -5,7 +5,7 @@ Coordinates the execution of specialized AI agents for code analysis and generat
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from langgraph.graph import END, StateGraph
@@ -202,7 +202,7 @@ class MultiAgentSupervisor:
             content=content,
         )
         state.thinking_logs.append(entry)
-        state.updated_at = datetime.utcnow()
+        state.updated_at = datetime.now(UTC)
 
     def _extract_repo_info(self, payload: AnyPayload | None) -> dict[str, Any]:
         """Extract repository information from payload.
@@ -534,11 +534,12 @@ class MultiAgentSupervisor:
         if state.human_selection is None:
             return "error"
 
-        if state.human_selection.get("action") == "execute":
+        action = state.human_selection.get("action")
+        if action in ("execute", "choose", "dry-run"):
             return "execute"
-        elif state.human_selection.get("action") == "refine":
+        elif action == "refine":
             return "refine"
-        elif state.human_selection.get("action") == "abort":
+        elif action == "abort":
             return "abort"
 
         return "error"
@@ -558,7 +559,14 @@ class MultiAgentSupervisor:
             logger.error("No human selection found")
             return state
 
-        selected_proposal = state.proposals[state.human_selection["index"]]
+        index = state.human_selection.get("index")
+        if not isinstance(index, int) or index < 0 or index >= len(state.proposals):
+            logger.error("Invalid proposal index", index=index, count=len(state.proposals))
+            state.error = f"Invalid proposal index {index} (have {len(state.proposals)} proposals)"
+            state.status = "error"
+            return state
+
+        selected_proposal = state.proposals[index]
         state.selected_proposal = selected_proposal
         state.status = "executing"
 

@@ -32,9 +32,8 @@ from src.webhook.models import (
 
 logger = get_logger(__name__)
 
-# Constants for signature preview length in debug logs
+# Signature preview length for warning logs on mismatch
 SIGNATURE_PREVIEW_SHORT = 16
-SIGNATURE_PREVIEW_LONG = 32
 
 router = APIRouter()
 
@@ -87,31 +86,19 @@ async def verify_webhook_signature(
         hashlib.sha256,
     ).hexdigest()
 
-    # Debug logging for signature verification failures
-    logger.info(
+    # Log only non-sensitive metadata. Never log the expected HMAC or the
+    # request body: either would let an attacker derive a valid signature.
+    logger.debug(
         "Webhook signature verification",
-        received_signature=signature[:SIGNATURE_PREVIEW_SHORT] + "..."
-        if len(signature) > SIGNATURE_PREVIEW_SHORT
-        else signature,
-        expected_signature=expected_signature[:SIGNATURE_PREVIEW_SHORT] + "..."
-        if len(expected_signature) > SIGNATURE_PREVIEW_SHORT
-        else expected_signature,
         body_length=len(body),
-        body_preview=body[:100].decode("utf-8", errors="replace") if body else "empty",
         secret_configured=bool(settings.GITEA_WEBHOOK_SECRET),
-        secret_length=len(settings.GITEA_WEBHOOK_SECRET) if settings.GITEA_WEBHOOK_SECRET else 0,
     )
 
     # Constant-time comparison
     if not hmac.compare_digest(signature, expected_signature):
         logger.warning(
             "Invalid webhook signature - mismatch",
-            received=signature[:SIGNATURE_PREVIEW_LONG] + "..."
-            if len(signature) > SIGNATURE_PREVIEW_LONG
-            else signature,
-            expected=expected_signature[:SIGNATURE_PREVIEW_LONG] + "..."
-            if len(expected_signature) > SIGNATURE_PREVIEW_LONG
-            else expected_signature,
+            received=signature[:SIGNATURE_PREVIEW_SHORT],
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -298,8 +285,12 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     - /choose <n>           -> select proposal n (1-based, as displayed to user)
     - /choose <n> dry-run   -> select proposal n with dry-run
     - /choose <n> execute   -> select proposal n with execute
+    - /choose <n> dryrun    -> select proposal n with dry-run (no hyphen alias)
     - /execute <n>          -> execute proposal n
+    - /execute <n> dry-run  -> execute proposal n with dry-run
+    - /execute <n> dryrun   -> execute proposal n with dry-run (no hyphen alias)
     - /dry-run <n>          -> dry-run proposal n
+    - /dry-run <n> dryrun   -> dry-run proposal n (redundant but accepted)
     - /abort                -> abort orchestration
     - /refine <text>        -> refine with feedback
     """
@@ -318,26 +309,49 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
         feedback = parts[1] if len(parts) > 1 else ""
         result = {"action": "refine", "index": None, "dry_run": False, "feedback": feedback}
 
-    # /choose <n> [dry-run|execute] - convert 1-based user input to 0-based internal
-    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command, re.IGNORECASE)
+    # /choose <n> [dry-run|execute|dryrun]
+    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute|dryrun))?$", command)
     if match and result is None:
-        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
+        index = int(match.group(1)) - 1  # UI is 1-based; graph is 0-based
+        if index < 0:
+            return None
         option = match.group(2) or "execute"
-        result = {"action": "choose", "index": index, "dry_run": option == "dry-run"}
+        result = {"action": "choose", "index": index, "dry_run": option in ("dry-run", "dryrun")}
 
-    # /execute <n> - convert 1-based user input to 0-based internal
-    match = re.match(r"^/execute\s+(\d+)$", command, re.IGNORECASE)
+    # /execute <n> [dry-run|dryrun]
+    match = re.match(r"^/execute\s+(\d+)(?:\s+(dry-run|dryrun))?$", command)
     if match and result is None:
-        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
-        result = {"action": "execute", "index": index, "dry_run": False}
+        index = int(match.group(1)) - 1  # UI is 1-based; graph is 0-based
+        if index < 0:
+            return None
+        option = match.group(2)
+        result = {"action": "execute", "index": index, "dry_run": option in ("dry-run", "dryrun")}
 
     # /dry-run <n> - convert 1-based user input to 0-based internal
     match = re.match(r"^/dry-run\s+(\d+)$", command, re.IGNORECASE)
     if match and result is None:
-        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
+        index = int(match.group(1)) - 1  # UI is 1-based; graph is 0-based
+        if index < 0:
+            return None
         result = {"action": "dry-run", "index": index, "dry_run": True}
 
     return result
+
+
+def _get_state_identifier(payload: AnyPayload) -> str | None:
+    """Build the "owner/repo/type/number" identifier the resume endpoint expects.
+
+    Returns None when the payload has no issue/PR reference.
+    """
+    owner, repo, number = (
+        extract_repo_info(payload)
+        if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload)
+        else (None, None, None)
+    )
+    if not owner or not repo or number is None:
+        return None
+    ref_type = "pr" if isinstance(payload, PullRequestCommentPayload) else "issue"
+    return f"{owner}/{repo}/{ref_type}/{number}"
 
 
 async def _resume_orchestration(
@@ -347,19 +361,21 @@ async def _resume_orchestration(
 ) -> dict[str, str | bool | None]:
     """Resume orchestration with human selection.
 
-    Uses the payload to derive a stable thread_id (issue/PR number)
-    instead of the delivery_id which changes per webhook.
-
-    Always returns 202 Accepted to avoid Gitea retry storms.
-    Errors are logged and included in the response body.
+    Uses the payload to derive the state identifier the resume endpoint expects
+    ("owner/repo/type/number") instead of the ephemeral webhook delivery_id.
     """
-    from src.orchestra.webhook_processor import _get_thread_id  # noqa: PLC0415
-
-    thread_id = _get_thread_id(payload)
+    identifier = _get_state_identifier(payload)
+    if identifier is None:
+        return {
+            "status": "error",
+            "delivery_id": None,
+            "trigger": selection["action"],
+            "note": "Cannot resume: payload has no issue/PR reference",
+        }
 
     try:
         request = HumanSelectionRequest(
-            delivery_id=thread_id,  # Use thread_id as delivery_id for the endpoint
+            delivery_id=identifier,
             action=selection["action"],
             index=selection.get("index"),
             dry_run=selection.get("dry_run", False),
@@ -369,7 +385,7 @@ async def _resume_orchestration(
         result = await resume_human_selection(request)
         return {
             "status": "accepted",
-            "delivery_id": thread_id,
+            "delivery_id": identifier,
             "trigger": selection["action"],
             "note": f"Orchestration resumed: {result}",
         }
@@ -386,8 +402,8 @@ async def _resume_orchestration(
         logger.exception("Failed to resume orchestration", error=str(e))
         return {
             "status": "error",
-            "delivery_id": thread_id,
-            "trigger": selection.get("action", "unknown"),
+            "delivery_id": identifier,
+            "trigger": selection["action"],
             "note": f"Failed to resume: {e}",
         }
 
@@ -402,6 +418,8 @@ async def _handle_selection_command(
 
     Returns a response dict if the command was handled, None otherwise.
     """
+    if trigger_command is None:
+        return None
     # Check if it's a selection command
     selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
     if not any(trigger_command.startswith(cmd) for cmd in selection_commands):
@@ -502,7 +520,22 @@ async def handle_webhook(
         # Extract lock key (owner, repo, issue_number) from payload
         owner, repo, issue_number = extract_repo_info(payload)
 
-    # Try to acquire deduplication lock
+    # Handle human selection commands FIRST - these should bypass the lock
+    # because they are resuming an existing orchestration, not starting a new one.
+    selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
+    is_selection_command = trigger_command is not None and any(
+        trigger_command.startswith(cmd) for cmd in selection_commands
+    )
+
+    if is_selection_command:
+        # Human selection commands don't need the lock - they resume existing orchestrations
+        assert trigger_command is not None  # Type narrowing for mypy
+        result = await _handle_selection_command(trigger_command, payload, delivery_id, event_type)
+        if result is not None:
+            return result
+        # If selection command couldn't be handled, fall through to normal processing
+
+    # Try to acquire deduplication lock for NEW orchestrations only
     lock = None
     if owner and repo and issue_number is not None:
         lock = await lock_registry.acquire(owner, repo, issue_number)
@@ -531,26 +564,8 @@ async def handle_webhook(
     background_tasks.add_task(_process_webhook_background, task_params)
     logger.info("Webhook queued for background processing", delivery_id=delivery_id)
 
-    # Handle human selection commands
-    if trigger_command is not None:
-        result = await _handle_selection_command(trigger_command, payload, delivery_id, event_type)
-        if result is not None:
-            return result
-
-    # Process the webhook event asynchronously
-    # In production, this would be queued to a background worker
-    try:
-        await process_webhook_event(
-            event_type=event_type,
-            payload=payload,
-            trigger_command=trigger_command,
-            delivery_id=delivery_id,
-        )
-    except Exception as e:
-        logger.exception("Failed to process webhook event", error=str(e))
-        # Don't raise - we already returned 202
-        # In production, this would go to a dead letter queue
-
+    # New orchestrations are processed by the background task queued above;
+    # do not also run process_webhook_event inline or the graph runs twice.
     return {
         "status": "accepted",
         "event_type": event_type,

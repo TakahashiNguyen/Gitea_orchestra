@@ -6,7 +6,7 @@ from webhook event through agent analysis to execution.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
@@ -28,7 +28,7 @@ class ThinkingLogEntry(BaseModel):
         content: The log content (thinking, tool call, output, etc.).
     """
 
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     agent_role: AgentRole | None = None
     phase: str  # "thinking", "tool_use", "output", "error"
     content: str
@@ -178,8 +178,8 @@ class OrchestraState(BaseModel):
     error: Annotated[str | None, _merge_str] = None
 
     # Metadata - use merge functions
-    created_at: Annotated[datetime, _merge_str] = Field(default_factory=datetime.utcnow)
-    updated_at: Annotated[datetime, _merge_str] = Field(default_factory=datetime.utcnow)
+    created_at: Annotated[datetime, _merge_str] = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: Annotated[datetime, _merge_str] = Field(default_factory=lambda: datetime.now(UTC))
     metadata: Annotated[dict[str, Any], _merge_dict] = Field(default_factory=dict)
 
     # Real-time status and logging - use merge functions for list updates
