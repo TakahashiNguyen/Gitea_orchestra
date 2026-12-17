@@ -267,6 +267,24 @@ jobs:
         run: |
           # src/config.py validates Settings on import, so the bare container needs placeholder envs
           docker run --rm \
+            -e GITEA_URL=http://gitea:3000 \
+            -e GITEA_RUNNER_TOKEN=test-runner-token-16-chars \
+            -e GITEA_WEBHOOK_SECRET=test-webhook-secret-32-chars-long \
+            -e ANTHROPIC_AUTH_TOKEN=test-auth-token \
+            -e ANTHROPIC_BASE_URL=http://localhost:3456 \
+            -e CLAUDE_MODEL=claude-sonnet-5-5 \
+            -e REDIS_URL=redis://redis:6379/0 \
+            -e RUNNER_HOST=0.0.0.0 \
+            -e RUNNER_PORT=5678 \
+            -e LOG_LEVEL=INFO \
+            -e SANDBOX_RUNTIME=runsc \
+            -e SANDBOX_WORKSPACE=/workspace \
+            -e SANDBOX_TIMEOUT=300 \
+            -e SANDBOX_MEMORY=512M \
+            -e SANDBOX_CPUS=1.0 \
+            -e LOG_FORMAT=json \
+            -e OTEL_ENABLED=false \
+            -e LLM_MOCK=true \
             ai-orchestra-runner:test python -c "import src.main; print('Import successful')"
 
   docker-compose:
@@ -472,8 +490,8 @@ jobs:
       - name: Register webhook for demo repo
         run: |
           echo "=== Registering webhook for demo repo ==="
-          # Use the internal network URL for Gitea to reach the runner
-          WEBHOOK_URL="http://ai-orchestra-runner:8080/webhook/"
+          # Use the internal network URL for Gitea to reach the runner (port 5678)
+          WEBHOOK_URL="http://ai-orchestra-runner:5678/webhook/"
           docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data="{\"type\":\"gitea\",\"config\":{\"url\":\"${WEBHOOK_URL}\",\"content_type\":\"json\",\"secret\":\"test-webhook-secret-32-chars-long\"},\"events\":[\"issue_comment\",\"pull_request_comment\",\"issues\",\"pull_request\"],\"active\":true}" --header="Content-Type: application/json" http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null || true
           echo "Waiting 3s for webhook registration..."
           sleep 3
@@ -507,17 +525,17 @@ jobs:
           docker compose -p gitea_orchestra_e2e logs gitea --tail 200 | grep -i -E "queue|worker|webhook" || true
           echo ""
           echo "=== Checking runner health and logs ==="
-          docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner curl -sf http://localhost:8080/healthz || true
+          docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner curl -sf http://localhost:5678/healthz || true
           docker compose -p gitea_orchestra_e2e logs ai-orchestra-runner --tail 50
           echo ""
           echo "=== Checking runner environment variables ==="
           docker compose -p gitea_orchestra_e2e exec ai-orchestra-runner env | grep -E "GITEA|WEBHOOK|LLM" || true
           echo ""
           echo "=== Testing direct webhook POST from Gitea to Runner ==="
-          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data='{"test": "manual"}' --header="Content-Type: application/json" --header="X-Gitea-Event: issue_comment" --header="X-Gitea-Signature: sha256=invalid" http://ai-orchestra-runner:8080/webhook/ 2>&1 || true
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --post-data='{"test": "manual"}' --header="Content-Type: application/json" --header="X-Gitea-Event: issue_comment" --header="X-Gitea-Signature: sha256=invalid" http://ai-orchestra-runner:5678/webhook/ 2>&1 || true
           echo ""
           echo "=== Testing webhook test endpoint ==="
-          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://ai-orchestra-runner:8080/webhook/test 2>&1 || true
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://ai-orchestra-runner:5678/webhook/test 2>&1 || true
           echo ""
           echo "=== Computing expected signature for test payload ==="
           echo '{"test": "manual"}' | python3 -c "import sys, hmac, hashlib; secret='test-webhook-secret-32-chars-long'; body=sys.stdin.read().encode(); sig=hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(); print('Expected signature:', sig)"
@@ -527,7 +545,7 @@ jobs:
           echo "=== Checking Gitea logs for queue worker startup ==="
           docker compose -p gitea_orchestra_e2e logs gitea --tail 100 | grep -i -E "queue|worker|webhook" || true
           echo "=== Testing internal connectivity from Gitea to Runner ==="
-          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --timeout=10 http://ai-orchestra-runner:8080/healthz || true
+          docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- --timeout=10 http://ai-orchestra-runner:5678/healthz || true
           echo "=== Checking webhook delivery history (if any) ==="
           # Get webhook ID first
           HOOK_ID=$(docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks 2>/dev/null | python3 -c "import sys,json; data=json.load(sys.stdin); ids=[h['id'] for h in data if 'orchestra' in h.get('config',{}).get('url','') or 'webhook' in h.get('config',{}).get('url','') or 'ai-orchestra-runner' in h.get('config',{}).get('url','')]; print(ids[0] if ids else '')" 2>/dev/null || echo "")
