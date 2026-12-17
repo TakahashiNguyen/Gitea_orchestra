@@ -27,6 +27,7 @@ class TestConfig:
                 "GITEA_WEBHOOK_SECRET": "test-webhook-secret-32-chars-long",
                 "ANTHROPIC_API_KEY": "sk-ant-test-key-12345678901234567890",
                 "LOG_LEVEL": "DEBUG",
+                "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
             },
         ):
             self._reload_config()
@@ -70,8 +71,8 @@ class TestConfig:
             assert settings.GITEA_ADMIN_USER == "gitea_admin"
             assert settings.GITEA_ADMIN_PASSWORD == "gitea_admin_password"
 
-    def test_settings_runner_token_and_gitea_token_separate(self):
-        """Test that GITEA_RUNNER_TOKEN and GITEA_TOKEN work with validation alias."""
+    def test_settings_runner_token(self):
+        """Test that GITEA_RUNNER_TOKEN works."""
         with patch.dict(
             os.environ,
             {
@@ -84,10 +85,7 @@ class TestConfig:
             self._reload_config()
             from src.config import settings
 
-            # GITEA_TOKEN uses GITEA_RUNNER_TOKEN as validation_alias
-            # so setting GITEA_RUNNER_TOKEN affects both fields
             assert settings.GITEA_RUNNER_TOKEN == "runner-token-16-chars"
-            assert settings.GITEA_TOKEN == "runner-token-16-chars"
 
     def test_settings_missing_required(self):
         """Test that settings load with code defaults when env vars are absent."""

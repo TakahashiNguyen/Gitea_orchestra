@@ -117,7 +117,7 @@ class TestGetAuthenticatedCloneUrl:
         payload = MagicMock()
         payload.repository.clone_url = "https://gitea/testuser/test-repo.git"
         with (
-            patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", "test-token"),
+            patch("src.orchestra.sandbox.executor.settings.GITEA_RUNNER_TOKEN", "test-token"),
             patch("src.orchestra.sandbox.executor.settings.GITEA_URL", "http://gitea:3000"),
         ):
             url = executor._get_authenticated_clone_url(payload)
