@@ -7,7 +7,7 @@ on:
     branches: [main, develop]
 
 env:
-  PYTHON_VERSION: "3.12"
+  PYTHON_VERSION: "3.13"
   POETRY_VERSION: "1.8.2"
   # Runner's git client must match the Gitea server's object format (sha256);
   # without this every checkout fails with "mismatched algorithms: client sha1; server sha256"
@@ -427,20 +427,25 @@ jobs:
           echo "Waiting for services to become healthy..."
           for i in {1..30}; do
             if docker compose -p gitea_orchestra_e2e ps --format json 2>/dev/null | python3 -c "
-import sys, json
-healthy = total = 0
-for line in sys.stdin:
-    line = line.strip()
-    if not line: continue
-    try:
-        svc = json.loads(line)
-        if svc.get('Service') in ('gitea', 'redis'):
-            total += 1
-            if svc.get('Health') in ('healthy', ''):
-                healthy += 1
-    except: pass
-sys.exit(0 if healthy == total == 2 else 1)
-"; then
+          import json
+          import sys
+
+          healthy = 0
+          total = 0
+          for line in sys.stdin:
+              line = line.strip()
+              if not line:
+                  continue
+              try:
+                  svc = json.loads(line)
+              except json.JSONDecodeError:
+                  continue
+              if svc.get('Service') in ('gitea', 'redis'):
+                  total += 1
+                  if svc.get('Health') in ('healthy', ''):
+                      healthy += 1
+          sys.exit(0 if healthy == total == 2 else 1)
+          "; then
               echo "All services healthy!"
               break
             fi
@@ -490,19 +495,6 @@ sys.exit(0 if healthy == total == 2 else 1)
           sleep 3
           echo "=== Verifying webhook registration ==="
           docker compose -p gitea_orchestra_e2e exec gitea wget -q -O- http://gitea_admin:admin123@localhost:3000/api/v1/repos/gitea_admin/ai-orchestra-demo/hooks
-
-      - name: Wait for Gitea queue workers to be ready
-        run: |
-          echo "Waiting for Gitea queue workers to start processing..."
-          # Wait for queue workers to start (Gitea logs show "Starting queue worker")
-          for i in {1..30}; do
-            if docker compose -p gitea_orchestra_e2e logs gitea --tail 200 2>/dev/null | grep -q "Starting queue worker"; then
-              echo "Queue workers detected starting!"
-              break
-            fi
-            echo "Check $i/30: Waiting for queue workers..."
-            sleep 2
-          done
 
       - name: Verify webhook and runner health
         run: |

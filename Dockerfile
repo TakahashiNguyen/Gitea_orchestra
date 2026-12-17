@@ -1,6 +1,6 @@
 # AI Orchestra Runner - Multi-Agent AI Orchestration Service
 # Build stage
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 
 # Install system dependencies for building
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -17,7 +17,7 @@ COPY src/ ./src/
 RUN pip install --no-cache-dir --user .
 
 # Runtime stage
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 # Install runtime dependencies including gVisor (runsc) and Node.js (for Claude Code CLI)
 RUN apt-get update && apt-get install -y --no-install-recommends \

@@ -69,7 +69,17 @@ def wait_for_services(project_name: str, timeout: int = 300) -> bool:
     start = time.time()
     while time.time() - start < timeout:
         result = run_command(
-            ["docker", "compose", "-f", str(COMPOSE_FILE), "-p", project_name, "ps", "--format", "json"],
+            [
+                "docker",
+                "compose",
+                "-f",
+                str(COMPOSE_FILE),
+                "-p",
+                project_name,
+                "ps",
+                "--format",
+                "json",
+            ],
             PROJECT_ROOT,
         )
         if result.returncode == 0 and result.stdout.strip():
@@ -114,7 +124,17 @@ def get_service_urls(project_name: str) -> tuple[str, str]:
 
     # Get Runner port mapping
     result = run_command(
-        ["docker", "compose", "-f", str(COMPOSE_FILE), "-p", project_name, "port", "ai-orchestra-runner", "5647"],
+        [
+            "docker",
+            "compose",
+            "-f",
+            str(COMPOSE_FILE),
+            "-p",
+            project_name,
+            "port",
+            "ai-orchestra-runner",
+            "5678",
+        ],
         PROJECT_ROOT,
     )
     if result.returncode == 0 and result.stdout.strip():
@@ -122,7 +142,7 @@ def get_service_urls(project_name: str) -> tuple[str, str]:
         runner_url = f"http://localhost:{host_port}"
     else:
         # Fallback to default
-        runner_url = "http://localhost:5647"
+        runner_url = "http://localhost:5678"
 
     return gitea_url, runner_url
 
@@ -135,12 +155,29 @@ def teardown_project(project_name: str) -> None:
     """
     print(f"Tearing down project '{project_name}'...")
     run_command(
-        ["docker", "compose", "-f", str(COMPOSE_FILE), "-p", project_name, "down", "-v", "--remove-orphans"],
+        [
+            "docker",
+            "compose",
+            "-f",
+            str(COMPOSE_FILE),
+            "-p",
+            project_name,
+            "down",
+            "-v",
+            "--remove-orphans",
+        ],
         PROJECT_ROOT,
     )
     # Clean up any leftover volumes
     result = run_command(
-        ["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project_name}"],
+        [
+            "docker",
+            "volume",
+            "ls",
+            "-q",
+            "--filter",
+            f"label=com.docker.compose.project={project_name}",
+        ],
         PROJECT_ROOT,
     )
     if result.returncode == 0 and result.stdout.strip():
@@ -197,10 +234,16 @@ def run_e2e_tests(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run e2e tests in isolated docker compose project")
     parser.add_argument("--project-name", help="Explicit project name (default: random)")
-    parser.add_argument("--keep-on-failure", action="store_true", help="Don't tear down on test failure")
-    parser.add_argument("--keep-always", action="store_true", help="Never tear down (for debugging)")
+    parser.add_argument(
+        "--keep-on-failure", action="store_true", help="Don't tear down on test failure"
+    )
+    parser.add_argument(
+        "--keep-always", action="store_true", help="Never tear down (for debugging)"
+    )
     parser.add_argument("-k", "--filter", help="pytest -k filter")
-    parser.add_argument("--timeout", type=int, default=300, help="Service startup timeout (seconds)")
+    parser.add_argument(
+        "--timeout", type=int, default=300, help="Service startup timeout (seconds)"
+    )
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="Extra pytest arguments")
     args = parser.parse_args()
 

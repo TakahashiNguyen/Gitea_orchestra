@@ -86,7 +86,7 @@ DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
 WEBHOOK_SECRET: Final[str] = os.getenv("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 RUNNER_TOKEN: Final[str] = os.getenv("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
 # Internal network URL for webhook registration (Gitea container -> Runner container)
-RUNNER_WEBHOOK_URL: Final[str] = "http://ai-orchestra-runner:8080"
+RUNNER_WEBHOOK_URL: Final[str] = "http://ai-orchestra-runner:5678"
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
@@ -153,7 +153,7 @@ def _resolve_runner_url() -> str:
         # Wait for runner container to be running and port to be assigned
         for _ in range(60):  # 60 seconds max wait (increased for CI)
             result = subprocess.run(
-                ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "8080"],
+                ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "5678"],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -165,7 +165,7 @@ def _resolve_runner_url() -> str:
             time.sleep(1)
         # Final attempt for error message
         result = subprocess.run(
-            ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "8080"],
+            ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "5678"],
             capture_output=True,
             text=True,
             check=False,
@@ -180,7 +180,7 @@ def _resolve_runner_url() -> str:
     # Local development fallback - use default compose project
     for _ in range(10):
         result = subprocess.run(
-            ["docker", "compose", "port", "ai-orchestra-runner", "8080"],
+            ["docker", "compose", "port", "ai-orchestra-runner", "5678"],
             capture_output=True,
             text=True,
             check=False,
@@ -190,7 +190,7 @@ def _resolve_runner_url() -> str:
             port = result.stdout.strip().split(":")[-1]
             return f"http://localhost:{port}"
         time.sleep(1)
-    return "http://localhost:5647"
+    return "http://localhost:5678"
 
 
 def _basic_auth_header() -> str:
@@ -302,9 +302,6 @@ def _ensure_services_healthy() -> None:
         time.sleep(5)
     else:
         pytest.fail("Services did not become healthy in time")
-    # Extra wait for runner health endpoint to be fully ready after container healthcheck
-    print("Services healthy, waiting for runner endpoint and queue workers...")
-    time.sleep(60)
 
 
 @pytest.fixture(scope="session")
