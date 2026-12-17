@@ -285,9 +285,12 @@ class SandboxExecutor:
         clone_parts = urlparse(clone_url)
         if not clone_parts.scheme or not clone_parts.netloc:
             return clone_url
-        # Only rewrite when the clone URL's scheme matches and it points at
-        # localhost (external) rather than the internal Docker hostname.
-        if clone_parts.scheme != internal_parts.scheme:
+        # Rewrite when the clone URL points to localhost (external) rather than
+        # the internal Docker hostname. Allow cross-scheme rewrites (e.g., external
+        # HTTPS to internal HTTP) when host is localhost/127.0.0.1.
+        clone_host = clone_parts.hostname or ""
+        is_localhost = clone_host in ("localhost", "127.0.0.1", "::1")
+        if not is_localhost and clone_parts.scheme != internal_parts.scheme:
             return clone_url
         # Preserve userinfo (e.g., oauth2:token@) from the clone URL
         if clone_parts.username and clone_parts.password:

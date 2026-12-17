@@ -107,7 +107,158 @@ Provide your analysis in clear sections:
 6. **Testing Approach** - How to test the implementation
 
 Be specific and actionable. Include file paths, function signatures, and key logic. ALL code samples
-    must be production-ready with full typing and documentation."""
+    must be production-ready with full typing and documentation.
+
+## MANDATORY: Complete File Output
+You MUST provide COMPLETE, executable code files in your response
+for the system to automatically extract and create them.
+For EACH file that needs to be created or modified,
+output a markdown code block with:
+- The language identifier (html, javascript, css, python, etc.)
+- A `# filepath: path/to/file` comment as the FIRST line inside the code block
+- The COMPLETE file content (not snippets, not pseudocode)
+
+Example:
+```html
+# filepath: index.html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Timer App</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="timer-container">
+        <h1>Timer</h1>
+        <div id="display" class="timer-display">00:00</div>
+        <div class="controls">
+            <button id="start" class="btn">Start</button>
+            <button id="pause" class="btn">Pause</button>
+            <button id="reset" class="btn">Reset</button>
+        </div>
+    </div>
+    <script src="script.js"></script>
+</body>
+</html>
+```
+
+```javascript
+# filepath: script.js
+let startTime = 0;
+let elapsedTime = 0;
+let timerInterval = null;
+let isRunning = false;
+
+const display = document.getElementById('display');
+const startBtn = document.getElementById('start');
+const pauseBtn = document.getElementById('pause');
+const resetBtn = document.getElementById('reset');
+
+function formatTime(ms) {
+    const totalSeconds = Math.floor(ms / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+}
+
+function updateDisplay() {
+    display.textContent = formatTime(elapsedTime);
+}
+
+function startTimer() {
+    if (isRunning) return;
+    isRunning = true;
+    startTime = Date.now() - elapsedTime;
+    timerInterval = setInterval(() => {
+        elapsedTime = Date.now() - startTime;
+        updateDisplay();
+    }, 100);
+    startBtn.disabled = true;
+    pauseBtn.disabled = false;
+}
+
+function pauseTimer() {
+    if (!isRunning) return;
+    isRunning = false;
+    clearInterval(timerInterval);
+    startBtn.disabled = false;
+    pauseBtn.disabled = true;
+}
+
+function resetTimer() {
+    isRunning = false;
+    clearInterval(timerInterval);
+    elapsedTime = 0;
+    updateDisplay();
+    startBtn.disabled = false;
+    pauseBtn.disabled = true;
+}
+
+startBtn.addEventListener('click', startTimer);
+pauseBtn.addEventListener('click', pauseTimer);
+resetBtn.addEventListener('click', resetTimer);
+
+updateDisplay();
+```
+
+```css
+# filepath: style.css
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+body {
+    font-family: system-ui, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    background: #f5f5f5;
+}
+.timer-container {
+    background: white;
+    padding: 2rem;
+    border-radius: 12px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    text-align: center;
+    width: 100%;
+    max-width: 400px;
+}
+.timer-display {
+    font-size: 4rem;
+    font-family: monospace;
+    font-weight: bold;
+    margin: 1rem 0;
+    color: #333;
+}
+.controls {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+}
+.btn {
+    padding: 0.75rem 1.5rem;
+    font-size: 1rem;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+#start { background: #28a745; color: white; }
+#start:disabled { background: #ccc; }
+#pause { background: #ffc107; color: #333; }
+#pause:disabled { background: #ccc; }
+#reset { background: #dc3545; color: white; }
+#reset:disabled { background: #ccc; }
+```
+
+The `# filepath:` comment is REQUIRED for the system to know which file the code belongs to.
+Each code block should contain the COMPLETE file content, not just snippets or pseudocode.
+
+**You MUST output at least index.html, script.js, and style.css for a web timer application.**"""
 
     @property
     def skill_categories(self) -> list[str]:

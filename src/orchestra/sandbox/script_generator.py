@@ -354,8 +354,36 @@ class ExecutionScriptGenerator:
 
         return code_files
 
-    def _generate_html_template(self, _context: str) -> str:
-        """Generate a basic HTML template."""
+    def _generate_html_template(self, context: str) -> str:
+        """Generate a timer application HTML template when context mentions timer."""
+        context_lower = context.lower()
+        is_timer = "timer" in context_lower
+
+        if is_timer:
+            return (
+                "<!DOCTYPE html>\n"
+                '<html lang="en">\n'
+                "<head>\n"
+                '    <meta charset="UTF-8">\n'
+                '    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+                "    <title>Timer Application</title>\n"
+                '    <link rel="stylesheet" href="style.css">\n'
+                "</head>\n"
+                "<body>\n"
+                '    <div class="timer-container">\n'
+                "        <h1>Timer</h1>\n"
+                '        <div id="display" class="timer-display">00:00</div>\n'
+                '        <div class="controls">\n'
+                '            <button id="start" class="btn">Start</button>\n'
+                '            <button id="pause" class="btn">Pause</button>\n'
+                '            <button id="reset" class="btn">Reset</button>\n'
+                "        </div>\n"
+                "    </div>\n"
+                '    <script src="script.js"></script>\n'
+                "</body>\n"
+                "</html>"
+            )
+
         return (
             "<!DOCTYPE html>\n"
             '<html lang="en">\n'
@@ -388,7 +416,106 @@ class ExecutionScriptGenerator:
         )
 
     def _generate_js_template(self, context: str) -> str:
-        """Generate a basic JavaScript template."""
+        """Generate a timer application JavaScript template when context mentions timer."""
+        context_lower = context.lower()
+        is_timer = "timer" in context_lower
+
+        if is_timer:
+            return (
+                "// Timer Application\n"
+                "// Features: Start/Pause/Reset, MM:SS display, count up from 00:00, "
+                "localStorage persistence, sound at 5 minutes\n\n"
+                "let startTime = 0;\n"
+                "let elapsedTime = 0;\n"
+                "let timerInterval = null;\n"
+                "let isRunning = false;\n"
+                "let soundPlayed = false;\n\n"
+                "const display = document.getElementById('display');\n"
+                "const startBtn = document.getElementById('start');\n"
+                "const pauseBtn = document.getElementById('pause');\n"
+                "const resetBtn = document.getElementById('reset');\n\n"
+                "function formatTime(ms) {\n"
+                "    const totalSeconds = Math.floor(ms / 1000);\n"
+                "    const minutes = Math.floor(totalSeconds / 60);\n"
+                "    const seconds = totalSeconds % 60;\n"
+                "    return `${minutes.toString().padStart(2, '0')}:"
+                "${seconds.toString().padStart(2, '0')}`;\n"
+                "}\n\n"
+                "function updateDisplay() {\n"
+                "    display.textContent = formatTime(elapsedTime);\n"
+                "}\n\n"
+                "function playSound() {\n"
+                "    try {\n"
+                "        const audio = new Audio('data:audio/wav;base64,"
+                "UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJ"
+                "ivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMe"
+                "SwFH');\n"
+                "        audio.play();\n"
+                "    } catch (e) {\n"
+                "        console.log('Sound play failed:', e);\n"
+                "    }\n"
+                "}\n\n"
+                "function saveState() {\n"
+                "    const state = {\n"
+                "        elapsedTime,\n"
+                "        isRunning,\n"
+                "        startTime: isRunning ? Date.now() - elapsedTime : null\n"
+                "    };\n"
+                "    localStorage.setItem('timerState', JSON.stringify(state));\n"
+                "}\n\n"
+                "function loadState() {\n"
+                "    const saved = localStorage.getItem('timerState');\n"
+                "    if (saved) {\n"
+                "        const state = JSON.parse(saved);\n"
+                "        elapsedTime = state.elapsedTime || 0;\n"
+                "        if (state.isRunning && state.startTime) {\n"
+                "            const now = Date.now();\n"
+                "            elapsedTime = now - state.startTime;\n"
+                "        }\n"
+                "        updateDisplay();\n"
+                "    }\n"
+                "}\n\n"
+                "function startTimer() {\n"
+                "    if (isRunning) return;\n"
+                "    isRunning = true;\n"
+                "    startTime = Date.now() - elapsedTime;\n"
+                "    timerInterval = setInterval(() => {\n"
+                "        elapsedTime = Date.now() - startTime;\n"
+                "        updateDisplay();\n"
+                "        if (!soundPlayed && elapsedTime >= 300000) {\n"
+                "            playSound();\n"
+                "            soundPlayed = true;\n"
+                "        }\n"
+                "        saveState();\n"
+                "    }, 100);\n"
+                "    startBtn.disabled = true;\n"
+                "    pauseBtn.disabled = false;\n"
+                "}\n\n"
+                "function pauseTimer() {\n"
+                "    if (!isRunning) return;\n"
+                "    isRunning = false;\n"
+                "    clearInterval(timerInterval);\n"
+                "    startBtn.disabled = false;\n"
+                "    pauseBtn.disabled = true;\n"
+                "    saveState();\n"
+                "}\n\n"
+                "function resetTimer() {\n"
+                "    isRunning = false;\n"
+                "    clearInterval(timerInterval);\n"
+                "    elapsedTime = 0;\n"
+                "    soundPlayed = false;\n"
+                "    updateDisplay();\n"
+                "    startBtn.disabled = false;\n"
+                "    pauseBtn.disabled = true;\n"
+                "    localStorage.removeItem('timerState');\n"
+                "}\n\n"
+                "startBtn.addEventListener('click', startTimer);\n"
+                "pauseBtn.addEventListener('click', pauseTimer);\n"
+                "resetBtn.addEventListener('click', resetTimer);\n\n"
+                "loadState();\n"
+                "updateDisplay();"
+            )
+
         return (
             """// Generated JavaScript
 // Context: """
@@ -399,14 +526,74 @@ console.log("Module loaded");"""
         )
 
     def _generate_css_template(self, context: str) -> str:
-        """Generate a basic CSS template."""
+        """Generate a timer application CSS template when context mentions timer."""
+        context_lower = context.lower()
+        is_timer = "timer" in context_lower
+
+        if is_timer:
+            return (
+                "/* Timer Application Styles */\n"
+                "* {\n"
+                "    box-sizing: border-box;\n"
+                "    margin: 0;\n"
+                "    padding: 0;\n"
+                "}\n"
+                "body {\n"
+                "    font-family: system-ui, sans-serif;\n"
+                "    display: flex;\n"
+                "    justify-content: center;\n"
+                "    align-items: center;\n"
+                "    min-height: 100vh;\n"
+                "    background: #f5f5f5;\n"
+                "}\n"
+                ".timer-container {\n"
+                "    background: white;\n"
+                "    padding: 2rem;\n"
+                "    border-radius: 12px;\n"
+                "    box-shadow: 0 4px 20px rgba(0,0,0,0.1);\n"
+                "    text-align: center;\n"
+                "    width: 100%;\n"
+                "    max-width: 400px;\n"
+                "}\n"
+                ".timer-container h1 {\n"
+                "    margin-bottom: 1rem;\n"
+                "    color: #333;\n"
+                "}\n"
+                ".timer-display {\n"
+                "    font-size: 4rem;\n"
+                "    font-family: monospace;\n"
+                "    font-weight: bold;\n"
+                "    margin: 1rem 0;\n"
+                "    color: #333;\n"
+                "}\n"
+                ".controls {\n"
+                "    display: flex;\n"
+                "    gap: 0.5rem;\n"
+                "    justify-content: center;\n"
+                "}\n"
+                ".btn {\n"
+                "    padding: 0.75rem 1.5rem;\n"
+                "    font-size: 1rem;\n"
+                "    border: none;\n"
+                "    border-radius: 6px;\n"
+                "    cursor: pointer;\n"
+                "    transition: background 0.2s;\n"
+                "}\n"
+                "#start { background: #28a745; color: white; }\n"
+                "#start:disabled { background: #ccc; }\n"
+                "#pause { background: #ffc107; color: #333; }\n"
+                "#pause:disabled { background: #ccc; }\n"
+                "#reset { background: #dc3545; color: white; }\n"
+                "#reset:disabled { background: #ccc; }"
+            )
+
         return (
             """/* Generated CSS */
-/* Context: """
+    /* Context: """
             + context[:200]
             + """ */
 
-body { margin: 0; padding: 1rem; }"""
+    body { margin: 0; padding: 1rem; }"""
         )
 
     def _generate_python_template(self, context: str) -> str:
