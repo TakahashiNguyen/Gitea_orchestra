@@ -7,7 +7,10 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING
+
+import structlog
 
 if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
@@ -15,6 +18,13 @@ if TYPE_CHECKING:
     from src.webhook.models import AnyPayload
 
 from src.observability.logging import get_logger
+from src.orchestra.router.supervisor import MultiAgentSupervisor
+from src.orchestra.state.serialization import (
+    MinimalOrchestraState,
+    decode_state_from_comment,
+    extract_state_marker,
+)
+from src.webhook.models import User
 
 # Minimum parts for /choose command (command + index)
 _MIN_CHOOSE_PARTS = 2
@@ -212,6 +222,28 @@ async def process_webhook_event(
     from src.orchestra.state.orchestra_state import OrchestraState  # noqa: PLC0415  # circular import avoidance
 
     supervisor = get_supervisor()
+    logger = get_logger(__name__)
+
+    # Extract repository and issue/PR info from payload
+    gitea_owner = ""
+    gitea_repo = ""
+    gitea_issue_number = 0
+    gitea_pr_number = 0
+
+    if hasattr(payload, "repository") and payload.repository:
+        repo_owner = payload.repository.owner
+        if isinstance(repo_owner, User):
+            gitea_owner = repo_owner.login
+        elif repo_owner:
+            gitea_owner = str(repo_owner)
+        gitea_repo = payload.repository.name or ""
+
+    if event_type in ["issue_comment", "issues"] and hasattr(payload, "issue") and payload.issue:
+        gitea_issue_number = payload.issue.number
+    elif event_type in ["pull_request_comment", "pull_request"] and hasattr(payload, "pull_request") and payload.pull_request:
+        gitea_pr_number = payload.pull_request.number
+
+    thread_id = _get_thread_id(payload)
 
     # Handle resume commands (/choose, /execute, /dry-run, /refine, /abort) -
     # find existing orchestration from comments

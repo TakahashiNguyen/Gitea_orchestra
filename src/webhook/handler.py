@@ -394,7 +394,7 @@ async def _resume_orchestration(
         logger.warning("HTTP error resuming orchestration", error=str(e), status_code=e.status_code)
         return {
             "status": "error",
-            "delivery_id": thread_id,
+            "delivery_id": identifier,
             "trigger": selection.get("action", "unknown"),
             "note": f"Failed to resume: {e.detail}",
         }
