@@ -299,7 +299,7 @@ class SandboxExecutor:
 
         # Insert token into URL
         if clone_url.startswith("https://"):
-            token = settings.GITEA_TOKEN
+            token = settings.GITEA_RUNNER_TOKEN
             clone_url = clone_url.replace("https://", f"https://oauth2:{token}@")
         return self._rewrite_clone_url(clone_url)
 

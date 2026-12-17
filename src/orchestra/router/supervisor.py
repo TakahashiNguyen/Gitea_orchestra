@@ -5,6 +5,7 @@ Coordinates the execution of specialized AI agents for code analysis and generat
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -215,12 +216,7 @@ class MultiAgentSupervisor:
         """
         if payload and hasattr(payload, "repository") and payload.repository:
             repo = payload.repository
-            if isinstance(repo.owner, User):
-                owner = repo.owner.login
-            elif repo.owner:
-                owner = str(repo.owner)
-            else:
-                owner = ""
+            owner = self._get_owner_login(repo.owner) if repo.owner else ""
             clone_url = str(repo.clone_url) if repo.clone_url else ""
             return {
                 "owner": owner,
@@ -266,6 +262,37 @@ class MultiAgentSupervisor:
             }
         return {}
 
+    def _get_owner_login(self, owner: User | str | dict[str, Any]) -> str:
+        """Extract login from repository owner which can be User, string, or dict.
+
+        Args:
+            owner: Repository owner from payload (User object, login string, or dict).
+
+        Returns:
+            Owner login string.
+
+        Raises:
+            ValueError: If owner cannot be resolved to a valid login string.
+        """
+        if isinstance(owner, str):
+            if not owner:
+                msg = "Owner login string is empty"
+                raise ValueError(msg)
+            return owner
+        if isinstance(owner, dict):
+            login = owner.get("login")
+            if not login:
+                # Try alternative keys that Gitea might use
+                login = owner.get("username") or owner.get("name")
+            if not login:
+                msg = f"Owner dict missing 'login' key (also checked 'username', 'name'): {owner}"
+                raise ValueError(msg)
+            return str(login)
+        if not hasattr(owner, "login") or not owner.login:
+            msg = "Owner object missing 'login' attribute"
+            raise ValueError(msg)
+        return str(owner.login)
+
     def _determine_agents(self, trigger: str | None) -> list[AgentRole]:
         """Determine which agents to invoke based on trigger command.
 
@@ -279,6 +306,22 @@ class MultiAgentSupervisor:
             return [AgentRole.ARCHITECT]
 
         trigger_lower = trigger.lower()
+
+        # Multi-agent triggers (full pipeline) - check these FIRST
+        multi_triggers = ["@ai-orchestra", "@orchestra", "/orchestra", "/propose", "/ai propose"]
+        # Use word boundary to avoid substring matches (e.g. "/design" in "/design-review")
+        for t in multi_triggers:
+            if t in trigger_lower:
+                # Ensure it's a whole word match (space, newline, or end of string)
+                pattern = rf"(^|\s){re.escape(t)}(\s|$)"
+                if re.search(pattern, trigger_lower):
+                    return [
+                        AgentRole.ARCHITECT,
+                        AgentRole.CODER,
+                        AgentRole.REVIEWER,
+                        AgentRole.SECURITY,
+                        AgentRole.DEVOPS,
+                    ]
 
         # Single agent triggers mapping
         single_agent_triggers: dict[str, AgentRole] = {
@@ -298,24 +341,19 @@ class MultiAgentSupervisor:
             "/help": AgentRole.TEAM_LEAD,
             "/ask": AgentRole.TEAM_LEAD,
             "/question": AgentRole.TEAM_LEAD,
-            "/hello_world": AgentRole.ARCHITECT,  # Simple test trigger
-            "/hello": AgentRole.ARCHITECT,  # Simple test trigger
         }
 
         for trigger_key, role in single_agent_triggers.items():
-            if trigger_key in trigger_lower:
+            # Use word boundary matching to avoid substring issues
+            pattern = rf"(^|\s){re.escape(trigger_key)}(\s|$)"
+            if re.search(pattern, trigger_lower):
                 return [role]
 
-        # Multi-agent triggers (full pipeline)
-        multi_triggers = ["@ai-orchestra", "@orchestra", "/orchestra", "/propose", "/ai propose"]
-        if any(t in trigger_lower for t in multi_triggers):
-            return [
-                AgentRole.ARCHITECT,
-                AgentRole.CODER,
-                AgentRole.REVIEWER,
-                AgentRole.SECURITY,
-                AgentRole.DEVOPS,
-            ]
+        # Human selection triggers (/choose, /execute, /dry-run, /abort, /refine)
+        selection_triggers = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
+        if any(trigger_lower.startswith(t) for t in selection_triggers):
+            # Return empty list - these are handled by the resume endpoint, not new agent runs
+            return []
 
         # Default to architect for analysis
         return [AgentRole.ARCHITECT]

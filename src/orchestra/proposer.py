@@ -292,7 +292,7 @@ Return ONLY valid JSON matching the specified format."""
             async for chunk in run_claude_sdk(
                 prompt=prompt,
                 options=ClaudeSDKOptions(
-                    model=settings.ANTHROPIC_MODEL,
+                    model=settings.CLAUDE_MODEL,
                     anthropic_base_url=settings.ANTHROPIC_BASE_URL,
                     api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
                     allowed_tools=["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Task"],

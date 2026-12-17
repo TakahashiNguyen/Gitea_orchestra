@@ -85,7 +85,7 @@ create_initial_repo() {
 register_webhook() {
     local admin_user="${GITEA_ADMIN_USER:-admin}"
     local repo_name="${GITEA_INITIAL_REPO:-ai-orchestra-demo}"
-    local webhook_url="${RUNNER_WEBHOOK_URL:-http://ai-orchestra-runner:8080/webhook}"
+    local webhook_url="${RUNNER_WEBHOOK_URL:-http://ai-orchestra-runner:5678/webhook}"
     local webhook_secret="${GITEA_WEBHOOK_SECRET}"
 
     if [ -z "$webhook_secret" ]; then

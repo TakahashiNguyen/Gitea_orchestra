@@ -117,7 +117,7 @@ class TestGetAuthenticatedCloneUrl:
         payload = MagicMock()
         payload.repository.clone_url = "https://gitea/testuser/test-repo.git"
         with (
-            patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", "test-token"),
+            patch("src.orchestra.sandbox.executor.settings.GITEA_RUNNER_TOKEN", "test-token"),
             patch("src.orchestra.sandbox.executor.settings.GITEA_URL", "http://gitea:3000"),
         ):
             url = executor._get_authenticated_clone_url(payload)
@@ -265,7 +265,7 @@ class TestRunInSandbox:
         sample_state: OrchestraState,
     ) -> None:
         """Successful run returns ExecutionResult with success=True."""
-        sandbox_dir = tmp_path / "sandbox"
+        sandbox_dir = tmp_path / "sandbox_success"
         sandbox_dir.mkdir()
         (sandbox_dir / "execute.sh").write_text("#!/bin/bash\necho hello\n")
         (sandbox_dir / "execute.sh").chmod(0o755)
@@ -295,7 +295,7 @@ class TestRunInSandbox:
         sample_state: OrchestraState,
     ) -> None:
         """Non-zero exit returns ExecutionResult with success=False."""
-        sandbox_dir = tmp_path / "sandbox"
+        sandbox_dir = tmp_path / "sandbox_failure"
         sandbox_dir.mkdir()
         (sandbox_dir / "execute.sh").write_text("#!/bin/bash\necho fail\n")
         (sandbox_dir / "execute.sh").chmod(0o755)
@@ -325,7 +325,7 @@ class TestRunInSandbox:
         sample_state: OrchestraState,
     ) -> None:
         """Timeout raises TimeoutError -> ExecutionResult with timeout error."""
-        sandbox_dir = tmp_path / "sandbox"
+        sandbox_dir = tmp_path / "sandbox_timeout"
         sandbox_dir.mkdir()
         (sandbox_dir / "execute.sh").write_text("#!/bin/bash\nsleep 1000\n")
         (sandbox_dir / "execute.sh").chmod(0o755)
@@ -349,7 +349,7 @@ class TestRunInSandbox:
         sample_state: OrchestraState,
     ) -> None:
         """Subprocess exception -> ExecutionResult with error."""
-        sandbox_dir = tmp_path / "sandbox"
+        sandbox_dir = tmp_path / "sandbox_exception"
         sandbox_dir.mkdir()
         (sandbox_dir / "execute.sh").write_text("#!/bin/bash\necho\n")
         (sandbox_dir / "execute.sh").chmod(0o755)

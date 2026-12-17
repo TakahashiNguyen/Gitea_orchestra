@@ -8,7 +8,7 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
@@ -28,6 +28,29 @@ from src.webhook.models import User
 
 # Minimum parts for /choose command (command + index)
 _MIN_CHOOSE_PARTS = 2
+
+
+def _extract_owner_login(owner: User | str | dict[str, Any] | None) -> str:
+    """Extract login from repository owner which can be User, string, or dict.
+
+    Args:
+        owner: Repository owner from payload (User object, login string, or dict).
+
+    Returns:
+        Owner login string, or empty string if not found.
+    """
+    if owner is None:
+        return ""
+    if isinstance(owner, str):
+        return owner
+    if isinstance(owner, dict):
+        login = owner.get("login")
+        if not login:
+            # Try alternative keys that Gitea might use
+            login = owner.get("username") or owner.get("name")
+        return login or ""
+    # Assume User object with login attribute
+    return getattr(owner, "login", "") or ""
 
 
 async def _find_state_from_comments(
@@ -55,11 +78,7 @@ async def _find_state_from_comments(
         issue_type = "issue"
         issue_number = payload.issue.number
         if hasattr(payload, "repository") and payload.repository:
-            owner = (
-                payload.repository.owner.login
-                if isinstance(payload.repository.owner, User)
-                else str(payload.repository.owner)
-            )
+            owner = _extract_owner_login(payload.repository.owner)
             repo = payload.repository.name
     elif (
         event_type in ["pull_request_comment", "pull_request"]
@@ -69,11 +88,7 @@ async def _find_state_from_comments(
         issue_type = "pull_request"
         issue_number = payload.pull_request.number
         if hasattr(payload, "repository") and payload.repository:
-            owner = (
-                payload.repository.owner.login
-                if isinstance(payload.repository.owner, User)
-                else str(payload.repository.owner)
-            )
+            owner = _extract_owner_login(payload.repository.owner)
             repo = payload.repository.name
 
     if not issue_type or not issue_number or not owner or not repo:

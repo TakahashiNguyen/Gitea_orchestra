@@ -6,6 +6,8 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
+import asyncio
+import random
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +32,12 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 settings = get_settings()
+
+# Retry configuration (similar to Claude CLI)
+_MAX_RETRIES: int = 5
+_BASE_DELAY: float = 1.0
+_MAX_DELAY: float = 60.0
+_RETRY_JITTER: float = 0.1
 
 
 class BaseAgent(ABC):
@@ -207,6 +215,79 @@ class BaseAgent(ABC):
         """
         pass
 
+    async def _invoke_with_retry(self, messages: list[BaseMessage], state: OrchestraState) -> str:
+        """Invoke LLM with exponential backoff retry (like Claude CLI).
+
+        Args:
+            messages: Messages to send to LLM.
+            state: Current orchestra state.
+
+        Returns:
+            LLM response content string.
+
+        Raises:
+            Exception: If all retries exhausted.
+        """
+        last_exception: Exception | None = None
+
+        for attempt in range(_MAX_RETRIES + 1):
+            try:
+                content_parts: list[str] = []
+                async for chunk in self._invoke_model_stream(messages, state):
+                    if chunk["type"] == "text":
+                        content_parts.append(chunk["content"])
+                    elif chunk["type"] == "result":
+                        break
+                return "\n".join(content_parts) if content_parts else ""
+            except Exception as e:
+                last_exception = e
+                is_retryable = self._is_retryable_error(e)
+
+                if attempt < _MAX_RETRIES and is_retryable:
+                    delay = min(
+                        _BASE_DELAY * (2**attempt) + random.uniform(0, _RETRY_JITTER),
+                        _MAX_DELAY,
+                    )
+                    logger.warning(
+                        "LLM call failed, retrying",
+                        role=self.role.value,
+                        attempt=attempt + 1,
+                        max_retries=_MAX_RETRIES,
+                        delay=delay,
+                        error=str(e),
+                    )
+                    await asyncio.sleep(delay)
+                else:
+                    break
+
+        raise last_exception or RuntimeError("LLM invocation failed after retries")
+
+    def _is_retryable_error(self, error: Exception) -> bool:
+        """Determine if an error is retryable (connection/timeout errors).
+
+        Args:
+            error: The exception to check.
+
+        Returns:
+            True if the error should trigger a retry.
+        """
+        error_str = str(error).lower()
+        retryable_patterns = [
+            "connection",
+            "timeout",
+            "disconnected",
+            "reset",
+            "broken pipe",
+            "eof",
+            "network",
+            "unreachable",
+            "refused",
+            "503",
+            "504",
+            "502",
+        ]
+        return any(pattern in error_str for pattern in retryable_patterns)
+
     async def run(self, state: OrchestraState) -> AgentOutput:
         """Run the agent and return output.
 
@@ -221,16 +302,8 @@ class BaseAgent(ABC):
         try:
             messages = self._build_messages(state)
 
-            # Use streaming to collect thinking logs
-            content_parts: list[str] = []
-            async for chunk in self._invoke_model_stream(messages, state):
-                if chunk["type"] == "text":
-                    content_parts.append(chunk["content"])
-                elif chunk["type"] == "result":
-                    # Final result message - stop collecting
-                    break
-
-            content_str = "\n".join(content_parts) if content_parts else ""
+            # Use retry logic for LLM invocation
+            content_str = await self._invoke_with_retry(messages, state)
             output = self._parse_response(content_str, state)
 
         except Exception as e:

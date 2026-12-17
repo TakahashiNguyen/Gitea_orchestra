@@ -15,7 +15,7 @@ PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE: Final[Path] = PROJECT_ROOT / "docker-compose.yml"
 DEFAULT_GITEA_PORT: Final[int] = 3000
 DEFAULT_GITEA_SSH_PORT: Final[int] = 22
-DEFAULT_RUNNER_PORT: Final[int] = 5647
+DEFAULT_RUNNER_PORT: Final[int] = 5678
 
 
 @dataclass(frozen=True)
@@ -150,7 +150,8 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
     runner_port = _ask_int("Runner HTTP port (host)", runner_port_default, assume)
     # Use internal Docker network address for webhook (container-to-container)
     # The webhook is called from Gitea container to runner container
-    runner_url = f"http://ai-orchestra-runner:{runner_port}"
+    # Internal runner port is hardcoded to 5678
+    runner_url = f"http://ai-orchestra-runner:5678"
 
     # Webhook secret
     webhook_secret = (

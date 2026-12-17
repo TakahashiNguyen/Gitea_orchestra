@@ -36,9 +36,9 @@ setup_logging()
 logger = get_logger(__name__)
 
 # Configuration
-RUNNER_HEALTH_URL = "http://localhost:8080/healthz"  # Runner health endpoint (host)
+RUNNER_HEALTH_URL = "http://localhost:5678/healthz"  # Runner health endpoint (host)
 # Webhook URL reachable from the Gitea container on the compose network
-RUNNER_WEBHOOK_URL = "http://ai-orchestra-runner:8080/webhook"
+RUNNER_WEBHOOK_URL = "http://ai-orchestra-runner:5678/webhook"
 WEBHOOK_SECRET = settings.GITEA_WEBHOOK_SECRET  # Shared secret for webhook HMAC validation
 ADMIN_USER = os.getenv("GITEA_ADMIN_USER", "admin")  # Gitea admin username
 TEST_REPO = "ai-orchestra-webhook-test"  # Repository used for the live test
