@@ -7,20 +7,73 @@ import hmac
 import hashlib
 import json
 import os
+import subprocess
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 # Set test environment variables before any imports
 os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-anthropic-key-32-chars-long")
 os.environ.setdefault("GITEA_RUNNER_TOKEN", "runner-token-16-chars")
-os.environ.setdefault("GITEA_URL", "http://localhost:3000")
+os.environ.setdefault("GITEA_ROOT_URL", "http://localhost:3000/")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
-os.environ.setdefault("SANDBOX_RUNTIME", "runc")
+os.environ.setdefault("SANDBOX_RUNTIME", "runsc")
+# GITEA_TOKEN is an alias for GITEA_RUNNER_TOKEN; ensure it's not set to avoid
+# "extra_forbidden" validation error with extra="forbid"
+os.environ.pop("GITEA_TOKEN", None)
+
+_PROJECT_ROOT = Path(__file__).parent.parent
+
+
+def _get_e2e_project_name() -> str | None:
+    """Get the e2e project name from environment if set."""
+    return os.getenv("E2E_PROJECT_NAME")
+
+
+def _get_compose_port(service: str, container_port: int) -> int | None:
+    """Get the host port mapped to a container port for a service."""
+    project_name = _get_e2e_project_name()
+    cmd = ["docker", "compose", "port", service, str(container_port)]
+    if project_name:
+        cmd = ["docker", "compose", "-p", project_name, "port", service, str(container_port)]
+    result = subprocess.run(
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=_PROJECT_ROOT,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    # Output format: "0.0.0.0:32917"
+    try:
+        host_port = int(result.stdout.strip().split(":")[-1])
+        return host_port
+    except (ValueError, IndexError):
+        return None
+
+
+def _resolve_gitea_host() -> str:
+    """Resolve the actual Gitea host URL, handling dynamic ports from docker compose."""
+    port = _get_compose_port("gitea", 3000)
+    if port:
+        return f"http://localhost:{port}"
+    return "http://localhost:3000"
+
+
+# Set GITEA_HOST dynamically before importing settings
+os.environ.setdefault("GITEA_HOST", _resolve_gitea_host())
+
+# These imports MUST come after GITEA_HOST is set (E402 disabled intentionally)
+from src.config import settings  # noqa: E402
+from src.main import app  # noqa: E402
+from src.orchestra.locks import lock_registry  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -38,9 +91,6 @@ except ImportError:  # pragma: no cover - playwright missing (CI unit tests)
     Browser = _NoPlaywright  # type: ignore[assignment]
     BrowserContext = _NoPlaywright  # type: ignore[assignment]
     Page = _NoPlaywright  # type: ignore[assignment]
-
-from src.config import settings
-from src.main import app
 
 
 def _playwright_required() -> None:
@@ -144,7 +194,7 @@ def sample_issue_payload() -> dict:
             "created_at": "2024-01-01T00:00:00Z",
             "updated_at": "2024-01-01T00:00:00Z",
             "closed_at": None,
-            "author": {
+            "user": {
                 "id": 1,
                 "login": "testuser",
                 "full_name": None,
@@ -220,15 +270,36 @@ def sample_issue_payload() -> dict:
 @pytest.fixture
 def webhook_headers() -> callable:
     """Generate webhook headers with valid HMAC signature for a given payload."""
+    from src.config import settings as app_settings
 
     def _headers(payload: dict) -> dict[str, str]:
+        # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no "sha256=" prefix).
         # Use the same secret as in CI env (GITEA_WEBHOOK_SECRET)
         secret = "test-webhook-secret-32-chars-long"
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
         return {
-            "X-Gitea-Signature": f"sha256={signature}",
+            "X-Gitea-Signature": signature,
+            "X-Gitea-Delivery": "test-delivery-123",
+            "Content-Type": "application/json",
+        }
+
+    return _headers
+
+
+@pytest.fixture
+def webhook_headers_raw() -> callable:
+    """Generate webhook headers with raw hex HMAC signature (no sha256= prefix)."""
+    from src.config import settings as app_settings
+
+    def _headers(payload: dict) -> dict[str, str]:
+        secret = app_settings.GITEA_WEBHOOK_SECRET
+        body = json.dumps(payload).encode()
+        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+        return {
+            "X-Gitea-Signature": signature,  # raw hex, no prefix
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }
@@ -252,3 +323,27 @@ def test_repo_name() -> str:
 def test_owner() -> str:
     """Test repository owner."""
     return "gitea_admin"
+
+
+@pytest.fixture(autouse=True)
+def _reset_locks() -> None:
+    """Reset lock registry before each test to avoid event loop conflicts."""
+    lock_registry.reset()
+
+
+@pytest.fixture
+def sandbox_workspace(tmp_path: Path) -> Path:
+    """Create a temporary sandbox workspace for tests."""
+    workspace = tmp_path / "sandbox"
+    workspace.mkdir(parents=True, exist_ok=True)
+    return workspace
+
+
+@pytest.fixture(autouse=True)
+def _override_sandbox_workspace(sandbox_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Override sandbox workspace setting for all tests."""
+    monkeypatch.setenv("SANDBOX_WORKSPACE", str(sandbox_workspace))
+    # Re-import settings to pick up the new value
+    import src.config as config_module
+
+    config_module.settings.SANDBOX_WORKSPACE = str(sandbox_workspace)

@@ -12,6 +12,7 @@ from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
+from src.webhook.models import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
@@ -149,6 +150,10 @@ Use severity labels: [CRITICAL], [HIGH], [MEDIUM], [LOW], [INFO]. ALL code/confi
         payload = state.payload
         trigger = state.trigger_command or "security analysis"
 
+        # Type narrowing for mypy
+        if not isinstance(payload, AnyPayload):
+            payload = None
+
         # Get previous agents' outputs
         previous_context = ""
         for role in [AgentRole.ARCHITECT, AgentRole.CODER, AgentRole.REVIEWER]:
@@ -167,21 +172,22 @@ Risks:
 
         # Extract context
         context = ""
-        if hasattr(payload, "issue") and payload.issue:
-            issue = payload.issue
-            context = f"""
+        if payload is not None:
+            if hasattr(payload, "issue") and payload.issue:
+                issue = payload.issue
+                context = f"""
 Issue #{issue.number}: {issue.title}
 Body: {issue.body or "No description"}
 """
-        elif hasattr(payload, "pull_request") and payload.pull_request:
-            pr = payload.pull_request
-            context = f"""
+            elif hasattr(payload, "pull_request") and payload.pull_request:
+                pr = payload.pull_request
+                context = f"""
 Pull Request #{pr.number}: {pr.title}
 Body: {pr.body or "No description"}
 """
 
         comment_context = ""
-        if hasattr(payload, "comment") and payload.comment:
+        if payload is not None and hasattr(payload, "comment") and payload.comment:
             comment_context = f"""
 Security Request: {payload.comment.body}
 """

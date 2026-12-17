@@ -1,10 +1,9 @@
-"""
-Tests for state models.
-"""
+"""Tests for state models."""
+
+from datetime import datetime
 
 import pytest
 from pydantic import ValidationError
-from datetime import datetime
 
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
@@ -12,7 +11,7 @@ from src.orchestra.state.execution_result import ExecutionResult
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
 from src.orchestra.state.trigger_type import TriggerType
-from src.webhook.models import Issue, Repository, User, IssuesPayload
+from src.webhook.models import Issue, IssuesPayload, Repository, User
 
 
 class TestAgentRole:
@@ -198,7 +197,7 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
@@ -251,7 +250,7 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
@@ -310,16 +309,17 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
 
         payload = IssuesPayload(action="opened", issue=issue, repository=repo, sender=user)
 
-        with pytest.raises(ValidationError):
-            OrchestraState(
-                event_type="issues",
-                trigger_command="/orchestra architect design system",
-                payload=payload,
-            )
+        # delivery_id is now optional with default empty string
+        state = OrchestraState(
+            event_type="issues",
+            trigger_command="/orchestra architect design system",
+            payload=payload,
+        )
+        assert state.delivery_id == ""

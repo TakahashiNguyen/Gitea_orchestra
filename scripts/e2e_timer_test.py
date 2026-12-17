@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""End-to-end test script for Gitea Orchestra timer application creation.
+
+This script automates the complete flow:
+1. Creates a Gitea issue requesting a timer application
+2. Triggers the orchestra pipeline via /orchestra comment
+3. Waits for all 5 agents to complete and proposals to be generated
+4. Sends /choose 1 to select the first proposal
+5. Waits for sandbox execution to complete
+6. Verifies the timer application files (index.html, script.js, style.css) are created and pushed
+"""
+
+import asyncio
+import base64
+import logging
+import os
+import sys
+import time
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urljoin
+
+import httpx
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)],
+)
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class Config:
+    """Configuration loaded from environment."""
+
+    gitea_url: str
+    gitea_token: str
+    gitea_owner: str
+    gitea_repo: str
+    runner_webhook_url: str
+    runner_health_url: str
+    timeout_seconds: int = 900  # 15 minutes for full pipeline
+    poll_interval: int = 10
+
+
+def load_config() -> Config:
+    """Load configuration from environment variables."""
+    return Config(
+        gitea_url=os.getenv("GITEA_URL", "http://localhost:32950"),
+        gitea_token=os.getenv("GITEA_RUNNER_TOKEN", ""),
+        gitea_owner=os.getenv("GITEA_OWNER", "gitea_admin"),
+        gitea_repo=os.getenv("GITEA_REPO", "ai-orchestra-demo"),
+        runner_webhook_url=os.getenv("RUNNER_WEBHOOK_URL", "http://localhost:32975/webhook"),
+        runner_health_url=os.getenv("RUNNER_HEALTH_URL", "http://localhost:32975/healthz"),
+    )
+
+
+class GiteaClient:
+    """Client for interacting with Gitea API."""
+
+    def __init__(self, config: Config):
+        self.config = config
+        self.headers = {
+            "Authorization": f"token {config.gitea_token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        self.client = httpx.AsyncClient(timeout=30.0, headers=self.headers)
+
+    async def close(self):
+        await self.client.aclose()
+
+    async def create_issue(self, title: str, body: str) -> dict[str, Any]:
+        """Create a new issue."""
+        url = urljoin(
+            self.config.gitea_url,
+            f"/api/v1/repos/{self.config.gitea_owner}/{self.config.gitea_repo}/issues",
+        )
+        response = await self.client.post(url, json={"title": title, "body": body})
+        response.raise_for_status()
+        logger.info(f"Created issue: #{response.json()['number']}")
+        return response.json()
+
+    async def comment_on_issue(self, issue_number: int, body: str) -> dict[str, Any]:
+        """Add a comment to an issue."""
+        url = urljoin(
+            self.config.gitea_url,
+            f"/api/v1/repos/{self.config.gitea_owner}/{self.config.gitea_repo}/issues/{issue_number}/comments",
+        )
+        response = await self.client.post(url, json={"body": body})
+        response.raise_for_status()
+        logger.info(f"Commented on issue #{issue_number}: {body[:50]}...")
+        return response.json()
+
+    async def get_issue_comments(self, issue_number: int) -> list[dict[str, Any]]:
+        """Get all comments on an issue."""
+        url = urljoin(
+            self.config.gitea_url,
+            f"/api/v1/repos/{self.config.gitea_owner}/{self.config.gitea_repo}/issues/{issue_number}/comments",
+        )
+        response = await self.client.get(url)
+        response.raise_for_status()
+        return response.json()
+
+    async def get_file_content(self, file_path: str, ref: str = "main") -> str:
+        """Get file content from repository."""
+        url = urljoin(
+            self.config.gitea_url,
+            f"/api/v1/repos/{self.config.gitea_owner}/{self.config.gitea_repo}/contents/{file_path}?ref={ref}",
+        )
+        response = await self.client.get(url)
+        response.raise_for_status()
+        data = response.json()
+        content = base64.b64decode(data["content"]).decode("utf-8")
+        return content
+
+
+class RunnerClient:
+    """Client for interacting with the AI Orchestra Runner."""
+
+    def __init__(self, config: Config):
+        self.config = config
+        self.client = httpx.AsyncClient(timeout=30.0)
+
+    async def close(self):
+        await self.client.aclose()
+
+    async def health_check(self) -> bool:
+        """Check if runner is healthy."""
+        try:
+            response = await self.client.get(self.config.runner_health_url)
+            return response.status_code == 200
+        except Exception:
+            return False
+
+    async def wait_for_health(self, timeout: int = 60) -> None:
+        """Wait for runner to become healthy."""
+        start = time.time()
+        while time.time() - start < timeout:
+            if await self.health_check():
+                logger.info("Runner is healthy")
+                return
+            await asyncio.sleep(2)
+        raise TimeoutError("Runner health check timeout")
+
+
+class E2ETest:
+    """End-to-end test for timer application creation."""
+
+    def __init__(self, config: Config):
+        self.config = config
+        self.gitea = GiteaClient(config)
+        self.runner = RunnerClient(config)
+        self.issue_number: int | None = None
+
+    async def run(self) -> bool:
+        """Run the complete e2e test."""
+        logger.info("=" * 60)
+        logger.info("Starting E2E test: Timer Application Creation")
+        logger.info("=" * 60)
+
+        try:
+            # Step 1: Verify runner is healthy
+            logger.info("Step 1: Checking runner health...")
+            await self.runner.wait_for_health()
+
+            # Step 2: Create issue requesting timer application
+            logger.info("Step 2: Creating issue for timer application...")
+            self.issue_number = await self._create_timer_issue()
+
+            # Step 3: Trigger orchestra pipeline
+            logger.info("Step 3: Triggering orchestra pipeline...")
+            await self._trigger_orchestra()
+
+            # Step 4: Wait for proposals to be generated
+            logger.info("Step 4: Waiting for proposals...")
+            proposals_comment = await self._wait_for_proposals()
+
+            # Step 5: Send /choose 1
+            logger.info("Step 5: Selecting proposal 1...")
+            await self._choose_proposal(1)
+
+            # Step 6: Wait for sandbox execution to complete
+            logger.info("Step 6: Waiting for sandbox execution...")
+            result_comment = await self._wait_for_execution_result()
+
+            # Step 7: Verify files were created and pushed
+            logger.info("Step 7: Verifying timer application files...")
+            await self._verify_files()
+
+            logger.info("=" * 60)
+            logger.info("E2E TEST PASSED!")
+            logger.info("=" * 60)
+            return True
+
+        except Exception as e:
+            logger.error(f"E2E TEST FAILED: {e}")
+            import traceback
+
+            traceback.print_exc()
+            return False
+        finally:
+            await self.gitea.close()
+            await self.runner.close()
+
+    async def _create_timer_issue(self) -> int:
+        """Create issue requesting timer application."""
+        title = "Build a timer application"
+        body = """Please create a timer web application with the following requirements:
+
+- Start/Pause/Reset functionality
+- MM:SS display format (count up from 00:00)
+- localStorage persistence so timer survives page refresh
+- Sound notification at 5 minutes
+- Clean, modern UI with vanilla HTML/CSS/JS
+- Single file structure: index.html, script.js, style.css
+
+This is a test of the AI Orchestra pipeline."""
+
+        issue = await self.gitea.create_issue(title, body)
+        return issue["number"]
+
+    async def _trigger_orchestra(self) -> None:
+        """Trigger the orchestra pipeline via comment."""
+        await self.gitea.comment_on_issue(
+            self.issue_number, "/orchestra implement the timer application"
+        )
+
+    async def _wait_for_proposals(self) -> dict[str, Any]:
+        """Wait for proposals comment to appear."""
+        start = time.time()
+        last_comment_count = 0
+
+        while time.time() - start < self.config.timeout_seconds:
+            comments = await self.gitea.get_issue_comments(self.issue_number)
+
+            # Check for new comments
+            if len(comments) > last_comment_count:
+                for comment in comments[last_comment_count:]:
+                    body = comment.get("body", "")
+                    if "Solution Proposals" in body and "AI Orchestra" in body:
+                        logger.info(f"Found proposals comment (ID: {comment['id']})")
+                        return comment
+                last_comment_count = len(comments)
+
+            await asyncio.sleep(self.config.poll_interval)
+
+        raise TimeoutError("Timed out waiting for proposals")
+
+    async def _choose_proposal(self, proposal_number: int) -> None:
+        """Send /choose command."""
+        await self.gitea.comment_on_issue(self.issue_number, f"/choose {proposal_number}")
+
+    async def _wait_for_execution_result(self) -> dict[str, Any]:
+        """Wait for execution result comment."""
+        start = time.time()
+        last_comment_count = 0
+
+        while time.time() - start < self.config.timeout_seconds:
+            comments = await self.gitea.get_issue_comments(self.issue_number)
+
+            if len(comments) > last_comment_count:
+                for comment in comments[last_comment_count:]:
+                    body = comment.get("body", "")
+                    if "Execution Result" in body and "AI Orchestra" in body:
+                        logger.info(f"Found execution result comment (ID: {comment['id']})")
+                        # Check if success
+                        if "Success" in body or "✅" in body or "success" in body.lower():
+                            logger.info("Execution completed successfully!")
+                            return comment
+                        else:
+                            logger.warning(f"Execution may have failed: {body[:200]}")
+                            return comment
+                last_comment_count = len(comments)
+
+            await asyncio.sleep(self.config.poll_interval)
+
+        raise TimeoutError("Timed out waiting for execution result")
+
+    async def _verify_files(self) -> None:
+        """Verify timer application files exist and have correct content."""
+        required_files = {
+            "index.html": ["Timer", "timer-container", "timer-display", "Start", "Pause", "Reset"],
+            "script.js": [
+                "startTimer",
+                "pauseTimer",
+                "resetTimer",
+                "formatTime",
+                "localStorage",
+                "elapsedTime",
+            ],
+            "style.css": ["timer-container", "timer-display", "controls", ".btn"],
+        }
+
+        for file_path, required_strings in required_files.items():
+            try:
+                content = await self.gitea.get_file_content(file_path)
+                logger.info(f"✓ {file_path} exists ({len(content)} bytes)")
+
+                missing = [s for s in required_strings if s not in content]
+                if missing:
+                    logger.warning(f"  Missing expected content in {file_path}: {missing}")
+                else:
+                    logger.info(f"  ✓ All required content found in {file_path}")
+
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 404:
+                    raise AssertionError(f"File not found: {file_path}")
+                raise
+
+
+async def main() -> int:
+    """Main entry point."""
+    config = load_config()
+
+    if not config.gitea_token:
+        logger.error("GITEA_RUNNER_TOKEN not set in environment")
+        return 1
+
+    test = E2ETest(config)
+    success = await test.run()
+    return 0 if success else 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

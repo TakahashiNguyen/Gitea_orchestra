@@ -16,7 +16,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Annotated
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,7 @@ class SettingsValidationError(ValueError):
 
 # Named error message constants (TRY003: long messages must not be inline).
 _MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
+_MSG_GITEA_ROOT_URL: str = "GITEA_ROOT_URL must start with http:// or https:// and end with /"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
 _MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must not be empty"
@@ -79,17 +80,31 @@ class Settings(BaseSettings):
 
     Attributes:
         GITEA_URL: Gitea base URL (must be valid HTTP/HTTPS URL).
-        GITEA_TOKEN: Gitea Personal Access Token for API access.
-        GITEA_WEBHOOK_SECRET: Webhook secret for HMAC verification (min 32 chars).
         GITEA_RUNNER_TOKEN: Runner token for Gitea API (min 16 chars).
-        ANTHROPIC_API_KEY: Anthropic API Key (must start with 'sk-ant-').
+        GITEA_WEBHOOK_SECRET: Webhook secret for HMAC verification (min 32 chars).
+        GITEA_DOMAIN: Gitea domain name.
+        GITEA_ROOT_URL: Gitea root URL (must be valid HTTP/HTTPS URL with trailing slash).
+        GITEA_HTTP_PORT: Gitea HTTP host port (1-65535).
+        GITEA_SSH_PORT: Gitea SSH host port (1-65535).
+        GITEA_SECRET_KEY: Gitea secret key (minimum 32 characters).
+        GITEA_INTERNAL_TOKEN: Gitea internal token (minimum 32 characters).
+        MCP_GITEA_TOKEN: gitea-mcp access token (optional).
+        MCP_GITEA_SCOPES: gitea-mcp tool scopes.
+        ANTHROPIC_API_KEY: Anthropic API Key (must be set in .env).
+        ANTHROPIC_AUTH_TOKEN: Auth token for custom LLM proxy (sent as Authorization header).
+        ANTHROPIC_BASE_URL: Anthropic API base URL (for proxies).
         CLAUDE_MODEL: Claude model to use.
         CLAUDE_MAX_TOKENS: Max tokens for Claude responses.
+        PLAYWRIGHT_HEADLESS: Run Playwright in headless mode.
+        PLAYWRIGHT_TIMEOUT: Playwright default timeout in ms.
+        GITEA_HOST: Gitea server URL for E2E tests.
+        GITEA_ADMIN_USER: Gitea admin username for tests.
+        GITEA_ADMIN_PASSWORD: Gitea admin password for tests.
         REDIS_URL: Redis connection URL (must be valid Redis URL).
         RUNNER_HOST: Runner host address.
         RUNNER_PORT: Runner port (1-65535).
         LOG_LEVEL: Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL).
-        SANDBOX_RUNTIME: Sandbox runtime (runsc or runc).
+        SANDBOX_RUNTIME: Sandbox runtime (runsc only).
         SANDBOX_WORKSPACE: Sandbox workspace directory path.
         SANDBOX_TIMEOUT: Sandbox execution timeout in seconds (1-3600).
         SANDBOX_MEMORY: Sandbox memory limit (e.g., '512M', '1G').
@@ -124,12 +139,11 @@ class Settings(BaseSettings):
             description="Gitea base URL (must be valid HTTP/HTTPS URL)",
         ),
     ]
-    GITEA_TOKEN: Annotated[
+    GITEA_RUNNER_TOKEN: Annotated[
         str,
         Field(
-            default="test-token",
-            description="Gitea Personal Access Token for API access",
-            validation_alias="GITEA_RUNNER_TOKEN",
+            default="test-runner-token-16-chars",
+            description="Runner token for Gitea API (minimum 16 characters)",
         ),
     ]
     GITEA_WEBHOOK_SECRET: Annotated[
@@ -137,13 +151,6 @@ class Settings(BaseSettings):
         Field(
             default="test-webhook-secret-32-chars-long",
             description="Webhook secret for HMAC verification (minimum 32 characters)",
-        ),
-    ]
-    GITEA_RUNNER_TOKEN: Annotated[
-        str,
-        Field(
-            default="test-runner-token-16-chars",
-            description="Runner token for Gitea API (minimum 16 characters)",
         ),
     ]
     GITEA_DOMAIN: Annotated[
@@ -154,6 +161,14 @@ class Settings(BaseSettings):
         str,
         Field(default="http://localhost:3000/", description="Gitea root URL"),
     ]
+    GITEA_HTTP_PORT: Annotated[
+        int,
+        Field(default=3000, description="Gitea HTTP host port (1-65535)"),
+    ]
+    GITEA_SSH_PORT: Annotated[
+        int,
+        Field(default=22, description="Gitea SSH host port (1-65535)"),
+    ]
     GITEA_SECRET_KEY: Annotated[
         str,
         Field(default="", description="Gitea secret key (minimum 32 characters)"),
@@ -162,13 +177,32 @@ class Settings(BaseSettings):
         str,
         Field(default="", description="Gitea internal token (minimum 32 characters)"),
     ]
+    MCP_GITEA_TOKEN: Annotated[
+        str | None,
+        Field(default=None, description="gitea-mcp access token (optional)"),
+    ]
+    MCP_GITEA_SCOPES: Annotated[
+        str,
+        Field(default="issue,pull_request", description="gitea-mcp tool scopes"),
+    ]
 
     # Anthropic Configuration
     ANTHROPIC_API_KEY: Annotated[
         str,
         Field(
-            default="sk-ant-test-key-12345678901234567890",
-            description="Anthropic API Key (must not be empty)",
+            default="",
+            description="Anthropic API Key (must be set in .env)",
+        ),
+    ]
+    ANTHROPIC_API_KEY_HELPER: Annotated[
+        str | None,
+        Field(default=None, description="Helper Anthropic API key for secondary operations"),
+    ]
+    ANTHROPIC_AUTH_TOKEN: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Auth token for custom LLM proxy (sent as Authorization header)",
         ),
     ]
     ANTHROPIC_BASE_URL: Annotated[
@@ -203,7 +237,7 @@ class Settings(BaseSettings):
     ]
     GITEA_ADMIN_PASSWORD: Annotated[
         str,
-        Field(default="gitea_admin", description="Gitea admin password for tests"),
+        Field(default="gitea_admin_password", description="Gitea admin password for tests"),
     ]
 
     # Redis Configuration
@@ -233,7 +267,7 @@ class Settings(BaseSettings):
     # Sandbox Configuration
     SANDBOX_RUNTIME: Annotated[
         str,
-        Field(default="runsc", description="Sandbox runtime (runsc or runc)"),
+        Field(default="runsc", description="Sandbox runtime (runsc only)"),
     ]
     SANDBOX_WORKSPACE: Annotated[
         str,
@@ -313,6 +347,12 @@ class Settings(BaseSettings):
         Field(default=None, description="OTLP endpoint for traces (optional)"),
     ]
 
+    # LLM Mock (for testing without real LLM)
+    LLM_MOCK: Annotated[
+        bool,
+        Field(default=False, description="Use mock LLM responses for testing"),
+    ]
+
     # Version Tracking
     GIT_COMMIT: Annotated[
         str | None,
@@ -326,6 +366,14 @@ class Settings(BaseSettings):
         """Validate Gitea URL is a valid HTTP/HTTPS URL."""
         if not v.startswith(_URL_PREFIXES):
             raise SettingsValidationError(_MSG_GITEA_URL)
+        return v
+
+    @field_validator("GITEA_ROOT_URL")
+    @classmethod
+    def validate_gitea_root_url(cls, v: str) -> str:
+        """Validate Gitea root URL is a valid HTTP/HTTPS URL with trailing slash."""
+        if not v.startswith(_URL_PREFIXES) or not v.endswith("/"):
+            raise SettingsValidationError(_MSG_GITEA_ROOT_URL)
         return v
 
     @field_validator("GITEA_WEBHOOK_SECRET")
@@ -347,10 +395,16 @@ class Settings(BaseSettings):
     @field_validator("ANTHROPIC_API_KEY")
     @classmethod
     def validate_anthropic_key(cls, v: str) -> str:
-        """Validate Anthropic API key is not empty."""
-        if not v:
-            raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
+        """Validate Anthropic API key is not empty unless using custom proxy."""
+        # Note: The actual check for ANTHROPIC_AUTH_TOKEN is done in model_validator
         return v
+
+    @model_validator(mode="after")
+    def validate_anthropic_auth(self) -> Settings:
+        """Validate that either ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is provided."""
+        if not self.ANTHROPIC_API_KEY and not self.ANTHROPIC_AUTH_TOKEN:
+            raise SettingsValidationError(_MSG_ANTHROPIC_KEY)
+        return self
 
     @field_validator("REDIS_URL")
     @classmethod
@@ -364,6 +418,14 @@ class Settings(BaseSettings):
     @classmethod
     def validate_runner_port(cls, v: int) -> int:
         """Validate runner port range."""
+        if not _MIN_PORT <= v <= _MAX_PORT:
+            raise SettingsValidationError(_MSG_RUNNER_PORT)
+        return v
+
+    @field_validator("GITEA_HTTP_PORT", "GITEA_SSH_PORT")
+    @classmethod
+    def validate_gitea_ports(cls, v: int) -> int:
+        """Validate Gitea port range."""
         if not _MIN_PORT <= v <= _MAX_PORT:
             raise SettingsValidationError(_MSG_RUNNER_PORT)
         return v

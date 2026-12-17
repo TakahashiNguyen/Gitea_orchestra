@@ -238,11 +238,11 @@ class GiteaClient:
 
         Args:
             base_url: Gitea server base URL. Defaults to settings.GITEA_URL.
-            token: Authentication token. Defaults to settings.GITEA_TOKEN.
+            token: Authentication token. Defaults to settings.GITEA_RUNNER_TOKEN.
             timeout: Request timeout in seconds.
         """
         self.base_url = base_url or settings.GITEA_URL
-        self.token = token or settings.GITEA_TOKEN
+        self.token = token or settings.GITEA_RUNNER_TOKEN
         self.timeout = timeout
         self._client: httpx.AsyncClient | None = None
 
@@ -513,6 +513,42 @@ class GiteaClient:
             f"/api/v1/repos/{owner}/{repo}/issues/comments/{comment_id}",
         )
 
+    async def get_issue_comments(
+        self,
+        owner: str,
+        repo: str,
+        issue_number: int,
+    ) -> list[dict[str, Any]]:
+        """List comments for an issue (alias for list_issue_comments).
+
+        Args:
+            owner: Repository owner.
+            repo: Repository name.
+            issue_number: Issue number.
+
+        Returns:
+            List of comment data dictionaries.
+        """
+        return await self.list_issue_comments(owner, repo, issue_number)
+
+    async def get_pr_comments(
+        self,
+        owner: str,
+        repo: str,
+        pr_number: int,
+    ) -> list[dict[str, Any]]:
+        """List comments for a pull request (alias for list_pr_comments).
+
+        Args:
+            owner: Repository owner.
+            repo: Repository name.
+            pr_number: Pull request number.
+
+        Returns:
+            List of comment data dictionaries.
+        """
+        return await self.list_pr_comments(owner, repo, pr_number)
+
     # Pull Request operations
     async def get_pr(self, owner: str, repo: str, pr_number: int) -> dict[str, Any]:
         """Get pull request by number.
@@ -612,6 +648,28 @@ class GiteaClient:
             json={"body": body},
         )
         return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
+
+    async def list_pr_comments(
+        self,
+        owner: str,
+        repo: str,
+        pr_number: int,
+    ) -> list[dict[str, Any]]:
+        """List comments for a pull request.
+
+        Args:
+            owner: Repository owner.
+            repo: Repository name.
+            pr_number: Pull request number.
+
+        Returns:
+            List of comment data dictionaries.
+        """
+        response = await self._request(
+            "GET",
+            f"/api/v1/repos/{owner}/{repo}/pulls/{pr_number}/comments",
+        )
+        return response.json()  # type: ignore[no-any-return]
 
     async def create_pr_review(
         self,
@@ -864,6 +922,40 @@ class GiteaClient:
         """
         response = await self._request("GET", f"/api/v1/users/{username}")
         return response.json()  # type: ignore[no-any-return]  # httpx Response.json() returns Any
+
+    async def create_pull_request(  # noqa: PLR0913, PLR0917
+        self,
+        owner: str,
+        repo: str,
+        title: str,
+        body: str,
+        head: str,
+        base: str = "main",
+    ) -> dict[str, Any]:
+        """Create a pull request.
+
+        Args:
+            owner: Repository owner.
+            repo: Repository name.
+            title: PR title.
+            body: PR description.
+            head: Source branch name.
+            base: Target branch name (default: main).
+
+        Returns:
+            Created pull request data.
+        """
+        response = await self._request(
+            "POST",
+            f"/api/v1/repos/{owner}/{repo}/pulls",
+            json={
+                "title": title,
+                "body": body,
+                "head": head,
+                "base": base,
+            },
+        )
+        return response.json()  # type: ignore[no-any-return]
 
 
 # Convenience function for getting a client instance

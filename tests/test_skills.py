@@ -1,14 +1,11 @@
-"""
-Tests for skills module.
-"""
+"""Tests for skills module."""
 
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 import pytest
 
-from src.skills.loader import SkillLoader, SkillMetadata
+from src.skills.loader import SkillLoader
 from src.skills.registry import SkillRegistry
 
 

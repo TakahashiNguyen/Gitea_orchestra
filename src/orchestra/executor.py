@@ -30,6 +30,7 @@ _DEFAULT_CHANGES_SUMMARY_LIMIT: int = 20
 _FILE_OP_LOOKBACK_LIMIT: int = 10
 _GIT_SECTION_BREAK_THRESHOLD: int = 5
 _MSG_CLONE_FAILED: str = "Failed to clone repository: "
+_MSG_NO_PAYLOAD: str = "Cannot clone repository: payload is None (checkpoint recovery issue)"
 
 
 class SandboxExecutor:
@@ -130,7 +131,10 @@ class SandboxExecutor:
         sandbox_dir.mkdir(parents=True, exist_ok=True)
 
         # Clone repository
-        repo_url = self._get_repo_clone_url(state.payload)
+        payload = state.payload
+        if payload is None:
+            raise RuntimeError(_MSG_NO_PAYLOAD)
+        repo_url = self._get_repo_clone_url(payload)
         repo_dir = sandbox_dir / "repo"
 
         logger.info("Cloning repository", url=repo_url, target=str(repo_dir))
@@ -150,7 +154,7 @@ class SandboxExecutor:
 
         if proc.returncode != 0:
             # Try with token authentication
-            auth_url = self._get_authenticated_clone_url(state.payload)
+            auth_url = self._get_authenticated_clone_url(payload)
             proc = await asyncio.create_subprocess_exec(
                 "git",
                 "clone",
@@ -167,7 +171,7 @@ class SandboxExecutor:
                 raise RuntimeError(_MSG_CLONE_FAILED + stderr.decode())
 
         # Checkout relevant branch
-        branch = self._get_target_branch(state.payload)
+        branch = self._get_target_branch(payload)
         if branch and branch != "main":
             proc = await asyncio.create_subprocess_exec(
                 "git",
@@ -218,7 +222,7 @@ class SandboxExecutor:
             clone_url = str(payload.repository.clone_url)
             # Insert token into URL
             if clone_url.startswith("https://"):
-                token = settings.GITEA_TOKEN
+                token = settings.GITEA_RUNNER_TOKEN
                 return clone_url.replace("https://", f"https://oauth2:{token}@")
         return ""
 
@@ -417,13 +421,12 @@ class SandboxExecutor:
         # Build runsc command
         runsc_cmd = [
             self.runsc_path,
-            "run",
-            "--rootless",
-            "--network=none",  # No network access
-            f"--cpus={self.default_cpus}",
-            f"--memory={self.default_memory}",
-            "--tmpfs=/workspace:size=1G,exec,mode=755",
-            f"--bind={sandbox_dir}:/workspace",
+            "--rootless=true",
+            "--ignore-cgroups",
+            "do",
+            "-force-overlay=false",  # Persist script changes to sandbox_dir.
+            f"-volume={sandbox_dir}:/workspace",
+            "-cwd=/workspace",
             "--",
             "/bin/bash",
             f"/workspace/{script_name}",

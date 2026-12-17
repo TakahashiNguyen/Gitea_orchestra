@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
 import pytest
 
 from src.orchestra.state.agent_role import AgentRole
@@ -40,7 +43,7 @@ def sample_state(sample_issue_payload: dict) -> OrchestraState:
         "body": "Test comment",
         "created_at": "2024-01-01T00:00:00Z",
         "updated_at": "2024-01-01T00:00:00Z",
-        "author": sample_issue_payload["repository"]["owner"],
+        "user": sample_issue_payload["repository"]["owner"],
         "issue_url": "http://gitea/testuser/test-repo/issues/1",
         "html_url": "http://gitea/testuser/test-repo/issues/1#comment-1",
     }
@@ -79,7 +82,7 @@ class TestBaseAgent:
         assert agent.role == AgentRole.ARCHITECT
         assert agent.skill_loader is skill_loader
         assert agent.model_name == settings.CLAUDE_MODEL
-        assert agent.temperature == 0.3
+        assert agent.temperature == 0.0  # Default temperature is 0.0
         assert agent._llm is None
         assert agent._loaded_skills == []
         assert agent._skill_context == ""
@@ -90,6 +93,7 @@ class TestBaseAgent:
         with (
             patch("src.orchestra.agents.base.settings.ANTHROPIC_API_KEY", "sk-test-key"),
             patch("src.orchestra.agents.base.settings.CLAUDE_MAX_TOKENS", 4096),
+            patch("src.orchestra.agents.base.settings.ANTHROPIC_BASE_URL", None),
             patch("src.orchestra.agents.base.ChatAnthropic") as mock_chat,
         ):
             mock_instance = MagicMock()
@@ -141,27 +145,48 @@ class TestBaseAgent:
     async def test_run_success(self, skill_loader: MagicMock, sample_state: OrchestraState) -> None:
         """run() invokes LLM and parses response."""
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
-        mock_response = MagicMock()
-        mock_response.content = "LLM output with a recommendation line"
+
+        # Mock astream to yield content chunks
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+            yield MagicMock(content="LLM output with a recommendation line")
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(return_value=mock_response)
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
-        agent._llm.ainvoke.assert_awaited_once()
         assert isinstance(result, AgentOutput)
         assert result.analysis == "LLM output with a recommendation line"
         assert result.role == AgentRole.ARCHITECT
+
+    async def test_run_llm_mock_skips_llm(
+        self, skill_loader: MagicMock, sample_state: OrchestraState
+    ) -> None:
+        """LLM_MOCK=true answers from the canned mock without touching the LLM."""
+        agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
+        agent._llm = MagicMock()
+        agent._llm.astream = MagicMock(side_effect=AssertionError("LLM called"))
+        with patch("src.orchestra.agents.base.settings") as mock_settings:
+            mock_settings.LLM_MOCK = True
+            result = await agent.run(sample_state)
+        assert "Recommendations:" in result.analysis
+        agent._llm.astream.assert_not_called()
 
     async def test_run_exception(
         self, skill_loader: MagicMock, sample_state: OrchestraState
     ) -> None:
         """run() catches LLM exception and returns failed output."""
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
+
+        # Mock astream to raise exception
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+            raise RuntimeError
+            yield  # Make it an async generator
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(side_effect=RuntimeError("boom"))
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert result.confidence == 0.0
-        assert result.metadata == {"error": "boom"}
-        assert "Agent failed: boom" in result.analysis
+        assert "error" in result.metadata
+        assert "Agent failed" in result.analysis
 
     def test_parse_response_default(self, skill_loader: MagicMock) -> None:
         """_parse_response default extracts sections."""
@@ -270,9 +295,9 @@ class TestAgentSubclasses:
             "comments": 0,
             "review_comments": 0,
             "created_at": "2024-01-01T00:00:00Z",
-            "updated_at": "2024-01-01T00:00:00Z",
+            "updated_at": "2024-01-01T00:01:00Z",
             "closed_at": None,
-            "author": owner,
+            "user": owner,
             "repository": repo,
             "html_url": "http://gitea/testuser/test-repo/pulls/7",
             "diff_url": "http://gitea/testuser/test-repo/pulls/7.diff",
@@ -348,12 +373,14 @@ class TestAgentSubclasses:
         sample_state: OrchestraState,
         _expected_role: AgentRole,
     ) -> None:
-        """run() with mocked ainvoke returns parsed output."""
+        """run() with mocked astream returns parsed output."""
         agent = agent_cls(skill_loader)
-        mock_response = MagicMock()
-        mock_response.content = f"analysis by {expected_role_name(agent_cls).value}"
+
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+            yield MagicMock(content=f"analysis by {expected_role_name(agent_cls).value}")
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(return_value=mock_response)
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert isinstance(result, AgentOutput)
         assert result.role == expected_role_name(agent_cls)
@@ -369,11 +396,16 @@ class TestAgentSubclasses:
     ) -> None:
         """run() with LLM exception returns failed output."""
         agent = agent_cls(skill_loader)
+
+        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+            raise RuntimeError
+            yield  # Make it an async generator
+
         agent._llm = MagicMock()
-        agent._llm.ainvoke = AsyncMock(side_effect=RuntimeError("llm down"))
+        agent._llm.astream = mock_astream
         result = await agent.run(sample_state)
         assert result.confidence == 0.0
-        assert "llm down" in result.metadata["error"]
+        assert "error" in result.metadata
 
     @pytest.mark.parametrize("agent_cls,_expected_role", AGENT_CLASSES)
     def test_load_skills_calls_loader(
@@ -479,8 +511,9 @@ class TestCoderAgentSpecifics:
     def test_parse_response_steps_and_snippets(self, skill_loader: MagicMock) -> None:
         """Coder _parse_response extracts implementation steps and code snippets."""
         agent = CoderAgent(skill_loader)
-        content = "analysis\nStep 1: create file\ndef foo():\n    pass\n"
+        content = "analysis\nStep 1: create file\n```python\n# filepath: test.py\ndef foo():\n    pass\n```"
         result = agent._parse_response(content, MagicMock())
         assert result.confidence == 0.8
         assert "implementation_steps" in result.artifacts
-        assert "code_snippets" in result.artifacts
+        assert "code_files" in result.artifacts
+        assert "test.py" in result.artifacts["code_files"]

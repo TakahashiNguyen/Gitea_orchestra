@@ -27,7 +27,7 @@ This file provides context for AI agents (Copilot, Cursor, etc.) working on the 
 - **Async**: asyncio, httpx
 - **Message Queue**: Redis (pub/sub, distributed locking)
 - **Orchestration**: LangGraph (agent workflows)
-- **LLM**: OpenAI API (GPT-4o)
+- **LLM**: Anthropic API (Claude)
 - **Sandbox**: gVisor (runsc) for secure code execution
 - **Observability**: structlog, Prometheus, OpenTelemetry
 - **Testing**: pytest, pytest-asyncio
@@ -126,7 +126,6 @@ All code in this repository **must** comply with the standards defined in:
 
 Key variables:
 - `GITEA_URL`, `GITEA_TOKEN`, `GITEA_WEBHOOK_SECRET`, `GITEA_RUNNER_TOKEN`
-- `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_BASE_URL`, `OPENAI_ORG_ID`
 - `REDIS_URL`
 - `RUNNER_HOST`, `RUNNER_PORT`, `LOG_LEVEL`
 - `SANDBOX_RUNTIME`, `SANDBOX_WORKSPACE`, `SANDBOX_TIMEOUT`, `SANDBOX_MEMORY`, `SANDBOX_CPUS`

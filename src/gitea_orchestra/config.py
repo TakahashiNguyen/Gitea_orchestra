@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     gitea_token: str = Field(
         default="",
         description="Gitea personal access token",
+        validation_alias="GITEA_RUNNER_TOKEN",
     )
     gitea_mcp_scopes: str = Field(
         default="issue,pull_request",

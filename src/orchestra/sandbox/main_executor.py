@@ -101,6 +101,23 @@ class SandboxExecutor:
         else:
             # Execute plan in sandbox
             result = await self.runner.run(sandbox_dir, script_name, dry_run)
+            # On a successful production run, apply proposal changes and push a
+            # branch so the supervisor can open a PR (mirrors the base executor).
+            if result.success and not dry_run:
+                repo_dir = sandbox_dir / "repo"
+                await self.base_executor._apply_proposal_code_changes(repo_dir, proposal)
+                push_result = await self.base_executor.push_changes_and_create_pr(
+                    sandbox_dir, proposal, state
+                )
+                if push_result.get("success"):
+                    result.metadata["branch"] = push_result.get("branch")
+                    result.metadata["pr_info"] = {
+                        "owner": push_result.get("owner"),
+                        "repo": push_result.get("repo"),
+                        "branch": push_result.get("branch"),
+                    }
+                elif push_result.get("error"):
+                    logger.warning("Failed to push changes", error=push_result.get("error"))
             return result
         finally:
             # Cleanup sandbox

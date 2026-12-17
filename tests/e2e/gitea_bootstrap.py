@@ -4,34 +4,74 @@ Creates the first admin user via browser sign-up (which auto-promotes to site
 admin), then creates the access token and demo repository via Gitea API.
 
 Usage:
-    GITEA_URL=http://localhost:3000 python tests/e2e/gitea_bootstrap.py
+    python tests/e2e/gitea_bootstrap.py
 
 Environment:
-    GITEA_URL: Base URL of the Gitea instance.
     GITEA_ADMIN_USER: Username for the first (admin) user.
     GITEA_ADMIN_PASSWORD: Password for the first (admin) user.
     GITEA_ADMIN_EMAIL: Email for the first (admin) user.
     GITEA_DEMO_REPO: Name of the demo repository to create.
     GITEA_TOKEN_NAME: Name of the runner access token to create.
+    E2E_PROJECT_NAME: Docker compose project name (optional).
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 from typing import Final
 
 from playwright.async_api import APIRequestContext, Page, async_playwright
 
 # Configuration from environment (matches CI e2e-tests job)
-GITEA_URL: Final[str] = os.getenv("GITEA_URL", "http://localhost:3000")
 ADMIN_USER: Final[str] = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
 ADMIN_PASSWORD: Final[str] = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
 ADMIN_EMAIL: Final[str] = os.getenv("GITEA_ADMIN_EMAIL", "admin@example.com")
 DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
 TOKEN_NAME: Final[str] = os.getenv("GITEA_TOKEN_NAME", "ai-orchestra-runner")
+
+_PROJECT_ROOT = Path(__file__).parent.parent.parent
+
+
+def _get_e2e_project_name() -> str | None:
+    """Get the e2e project name from environment if set."""
+    return os.getenv("E2E_PROJECT_NAME")
+
+
+def _get_compose_port(service: str, container_port: int) -> int | None:
+    """Get the host port mapped to a container port for a service."""
+    project_name = _get_e2e_project_name()
+    cmd = ["docker", "compose", "port", service, str(container_port)]
+    if project_name:
+        cmd = ["docker", "compose", "-p", project_name, "port", service, str(container_port)]
+    result = subprocess.run(
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=_PROJECT_ROOT,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    # Output format: "0.0.0.0:32917"
+    try:
+        host_port = int(result.stdout.strip().split(":")[-1])
+        return host_port
+    except (ValueError, IndexError):
+        return None
+
+
+def _resolve_gitea_url() -> str:
+    """Resolve the actual Gitea URL (compose dynamic port or CI services block)."""
+    port = _get_compose_port("gitea", 3000)
+    if port:
+        return f"http://localhost:{port}"
+    return os.getenv("GITEA_URL", "http://localhost:3000")
 
 
 class GiteaBootstrapError(RuntimeError):
@@ -49,16 +89,33 @@ def _basic_auth_header() -> str:
     return "Basic " + base64.b64encode(f"{ADMIN_USER}:{ADMIN_PASSWORD}".encode()).decode()
 
 
-async def _signup_admin_user(page: Page, base_url: str) -> None:
-    """Sign up the first user via the browser form (auto-promotes to site admin)."""
+async def _signup_admin_user(
+    page: Page,
+    base_url: str,
+    user_name: str | None = None,
+    password: str | None = None,
+    email: str | None = None,
+) -> None:
+    """Sign up the first user via the browser form (auto-promotes to site admin).
+
+    Args:
+        page: Playwright page to drive.
+        base_url: Gitea base URL.
+        user_name: Username (defaults to GITEA_ADMIN_USER).
+        password: Password (defaults to GITEA_ADMIN_PASSWORD).
+        email: Email (defaults to GITEA_ADMIN_EMAIL).
+    """
+    user_name = user_name or ADMIN_USER
+    password = password or ADMIN_PASSWORD
+    email = email or ADMIN_EMAIL
     await page.goto(f"{base_url}/user/sign_up")
     await page.wait_for_selector('input[name="user_name"]', timeout=10000)
 
     # Gitea 28.4 sign-up fields: user_name, email, password, retype (no __csrf)
-    await page.fill('input[name="user_name"]', ADMIN_USER)
-    await page.fill('input[name="email"]', ADMIN_EMAIL)
-    await page.fill('input[name="password"]', ADMIN_PASSWORD)
-    await page.fill('input[name="retype"]', ADMIN_PASSWORD)
+    await page.fill('input[name="user_name"]', user_name)
+    await page.fill('input[name="email"]', email)
+    await page.fill('input[name="password"]', password)
+    await page.fill('input[name="retype"]', password)
 
     # Gitea 28.4 submit button text is "Register Account"
     await page.click('button.ui.primary.button:has-text("Register Account")')
@@ -67,10 +124,10 @@ async def _signup_admin_user(page: Page, base_url: str) -> None:
     # keeps polling (heatmap/repo search) so networkidle never settles
     await page.wait_for_url(f"{base_url}/", timeout=30000)
     await page.wait_for_selector("[role='menu'][aria-label*='Profile and Settings']", timeout=10000)
-    print(f"Admin user '{ADMIN_USER}' created and logged in")
+    print(f"Admin user '{user_name}' created and logged in")
 
 
-async def _create_access_token(api: APIRequestContext) -> None:
+async def _create_access_token(api: APIRequestContext) -> str:
     """Create the AI Orchestra runner access token via Gitea API."""
     # Gitea 28.4 expects the "name" field (not "token_name")
     resp = await api.post(
@@ -80,7 +137,15 @@ async def _create_access_token(api: APIRequestContext) -> None:
     )
     if resp.status >= 400:
         raise GiteaBootstrapError(resp.status, await resp.text())
-    print(f"Access token '{TOKEN_NAME}' created successfully")
+    token_payload = await resp.json()
+    token_sha1 = token_payload.get("sha1", "")
+    if token_sha1:
+        # Let CI hand the real token to the runner (see ci.yml restart step);
+        # written unmasked because the runner needs it as a compose env var.
+        print(f"Created access token for '{TOKEN_NAME}': {token_sha1}")
+    else:
+        print(f"Access token '{TOKEN_NAME}' already exists")
+    return token_sha1
 
 
 async def _create_demo_repo(api: APIRequestContext) -> None:
@@ -97,7 +162,7 @@ async def _create_demo_repo(api: APIRequestContext) -> None:
 
 async def main() -> int:
     """Run the Gitea bootstrap sequence."""
-    base_url = GITEA_URL.rstrip("/")
+    base_url = _resolve_gitea_url().rstrip("/")
     print(f"Bootstrapping Gitea at {base_url}")
 
     async with async_playwright() as pw:
@@ -106,6 +171,7 @@ async def main() -> int:
         page = await context.new_page()
 
         exit_code = 0
+        token_sha1 = ""
         try:
             await _signup_admin_user(page, base_url)
             # API context for authenticated calls (sign-up session cookies not needed)
@@ -114,7 +180,7 @@ async def main() -> int:
                 extra_http_headers={"Content-Type": "application/json"},
             )
             try:
-                await _create_access_token(api)
+                token_sha1 = await _create_access_token(api)
                 await _create_demo_repo(api)
                 print("Gitea bootstrap completed successfully")
             finally:
@@ -125,6 +191,12 @@ async def main() -> int:
         finally:
             await context.close()
             await browser.close()
+        # Output token for GitHub Actions step output (using GITHUB_OUTPUT file)
+        if token_sha1:
+            github_output = os.getenv("GITHUB_OUTPUT")
+            if github_output:
+                with Path(github_output).open("a", encoding="utf-8") as f:
+                    f.write(f"token={token_sha1}\n")
         return exit_code
 
 

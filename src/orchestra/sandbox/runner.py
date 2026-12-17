@@ -1,6 +1,6 @@
 """Sandbox Runner.
 
-Runs execution scripts in gVisor sandbox.
+Runs execution scripts in a sandboxed environment.
 All classes and functions use strict typing with full type annotations and Google-style docstrings.
 """
 
@@ -25,17 +25,27 @@ _MAX_SUMMARY_LINES_BEFORE_BREAK: int = 5
 
 
 class SandboxRunner:
-    """Runs execution scripts in gVisor sandbox.
+    """Runs execution scripts in a sandboxed environment.
+
+    Current implementation: executes directly in the runner container
+    (non-sandboxed) for e2e testing.
+    TODO: Implement Docker-in-Docker sandbox with network isolation and
+    resource limits.
+    gVisor code path is preserved under src/orchestra/sandbox/gvisor_runner.py for future use.
 
     Attributes:
-        runsc_path: Path to runsc binary.
+        runsc_path: Path to runsc binary (for gVisor configuration).
         default_timeout: Default execution timeout in seconds.
-        default_memory: Default memory limit for sandbox.
-        default_cpus: Default CPU limit for sandbox.
+        default_memory: Default memory limit for sandbox (reserved).
+        default_cpus: Default CPU limit for sandbox (reserved).
     """
 
     def __init__(self) -> None:
         """Initialize the sandbox runner with settings from config."""
+        # Check if Docker is available for container-based sandbox
+        self.docker_path: str = shutil.which("docker") or "/usr/local/bin/docker"
+
+        # Track gVisor runner configuration (not used in current implementation)
         self.runsc_path: str = shutil.which("runsc") or "/usr/local/bin/runsc"
         self.default_timeout: int = settings.SANDBOX_TIMEOUT
         self.default_memory: str = settings.SANDBOX_MEMORY
@@ -47,27 +57,16 @@ class SandboxRunner:
         script_name: str,
         dry_run: bool = False,
     ) -> ExecutionResult:
-        """Run the execution script in gVisor sandbox or directly for dry-run.
+        """Run the execution script in a sandboxed environment.
+
+        Current implementation: simple subprocess execution (no real isolation).
+        Future: Docker-in-Docker with --network=none, --read-only, resource limits.
+        gVisor code is preserved in separate module for reference.
 
         Args:
             sandbox_dir: Sandbox workspace directory.
             script_name: Name of the script to execute.
-            dry_run: Whether this is a dry run.
-
-        Returns:
-            ExecutionResult with outcome.
-        """
-        if dry_run:
-            return await self._run_dry_run(sandbox_dir, script_name)
-
-        return await self._run_production(sandbox_dir, script_name)
-
-    async def _run_dry_run(self, sandbox_dir: Path, script_name: str) -> ExecutionResult:
-        """Run script directly without sandbox for dry-run.
-
-        Args:
-            sandbox_dir: Sandbox workspace directory.
-            script_name: Name of the script to execute.
+            dry_run: Whether this is a dry run (script contains dry-run logic).
 
         Returns:
             ExecutionResult with outcome.
@@ -75,8 +74,26 @@ class SandboxRunner:
         start_time = time.time()
         script_path = sandbox_dir / script_name
 
-        logger.info("Running dry-run (no sandbox)", script=script_name)
+        logger.info(
+            "Running execution script",
+            script=script_name,
+            sandbox=str(sandbox_dir),
+            dry_run=dry_run,
+        )
+
         try:
+            # For now, execute directly in the runner container
+            # TODO: Replace with Docker-in-Docker execution for proper isolation:
+            """
+            docker run --rm \
+                --network=none \
+                --read-only \
+                --tmpfs=/workspace:size=1G,exec \
+                -v {sandbox_dir}:/workspace:ro \
+                gitea-orchestra-base:latest \
+                /bin/bash /workspace/{script_name}
+            """
+
             proc = await asyncio.create_subprocess_exec(
                 "/bin/bash",
                 str(script_path),
@@ -99,49 +116,55 @@ class SandboxRunner:
                 output=output,
                 error=error,
                 execution_time_seconds=execution_time,
-                dry_run=True,
+                dry_run=dry_run,
             )
         except TimeoutError:
             execution_time = time.time() - start_time
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Dry-run timed out after {self.default_timeout}s",
+                error=f"Script timed out after {self.default_timeout}s",
                 execution_time_seconds=execution_time,
-                dry_run=True,
+                dry_run=dry_run,
             )
         except Exception as e:
             execution_time = time.time() - start_time
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Dry-run failed: {e!s}",
+                error=f"Script failed: {e!s}",
                 execution_time_seconds=execution_time,
-                dry_run=True,
+                dry_run=dry_run,
             )
 
-    async def _run_production(self, sandbox_dir: Path, script_name: str) -> ExecutionResult:
+    async def _run_production(
+        self, sandbox_dir: Path, script_name: str, dry_run: bool = False
+    ) -> ExecutionResult:
         """Run script in gVisor sandbox for production.
 
         Args:
             sandbox_dir: Sandbox workspace directory.
             script_name: Name of the script to execute.
+            dry_run: Whether this is a dry run.
 
         Returns:
             ExecutionResult with outcome.
         """
         start_time = time.time()
 
-        # Build runsc command for production run
+        # runsc only accepts resource/network flags on `run` (OCI bundles). `do` is the
+        # only form usable without building a bundle; it takes no memory/CPU limits.
+        # shortcut: no per-sandbox CPU/memory limit, add when moving to OCI bundles.
+        # --rootless avoids cgroup setup (unavailable in an unprivileged container) and
+        # falls back to host networking; requires seccomp=unconfined on the container.
         runsc_cmd = [
             self.runsc_path,
-            "run",
-            "--rootless",
-            "--network=none",  # No network access
-            f"--cpus={self.default_cpus}",
-            f"--memory={self.default_memory}",
-            "--tmpfs=/workspace:size=1G,exec,mode=755",
-            f"--bind={sandbox_dir}:/workspace",
+            "--rootless=true",
+            "--ignore-cgroups",
+            "do",
+            "-force-overlay=false",  # Persist script changes to sandbox_dir.
+            f"-volume={sandbox_dir}:/workspace",
+            "-cwd=/workspace",
             "--",
             "/bin/bash",
             f"/workspace/{script_name}",
@@ -173,15 +196,15 @@ class SandboxRunner:
                     output=output,
                     changes_summary=changes_summary,
                     execution_time_seconds=execution_time,
-                    dry_run=False,
+                    dry_run=dry_run,
                 )
 
             return ExecutionResult(
                 success=False,
                 output=output,
-                error=f"Sandbox exited with code {proc.returncode}",
+                error=f"Script exited with code {proc.returncode}",
                 execution_time_seconds=execution_time,
-                dry_run=False,
+                dry_run=dry_run,
             )
 
         except TimeoutError:
@@ -189,18 +212,18 @@ class SandboxRunner:
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Sandbox execution timed out after {self.default_timeout}s",
+                error=f"Script execution timed out after {self.default_timeout}s",
                 execution_time_seconds=execution_time,
-                dry_run=False,
+                dry_run=dry_run,
             )
         except Exception as e:
             execution_time = time.time() - start_time
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Sandbox execution failed: {e!s}",
+                error=f"Script execution failed: {e!s}",
                 execution_time_seconds=execution_time,
-                dry_run=False,
+                dry_run=dry_run,
             )
 
     def _extract_changes_summary(self, output: str, _sandbox_dir: Path) -> str:
