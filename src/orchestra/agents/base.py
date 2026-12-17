@@ -79,9 +79,14 @@ class BaseAgent(ABC):
                 kwargs["anthropic_api_url"] = settings.ANTHROPIC_BASE_URL
                 # Custom proxy endpoints need the auth token as the API key
                 # (ChatAnthropic sends Authorization: Bearer <anthropic_api_key>)
-                # Only override if ANTHROPIC_AUTH_TOKEN is explicitly set
-                if settings.ANTHROPIC_AUTH_TOKEN:
-                    kwargs["anthropic_api_key"] = settings.ANTHROPIC_AUTH_TOKEN
+                if not settings.ANTHROPIC_AUTH_TOKEN:
+                    msg = (
+                        "ANTHROPIC_AUTH_TOKEN must be set when ANTHROPIC_BASE_URL "
+                        "is configured. Custom proxy endpoints require an explicit "
+                        "auth token."
+                    )
+                    raise ValueError(msg)
+                kwargs["anthropic_api_key"] = settings.ANTHROPIC_AUTH_TOKEN
             self._llm = ChatAnthropic(**kwargs)
         return self._llm
 

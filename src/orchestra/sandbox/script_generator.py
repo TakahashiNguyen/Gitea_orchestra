@@ -10,8 +10,6 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.config import settings
-
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -42,10 +40,8 @@ class ExecutionScriptGenerator:
         """
         plan = self._generate_plan(proposal, _state)
 
-        # Sanitize proposal title for shell use
-        safe_title = (
-            proposal.title.replace(" ", "-").replace("/", "-").replace("'", "").replace('"', "")
-        )
+        # Sanitize proposal title for shell use - escape all shell metacharacters
+        safe_title = re.sub(r"[\s/\"'`$\\]", "_", proposal.title)
 
         script_parts = [
             "#!/bin/bash",
@@ -56,7 +52,7 @@ class ExecutionScriptGenerator:
             f"# Dry Run: {dry_run}",
             "",
             f"export PROPOSAL_TITLE='{safe_title}'",
-            f"export GITEA_TOKEN='{settings.GITEA_TOKEN}'",
+            # GITEA_TOKEN is passed via environment from the runner, not embedded in script
             "",
             "cd /workspace/repo",
             "echo '=== Sandbox Execution Started ==='",
@@ -153,7 +149,7 @@ class ExecutionScriptGenerator:
         plan.append(
             {
                 "step": "publish",
-                "description": "Commit and push changes to Gitea",
+                "description": "Commit and push changes to Gitea via PR",
                 "commands": [
                     "cd /workspace/repo",
                     "git config user.email 'orchestra@gitea.local'",
@@ -161,12 +157,10 @@ class ExecutionScriptGenerator:
                     "git add -A",
                     "git diff --cached --quiet || "
                     "git commit -m 'AI Orchestra: Implement ${PROPOSAL_TITLE:-proposal}'",
-                    # Use authenticated push URL with Gitea token (handle both http and https)
-                    # Push to the default branch (main) instead of creating a new branch
-                    "AUTH_URL=$(git remote get-url origin | "
-                    "sed -e 's|https://|https://oauth2:'${GITEA_TOKEN}'@|' "
-                    "-e 's|http://|http://oauth2:'${GITEA_TOKEN}'@|')",
-                    'git push "$AUTH_URL" HEAD:main 2>&1 || echo "Push completed or no changes"',
+                    # Create a feature branch and push (PR creation handled by runner)
+                    'BRANCH_NAME="orchestra/${PROPOSAL_TITLE:-proposal}-$(date +%s)"',
+                    'git checkout -b "$BRANCH_NAME"',
+                    'git push origin "$BRANCH_NAME" 2>&1 || echo "Push completed or no changes"',
                 ],
             }
         )

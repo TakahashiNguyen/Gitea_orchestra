@@ -55,7 +55,7 @@ _REDIS_URL_PREFIXES: tuple[str, str] = ("redis://", "rediss://")
 _MIN_PORT: int = 1
 _MAX_PORT: int = 65535
 _VALID_LOG_LEVELS: frozenset[str] = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
-_VALID_SANDBOX_RUNTIMES: frozenset[str] = frozenset({"runsc"})
+_VALID_SANDBOX_RUNTIMES: frozenset[str] = frozenset({"runsc", "runc"})
 _MIN_SANDBOX_TIMEOUT: int = 1
 _MAX_SANDBOX_TIMEOUT: int = 3600
 _MIN_SANDBOX_CPUS: float = 0.1
@@ -113,7 +113,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=True,
-        extra="forbid",
+        extra="ignore",
     )
 
     # Gitea Configuration

@@ -285,13 +285,28 @@ class SandboxExecutor:
         clone_parts = urlparse(clone_url)
         if not clone_parts.scheme or not clone_parts.netloc:
             return clone_url
-        # Rewrite when the clone URL points to localhost (external) rather than
-        # the internal Docker hostname. Allow cross-scheme rewrites (e.g., external
-        # HTTPS to internal HTTP) when host is localhost/127.0.0.1.
+
+        # Only rewrite when the clone URL points to localhost (external) rather
+        # than the internal Docker hostname. If the hostname already matches
+        # the internal hostname, still rewrite if the port differs.
+        internal_host = internal_parts.hostname or ""
         clone_host = clone_parts.hostname or ""
         is_localhost = clone_host in ("localhost", "127.0.0.1", "::1")
-        if not is_localhost and clone_parts.scheme != internal_parts.scheme:
+        is_internal_host = clone_host == internal_host
+
+        if is_internal_host and clone_parts.port == internal_parts.port:
+            # Already using internal hostname AND port - don't rewrite
             return clone_url
+        if is_localhost:
+            # Localhost - rewrite to internal
+            pass
+        elif is_internal_host:
+            # Internal hostname but different port - rewrite
+            pass
+        else:
+            # Unknown external host - rewrite for safety
+            pass
+
         # Preserve userinfo (e.g., oauth2:token@) from the clone URL
         if clone_parts.username and clone_parts.password:
             userinfo = f"{clone_parts.username}:{clone_parts.password}@"
@@ -301,6 +316,7 @@ class SandboxExecutor:
             userinfo = ""
         # Build new netloc with preserved userinfo
         new_netloc = f"{userinfo}{internal_parts.netloc}"
+        # Use internal scheme for rewritten URLs
         return clone_url.replace(
             f"{clone_parts.scheme}://{clone_parts.netloc}",
             f"{internal_parts.scheme}://{new_netloc}",

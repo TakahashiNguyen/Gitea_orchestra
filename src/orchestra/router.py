@@ -129,11 +129,27 @@ class MultiAgentSupervisor:
 
         Returns:
             Owner login string.
+
+        Raises:
+            ValueError: If owner cannot be resolved to a valid login string.
         """
         if isinstance(owner, str):
+            if not owner:
+                msg = "Owner login string is empty"
+                raise ValueError(msg)
             return owner
         if isinstance(owner, dict):
-            return str(owner.get("login", ""))
+            login = owner.get("login")
+            if not login:
+                # Try alternative keys that Gitea might use
+                login = owner.get("username") or owner.get("name")
+            if not login:
+                msg = f"Owner dict missing 'login' key (also checked 'username', 'name'): {owner}"
+                raise ValueError(msg)
+            return str(login)
+        if not hasattr(owner, "login") or not owner.login:
+            msg = "Owner object missing 'login' attribute"
+            raise ValueError(msg)
         return str(owner.login)
 
     def _build_graph(self) -> CompiledGraph[OrchestraState]:
@@ -180,14 +196,35 @@ class MultiAgentSupervisor:
         # Multi-agent chain: architect -> coder -> reviewer -> security -> devops -> propose.
         # Use a conditional decision so each chain node only advances to the next
         # uncompleted agent (or to propose when the chain is done). Single-agent
-        # triggers (len(agent_roles) == 1) go straight to propose.
+        # triggers go straight to propose.
         # LangGraph runs ALL outgoing edges in parallel, so plain edges would
         # race propose ahead of the remaining chain agents.
         def _chain_decision(state: OrchestraState) -> str:
             """Decide next step in the multi-agent chain or go to propose."""
-            # Single-agent trigger: the one agent that ran goes straight to propose.
-            if len(state.agent_roles) <= 1:
-                return "propose"
+            # Single-agent trigger: if only one agent role was requested, go straight to propose.
+            # Check trigger_command to determine if it was a single-agent trigger.
+            if state.trigger_command:
+                trigger_lower = state.trigger_command.lower()
+                single_triggers = [
+                    "@architect",
+                    "/design",
+                    "@coder",
+                    "/implement",
+                    "@reviewer",
+                    "/review",
+                    "@security",
+                    "/security-scan",
+                    "@devops",
+                    "/deploy",
+                    "/test",
+                    "@teamlead",
+                    "@team-lead",
+                    "/help",
+                    "/ask",
+                    "/question",
+                ]
+                if any(t in trigger_lower for t in single_triggers):
+                    return "propose"
 
             chain = [
                 AgentRole.ARCHITECT,
@@ -470,13 +507,13 @@ class MultiAgentSupervisor:
 
         # Use LangGraph interrupt to pause execution and wait for human input
         # The interrupt value contains the proposals for the human to review.
-        # Note: index is 1-based for user-facing display (matching format_for_human)
+        # Note: index is 0-based for internal consistency (webhook handler also uses 0-based)
         human_input = interrupt(
             {
                 "type": "human_selection",
                 "proposals": [
                     {
-                        "index": i + 1,  # 1-based for user display
+                        "index": i,  # 0-based for internal consistency
                         "title": p.title,
                         "description": p.description,
                         "confidence": p.confidence,
@@ -511,11 +548,10 @@ class MultiAgentSupervisor:
         action = state.human_selection.get("action")
         index = state.human_selection.get("index")
 
-        # Convert 1-based index from UI to 0-based internal if needed
-        if index is not None and index > 0 and state.proposals and index <= len(state.proposals):
-            # The interrupt sends 1-based, so we convert to 0-based here
-            index = index - 1
-            state.human_selection["index"] = index
+        # Index is now 0-based (from interrupt and webhook handler).
+        # Validate range.
+        if index is not None and state.proposals and not (0 <= index < len(state.proposals)):
+            return "error"
 
         if action in {"execute", "choose", "dry-run"}:
             return "execute"
@@ -525,10 +561,7 @@ class MultiAgentSupervisor:
             return "abort"
 
         # Default to execute when index is explicitly provided (not None)
-        if index is not None:
-            return "execute"
-
-        return "error"
+        return "execute" if index is not None else "error"
 
     async def _execute_node(self, state: OrchestraState) -> OrchestraState:
         """Execute selected solution in sandbox.
@@ -552,6 +585,7 @@ class MultiAgentSupervisor:
             state.error = "No proposal index specified"
             return state
 
+        # Index is 0-based (from interrupt or webhook handler)
         if not (0 <= index < len(state.proposals)):
             logger.error("Proposal index out of range", index=index, count=len(state.proposals))
             state.error = (
