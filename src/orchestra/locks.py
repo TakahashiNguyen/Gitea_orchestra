@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from typing import Any
 
 
 class LockRegistry:
@@ -23,13 +24,17 @@ class LockRegistry:
     Attributes:
         _locks: Internal mapping from key to asyncio.Lock.
         _acquire_timeout: Maximum seconds to wait for lock acquisition.
+        _lock_owners: Mapping from key to task that currently holds the lock.
     """
 
-    _acquire_timeout: float = 0.1
+    # Timeout for lock acquisition - configurable via environment in production
+    # Default 5 seconds to allow for GC pauses and contention
+    _acquire_timeout: float = 5.0
 
     def __init__(self) -> None:
         """Initialize the lock registry."""
         self._locks: dict[tuple[str, str, int], asyncio.Lock] = {}
+        self._lock_owners: dict[tuple[str, str, int], asyncio.Task[Any]] = {}
 
     def _make_key(self, owner: str, repo: str, issue_number: int) -> tuple[str, str, int]:
         """Create a normalized lock key."""
@@ -69,11 +74,16 @@ class LockRegistry:
         except TimeoutError:
             return None
         else:
+            # Track ownership by current task
+            current_task = asyncio.current_task()
+            if current_task is not None:
+                self._lock_owners[key] = current_task
             return lock
 
     def release(self, owner: str, repo: str, issue_number: int) -> None:
         """Release the lock for the given issue/PR.
 
+        Verifies the caller owns the lock before releasing.
         Cleans up the lock from registry if no waiters remain.
 
         Args:
@@ -86,19 +96,33 @@ class LockRegistry:
         if lock is None:
             return
 
-        # Only release if we hold it (locked and not by another task)
+        # Verify ownership: only the task that acquired the lock can release it
+        current_task = asyncio.current_task()
+        lock_owner = self._lock_owners.get(key)
+        if lock_owner is not current_task:
+            # Not the owner - don't release someone else's lock
+            return
+
+        # Release the lock (we own it)
         if lock.locked():
             with contextlib.suppress(RuntimeError):
                 lock.release()
 
-        # Clean up if no waiters
-        waiters = getattr(lock, "_waiters", None)
-        if not lock.locked() and (waiters is None or len(waiters) == 0):
+        # Clean up ownership tracking
+        self._lock_owners.pop(key, None)
+
+        # Clean up if the lock is now unlocked and has no waiters.
+        # Note: asyncio.Lock.locked() returns True if held OR if there are waiters.
+        # We can only safely pop when the lock is fully unlocked (not held, no waiters).
+        # Since we just released and were the owner, if locked() is False now,
+        # there are no waiters.
+        if not lock.locked():
             self._locks.pop(key, None)
 
     def reset(self) -> None:
         """Clear all locks. Useful for testing to avoid event loop conflicts."""
         self._locks.clear()
+        self._lock_owners.clear()
 
 
 # Module-level singleton

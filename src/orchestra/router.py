@@ -484,7 +484,14 @@ class MultiAgentSupervisor:
             logger.error("No human selection found")
             return state
 
-        selected_proposal = state.proposals[state.human_selection["index"]]
+        index = state.human_selection.get("index")
+        if not isinstance(index, int) or index < 0 or index >= len(state.proposals):
+            logger.error("Invalid proposal index", index=index, count=len(state.proposals))
+            state.error = f"Invalid proposal index {index} (have {len(state.proposals)} proposals)"
+            state.status = "error"
+            return state
+
+        selected_proposal = state.proposals[index]
         state.selected_proposal = selected_proposal
 
         # Check if dry-run
