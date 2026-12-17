@@ -1,0 +1,130 @@
+[
+  {
+    "file": "src/orchestra/state/orchestra_state.py",
+    "line": 132,
+    "summary": "Pydantic Annotated with custom merge functions will not work for LangGraph state merging. The _merge_str, _merge_agent_roles, _merge_agent_outputs, _merge_thinking_logs, _merge_proposals, _merge_dict, _merge_any_payload functions are used as metadata on Annotated types, but LangGraph's reducer mechanism requires either using add_messages pattern or implementing __add__ on the state class. These merge functions will be ignored by LangGraph.",
+    "failure_scenario": "When the graph runs with multiple nodes updating the same state fields (e.g., agent_outputs from architect and coder nodes), LangGraph will not call the merge functions and will instead replace the entire field value, losing updates from earlier nodes.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/router/supervisor.py",
+    "line": 478,
+    "summary": "The _wait_human_node unconditionally auto-selects the first proposal for ALL runs (not just automated tests). The comment says 'For automated testing: auto-select first proposal if no human selection' but there is no guard to check if this is a test environment. In production, this bypasses the human-in-the-loop entirely.",
+    "failure_scenario": "A user comments '/orchestra' on an issue, the supervisor posts proposals to Gitea, then immediately auto-selects proposal 0 and executes it in dry-run mode without any human interaction. The human never gets a chance to review or choose.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/router/supervisor.py",
+    "line": 496,
+    "summary": "The _wait_human_node calls _post_proposals_to_gitea for new orchestrations, but the human_selection is set immediately after. The graph then transitions to 'executing' status and continues to _execute_node in the same invocation. This means the Gitea comment is posted but the user never gets time to respond before execution begins.",
+    "failure_scenario": "Human sees the proposal comment appear on the issue, but by the time they click to view it, the execution has already completed (or failed) because the graph didn't actually pause.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/router/supervisor.py",
+    "line": 116,
+    "summary": "The MultiAgentSupervisor constructor creates GiteaClient, SkillLoader, agents, SandboxExecutor, and SolutionProposer eagerly at module import time via the global get_supervisor() singleton. This makes testing difficult and can cause side effects during import (e.g., network connections, file I/O).",
+    "failure_scenario": "Importing src.orchestra.router triggers GiteaClient initialization which may attempt network connections or read config, causing test failures or slow startup.",
+    "severity": "nit",
+    "category": "design"
+  },
+  {
+    "file": "src/orchestra/locks.py",
+    "line": 68,
+    "summary": "The lock acquisition timeout is hardcoded to 0.1 seconds (_acquire_timeout = 0.1). This is extremely short for a distributed system - any slight GC pause, network latency, or contention will cause lock acquisition to fail and the webhook to be rejected with 'orchestra_running'.",
+    "failure_scenario": "Two webhooks for the same issue arrive 50ms apart. The second one fails to acquire the lock within 100ms and gets rejected, even though the first webhook's processing hasn't actually started yet.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/locks.py",
+    "line": 98,
+    "summary": "The release() method uses `if not lock.locked()` to decide whether to clean up the lock from the registry. However, asyncio.Lock.locked() returns True if the lock is held OR if there are waiters. This means a lock with waiters will never be cleaned up even after the holder releases it, causing a memory leak over time.",
+    "failure_scenario": "Many issues are processed over time. Each creates a lock that stays in the registry forever because waiters existed at some point. The _locks dict grows unbounded.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/locks.py",
+    "line": 101,
+    "summary": "The release() method doesn't verify that the caller actually holds the lock before releasing it. asyncio.Lock.release() will raise RuntimeError if the lock isn't held, which is suppressed. But if a different task calls release() while the lock is held by another task, it will silently succeed (releasing someone else's lock) and potentially clean up the lock while the true owner is still using it.",
+    "failure_scenario": "Task A acquires lock for issue #123. Task B calls release() for issue #123 (due to a bug or race). Task B's release() succeeds, removes the lock from registry. Task A continues thinking it holds the lock but it's gone.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/webhook/handler.py",
+    "line": 510,
+    "summary": "The deduplication lock is acquired BEFORE checking if the trigger command is a human selection command (/choose, /execute, /dry-run, /abort, /refine). This means if an orchestra is already running and a human tries to select a proposal, the /choose command will be rejected with 'orchestra_running' instead of being processed as a resume.",
+    "failure_scenario": "Orchestra posts proposals to Gitea and is waiting (status='waiting_human'). User comments '/choose 1' to select proposal 1. The webhook handler tries to acquire the lock, finds it held by the waiting orchestra, and rejects the selection command.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/webhook/handler.py",
+    "line": 106,
+    "summary": "The verify_webhook_signature function logs the expected HMAC signature prefix in debug logs. Even though it's truncated to 16 characters, this is sensitive data that should never be logged. An attacker with log access could use this to validate signature guesses.",
+    "failure_scenario": "Debug logs are exposed (e.g., via log aggregation system). An attacker reads the expected signature prefix and uses it to reduce the search space for HMAC brute-forcing.",
+    "severity": "important",
+    "category": "security"
+  },
+  {
+    "file": "src/webhook/handler.py",
+    "line": 289,
+    "summary": "The _parse_selection_command function handles '/choose <n> [dry-run|execute]' but doesn't handle '/execute <n>' or '/dry-run <n>' as alternative syntaxes in the regex. However, extract_trigger_command() returns the full command line, so '/execute 1' would be parsed by the regex at line 324-329. The issue is that '/choose 1 dryrun' (no hyphen) is accepted but '/execute 1 dryrun' is not - inconsistent parsing.",
+    "failure_scenario": "User types '/choose 1 dryrun' (no hyphen) - accepted. User types '/execute 1 dryrun' - rejected with 'failed to resume' note. Inconsistent UX.",
+    "severity": "nit",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/router/supervisor.py",
+    "line": 561,
+    "summary": "The _execute_node accesses state.human_selection.get('index') but doesn't handle the case where human_selection has action='refine' or action='abort' (which don't have an index). The code will try to use index=None, causing 'Invalid proposal index None' error and setting state.status='error'.",
+    "failure_scenario": "Human selects '/refine' to provide feedback. The graph routes to _execute_node (due to how edges are wired - 'refine' goes to 'architect' but wait_human sets status='executing' for execute action only... actually need to trace this more carefully).",
+    "severity": "pre_existing",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/webhook_processor.py",
+    "line": 130,
+    "summary": "The _handle_resume_command function creates initial_state from existing_state.to_orchestra_state(), then sets initial_state.payload = payload and initial_state.delivery_id = delivery_id. But it doesn't update other critical fields like event_type, trigger_command, or agent_roles from the new payload. The restored state may have stale routing info.",
+    "failure_scenario": "Original orchestration was triggered by '/orchestra' (multi-agent). User comments '/choose 1' on a DIFFERENT event type (e.g., pull_request_comment instead of issue_comment). The restored state has event_type='issue_comment' but the new payload is pull_request_comment, causing mismatched posting logic.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/webhook_processor.py",
+    "line": 225,
+    "summary": "The process_webhook_event function handles resume commands by calling _handle_resume_command which runs the graph via supervisor._graph.ainvoke(). But the main flow ALSO runs the graph via supervisor._graph.ainvoke() at line 247. This means for resume commands, the graph runs TWICE - once in _handle_resume_command and once in the main flow (since it doesn't return early).",
+    "failure_scenario": "User comments '/choose 1'. _handle_resume_command runs the graph to completion. Then the function returns, but process_webhook_event continues and runs the graph AGAIN with a fresh initial_state, creating a duplicate orchestration.",
+    "severity": "important",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/router/supervisor.py",
+    "line": 128,
+    "summary": "The route_decision logic checks 'if state.proposals and state.human_selection: return \"resume\"'. But the 'resume' target maps to 'wait_human' node. This means on resume, the graph goes route -> wait_human. The wait_human_node sees is_resume=True (human_selection is not None) and skips posting proposals, but then sets status='executing' and returns. The human_decision then routes to 'execute'. This flow works but the naming is confusing - 'resume' goes to wait_human.",
+    "failure_scenario": "Not a bug per se, but confusing. On resume, the graph visits wait_human_node which has special 'is_resume' logic. If that logic has bugs, resume breaks.",
+    "severity": "nit",
+    "category": "design"
+  },
+  {
+    "file": "src/orchestra/state/orchestra_state.py",
+    "line": 151,
+    "summary": "The current_agent field uses Annotated[AgentRole | None, _merge_str] but _merge_str is for strings. If two nodes set current_agent to different AgentRole enums, the merge function will compare them as strings (via str()) which may not work correctly for enum comparison.",
+    "failure_scenario": "Architect node sets current_agent=AgentRole.ARCHITECT. Coder node sets current_agent=AgentRole.CODER. The merge function receives existing='architect', new='coder' (string values) and returns 'coder' (prefers new). This might work by accident but is fragile.",
+    "severity": "nit",
+    "category": "correctness"
+  },
+  {
+    "file": "src/orchestra/router/supervisor.py",
+    "line": 323,
+    "summary": "The _determine_agents function checks trigger_key in trigger_lower using substring matching. This means '/design-system' would match '/design' and trigger Architect. Also '@coder-review' would match '@coder'. The matching should be word-boundary aware.",
+    "failure_scenario": "User writes '@coder-review this PR' - triggers Coder agent instead of Reviewer. User writes '/design-system' - triggers Architect instead of being unrecognized.",
+    "severity": "nit",
+    "category": "correctness"
+  }
+]

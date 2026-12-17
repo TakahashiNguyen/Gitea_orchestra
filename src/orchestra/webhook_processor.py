@@ -130,29 +130,41 @@ async def _handle_resume_command(
     initial_state = existing_state.to_orchestra_state()
     initial_state.payload = payload
     initial_state.delivery_id = delivery_id  # Use new delivery_id for tracking
+    # Update critical fields from new payload/event to handle cross-event resumes
+    initial_state.event_type = event_type
+    initial_state.trigger_command = trigger_command
 
     # Apply human selection based on command
-    if trigger_command.startswith("/choose"):
+    if trigger_command.startswith(("/choose", "/execute", "/dry-run")):
         parts = trigger_command.split()
         if len(parts) < _MIN_CHOOSE_PARTS:
-            logger.warning("Invalid /choose command format", command=trigger_command)
+            logger.warning("Invalid selection command format", command=trigger_command)
             return
         try:
             # Proposals are displayed 1-based ("Proposal 1"), but the
             # graph uses 0-based indexes (auto-select uses index 0).
             proposal_index = int(parts[1]) - 1
             if proposal_index < 0:
-                logger.warning("Invalid /choose index (must be >= 1)", command=trigger_command)
+                logger.warning("Invalid selection index (must be >= 1)", command=trigger_command)
                 return
-            dry_run = "dry-run" in parts or "dryrun" in parts
+            dry_run = (
+                trigger_command.startswith("/dry-run") or "dry-run" in parts or "dryrun" in parts
+            )
+            # Determine action based on command prefix
+            if trigger_command.startswith("/choose"):
+                action = "choose"
+            elif trigger_command.startswith("/execute"):
+                action = "execute"
+            else:  # /dry-run
+                action = "dry-run"
             initial_state.human_selection = {
-                "action": "execute",
+                "action": action,
                 "index": proposal_index,
                 "dry_run": dry_run,
             }
             initial_state.status = "executing"
         except ValueError:
-            logger.warning("Invalid /choose command format", command=trigger_command)
+            logger.warning("Invalid selection command format", command=trigger_command)
             return
     elif trigger_command.startswith("/refine"):
         # Extract feedback from command (everything after /refine)
@@ -215,17 +227,15 @@ async def process_webhook_event(
 
     supervisor = get_supervisor()
 
-    # Handle resume commands (/choose, /refine, /abort) - find existing orchestration from comments
-    if trigger_command and trigger_command.startswith(("/choose", "/refine", "/abort")):
+    # Handle resume commands (/choose, /execute, /dry-run, /refine, /abort) -
+    # find existing orchestration from comments
+    if trigger_command and trigger_command.startswith(
+        ("/choose", "/execute", "/dry-run", "/refine", "/abort")
+    ):
         await _handle_resume_command(supervisor, event_type, payload, trigger_command, delivery_id)
         return
 
     # Create initial state for new orchestration
-    # Use a stable thread_id based on issue/PR number to allow resume across webhook deliveries
-    # Gitea generates a new delivery_id for each webhook, but the issue/PR number stays the same
-    _ = _get_thread_id(payload)
-
-    # Create initial state
     initial_state = OrchestraState(
         event_type=event_type,
         payload=payload,
@@ -253,8 +263,6 @@ async def process_webhook_event(
             else getattr(final_state, "status", "unknown"),
         )
     except Exception as e:
-        logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
-        # Log error
         logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
         # Still try to post error message
         initial_state.status = "error"

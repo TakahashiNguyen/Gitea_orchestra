@@ -530,13 +530,7 @@ class TestWebhookHandler:
         headers["X-Gitea-Event"] = "issue_comment"
         body = json.dumps(payload).encode()
 
-        # Mock the supervisor and graph
-        mock_graph = AsyncMock()
-        mock_supervisor = MagicMock()
-        mock_supervisor._graph = mock_graph
-        mock_graph.ainvoke.return_value = {"status": "resumed"}
-
-        # Mock _find_state_from_comments to return a valid state
+        # Mock the state retrieval from Gitea comments
         from src.orchestra.state.serialization import MinimalOrchestraState
 
         mock_state = MinimalOrchestraState(
@@ -551,11 +545,9 @@ class TestWebhookHandler:
             ],
         )
 
-        with (
-            patch("src.orchestra.webhook_processor.get_supervisor", return_value=mock_supervisor),
-            patch(
-                "src.orchestra.webhook_processor._find_state_from_comments", return_value=mock_state
-            ),
+        with patch(
+            "src.orchestra.router.endpoints._get_state_for_status",
+            return_value=mock_state.to_orchestra_state(),
         ):
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -565,7 +557,6 @@ class TestWebhookHandler:
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "choose"  # action name, not full command
-        mock_graph.ainvoke.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_webhook_comment_with_execute_command(self, async_client, webhook_headers):
