@@ -173,10 +173,10 @@ class ExecutionScriptGenerator:
                     'BRANCH_NAME="orchestra/${PROPOSAL_TITLE:-proposal}-$(date +%s)"',
                     'git checkout -b "$BRANCH_NAME"',
                     # Use GITEA_TOKEN from environment for authenticated push (use http, not https)
-                    'git remote set-url origin '
+                    "git remote set-url origin "
                     '"http://oauth2:${GITEA_TOKEN}@gitea:3000/gitea_admin/leave-request-app.git" '
-                    '2>/dev/null || '
-                    'git remote set-url origin '
+                    "2>/dev/null || "
+                    "git remote set-url origin "
                     '"http://oauth2:${GITEA_TOKEN}@${GITEA_URL#http://}/${GITEA_OWNER}/${GITEA_REPO}.git"',
                     'git push origin "$BRANCH_NAME" 2>&1 || echo "Push completed or no changes"',
                 ],
@@ -201,6 +201,10 @@ class ExecutionScriptGenerator:
         code_files = self._extract_code_from_contributions(proposal)
         if code_files:
             for filepath, content in code_files.items():
+                # Create parent directory for files in subdirectories
+                parent_dir = filepath.rsplit("/", 1)[0] if "/" in filepath else ""
+                if parent_dir:
+                    commands.append(f"mkdir -p '{parent_dir}'")
                 # Escape content for heredoc
                 escaped_content = (
                     content.replace("EOF", "EOF_ESCAPED").replace("$", "\\$").replace("`", "\\`")
