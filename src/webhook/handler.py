@@ -174,6 +174,8 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command, re.IGNORECASE)
     if match and result is None:
         index = int(match.group(1)) - 1  # Convert 1-based to 0-based
+        if index < 0:
+            return None  # Invalid: /choose 0 would select last proposal
         option = match.group(2) or "execute"
         result = {"action": "choose", "index": index, "dry_run": option == "dry-run"}
 
@@ -181,12 +183,16 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     match = re.match(r"^/execute\s+(\d+)$", command, re.IGNORECASE)
     if match and result is None:
         index = int(match.group(1)) - 1  # Convert 1-based to 0-based
+        if index < 0:
+            return None
         result = {"action": "execute", "index": index, "dry_run": False}
 
     # /dry-run <n> - convert 1-based user input to 0-based internal
     match = re.match(r"^/dry-run\s+(\d+)$", command, re.IGNORECASE)
     if match and result is None:
         index = int(match.group(1)) - 1  # Convert 1-based to 0-based
+        if index < 0:
+            return None
         result = {"action": "dry-run", "index": index, "dry_run": True}
 
     return result

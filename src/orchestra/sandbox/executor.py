@@ -254,10 +254,13 @@ class SandboxExecutor:
         if not clone_url:
             return ""
 
-        # Insert token into URL
+        # Insert token into URL (preserve scheme, don't downgrade https to http)
         if clone_url.startswith("https://"):
-            token = settings.GITEA_TOKEN
+            token = settings.GITEA_RUNNER_TOKEN
             clone_url = clone_url.replace("https://", f"https://oauth2:{token}@")
+        elif clone_url.startswith("http://"):
+            token = settings.GITEA_RUNNER_TOKEN
+            clone_url = clone_url.replace("http://", f"http://oauth2:{token}@")
         return self._rewrite_clone_url(clone_url)
 
     def _rewrite_clone_url(self, clone_url: str) -> str:
@@ -302,22 +305,23 @@ class SandboxExecutor:
         # - clone URL uses localhost (external from container perspective)
         # - clone URL uses internal hostname but different port
         # - clone URL uses any other external hostname (rewrite for safety)
-        _ = is_localhost or is_internal_host or True  # Always rewrite for safety
-
-        # Preserve userinfo (e.g., oauth2:token@) from the clone URL
-        if clone_parts.username and clone_parts.password:
-            userinfo = f"{clone_parts.username}:{clone_parts.password}@"
-        elif clone_parts.username:
-            userinfo = f"{clone_parts.username}@"
-        else:
-            userinfo = ""
-        # Build new netloc with preserved userinfo
-        new_netloc = f"{userinfo}{internal_parts.netloc}"
-        # Use internal scheme for rewritten URLs
-        return clone_url.replace(
-            f"{clone_parts.scheme}://{clone_parts.netloc}",
-            f"{internal_parts.scheme}://{new_netloc}",
-        )
+        should_rewrite = is_localhost or is_internal_host
+        if should_rewrite:
+            # Preserve userinfo (e.g., oauth2:token@) from the clone URL
+            if clone_parts.username and clone_parts.password:
+                userinfo = f"{clone_parts.username}:{clone_parts.password}@"
+            elif clone_parts.username:
+                userinfo = f"{clone_parts.username}@"
+            else:
+                userinfo = ""
+            # Build new netloc with preserved userinfo
+            new_netloc = f"{userinfo}{internal_parts.netloc}"
+            # Use internal scheme for rewritten URLs
+            return clone_url.replace(
+                f"{clone_parts.scheme}://{clone_parts.netloc}",
+                f"{internal_parts.scheme}://{new_netloc}",
+            )
+        return clone_url
 
     def _get_target_branch(
         self, payload: AnyPayload | None, state: OrchestraState | None = None

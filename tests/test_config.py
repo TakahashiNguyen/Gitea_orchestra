@@ -81,7 +81,7 @@ class TestConfig:
             importlib.reload(src.config)
             from src.config import settings
 
-            assert settings.GITEA_TOKEN == "runner-token-16-chars"
+            assert settings.GITEA_RUNNER_TOKEN == "runner-token-16-chars"
 
     def test_settings_missing_required(self):
         """Test that settings load with code defaults when env vars are absent."""

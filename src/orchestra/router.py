@@ -202,31 +202,6 @@ class MultiAgentSupervisor:
         # race propose ahead of the remaining chain agents.
         def _chain_decision(state: OrchestraState) -> str:
             """Decide next step in the multi-agent chain or go to propose."""
-            # Single-agent trigger: if only one agent role was requested, go straight to propose.
-            # Check trigger_command to determine if it was a single-agent trigger.
-            if state.trigger_command:
-                trigger_lower = state.trigger_command.lower()
-                single_triggers = [
-                    "@architect",
-                    "/design",
-                    "@coder",
-                    "/implement",
-                    "@reviewer",
-                    "/review",
-                    "@security",
-                    "/security-scan",
-                    "@devops",
-                    "/deploy",
-                    "/test",
-                    "@teamlead",
-                    "@team-lead",
-                    "/help",
-                    "/ask",
-                    "/question",
-                ]
-                if any(t in trigger_lower for t in single_triggers):
-                    return "propose"
-
             chain = [
                 AgentRole.ARCHITECT,
                 AgentRole.CODER,
@@ -683,31 +658,7 @@ class MultiAgentSupervisor:
             state: Current orchestra state.
             formatted: Formatted proposals markdown string.
         """
-        # Use persisted Gitea context if payload is not available (checkpoint recovery)
-        if (
-            state.payload
-            and state.payload.repository
-            and state.payload.repository.owner is not None
-        ):
-            owner = self._get_owner_login(state.payload.repository.owner)
-            repo = state.payload.repository.name
-            issue_number = (
-                getattr(state.payload.issue, "number", None)
-                if hasattr(state.payload, "issue")
-                else None
-            )
-            pr_number = (
-                getattr(state.payload.pull_request, "number", None)
-                if hasattr(state.payload, "pull_request")
-                else None
-            )
-        else:
-            # Fallback to persisted fields
-            owner = state.gitea_owner
-            repo = state.gitea_repo
-            issue_number = state.gitea_issue_number
-            pr_number = state.gitea_pr_number
-
+        owner, repo, issue_number, pr_number = self._get_gitea_context(state)
         if not owner or not repo:
             logger.error("Missing Gitea context (owner/repo) for posting proposals")
             return
@@ -723,20 +674,22 @@ class MultiAgentSupervisor:
         except Exception as e:
             logger.exception("Failed to post proposals to Gitea", error=str(e))
 
-    async def _post_execution_result(self, state: OrchestraState) -> None:
-        """Post execution result to Gitea.
+    def _get_gitea_context(self, state: OrchestraState) -> tuple[str, str, int | None, int | None]:
+        """Extract Gitea context (owner, repo, issue_number, pr_number) from state.
 
         Args:
             state: Current orchestra state.
+
+        Returns:
+            Tuple of (owner, repo, issue_number, pr_number).
         """
-        # Use persisted Gitea context if payload is not available (checkpoint recovery)
         if (
             state.payload
             and state.payload.repository
             and state.payload.repository.owner is not None
         ):
             owner = self._get_owner_login(state.payload.repository.owner)
-            repo = state.payload.repository.name
+            repo = state.payload.repository.name or ""
             issue_number = (
                 getattr(state.payload.issue, "number", None)
                 if hasattr(state.payload, "issue")
@@ -749,11 +702,19 @@ class MultiAgentSupervisor:
             )
         else:
             # Fallback to persisted fields
-            owner = state.gitea_owner
-            repo = state.gitea_repo
+            owner = state.gitea_owner or ""
+            repo = state.gitea_repo or ""
             issue_number = state.gitea_issue_number
             pr_number = state.gitea_pr_number
+        return owner, repo, issue_number, pr_number
 
+    async def _post_execution_result(self, state: OrchestraState) -> None:
+        """Post execution result to Gitea.
+
+        Args:
+            state: Current orchestra state.
+        """
+        owner, repo, issue_number, pr_number = self._get_gitea_context(state)
         if not owner or not repo:
             logger.error("Missing Gitea context (owner/repo) for posting execution result")
             return
@@ -800,31 +761,7 @@ class MultiAgentSupervisor:
         Args:
             state: Current orchestra state.
         """
-        # Use persisted Gitea context if payload is not available (checkpoint recovery)
-        if (
-            state.payload
-            and state.payload.repository
-            and state.payload.repository.owner is not None
-        ):
-            owner = self._get_owner_login(state.payload.repository.owner)
-            repo = state.payload.repository.name
-            issue_number = (
-                getattr(state.payload.issue, "number", None)
-                if hasattr(state.payload, "issue")
-                else None
-            )
-            pr_number = (
-                getattr(state.payload.pull_request, "number", None)
-                if hasattr(state.payload, "pull_request")
-                else None
-            )
-        else:
-            # Fallback to persisted fields
-            owner = state.gitea_owner
-            repo = state.gitea_repo
-            issue_number = state.gitea_issue_number
-            pr_number = state.gitea_pr_number
-
+        owner, repo, issue_number, pr_number = self._get_gitea_context(state)
         if not owner or not repo:
             logger.error("Missing Gitea context (owner/repo) for posting abort message")
             return
@@ -848,31 +785,7 @@ class MultiAgentSupervisor:
         Args:
             state: Current orchestra state.
         """
-        # Use persisted Gitea context if payload is not available (checkpoint recovery)
-        if (
-            state.payload
-            and state.payload.repository
-            and state.payload.repository.owner is not None
-        ):
-            owner = self._get_owner_login(state.payload.repository.owner)
-            repo = state.payload.repository.name
-            issue_number = (
-                getattr(state.payload.issue, "number", None)
-                if hasattr(state.payload, "issue")
-                else None
-            )
-            pr_number = (
-                getattr(state.payload.pull_request, "number", None)
-                if hasattr(state.payload, "pull_request")
-                else None
-            )
-        else:
-            # Fallback to persisted fields
-            owner = state.gitea_owner
-            repo = state.gitea_repo
-            issue_number = state.gitea_issue_number
-            pr_number = state.gitea_pr_number
-
+        owner, repo, issue_number, pr_number = self._get_gitea_context(state)
         if not owner or not repo:
             logger.error("Missing Gitea context (owner/repo) for posting error message")
             return

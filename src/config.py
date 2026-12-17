@@ -124,12 +124,11 @@ class Settings(BaseSettings):
             description="Gitea base URL (must be valid HTTP/HTTPS URL)",
         ),
     ]
-    GITEA_TOKEN: Annotated[
+    GITEA_RUNNER_TOKEN: Annotated[
         str,
         Field(
-            default="test-token",
-            description="Gitea Personal Access Token for API access",
-            validation_alias="GITEA_RUNNER_TOKEN",
+            default="test-runner-token-16-chars",
+            description="Runner token for Gitea API (minimum 16 characters)",
         ),
     ]
     GITEA_WEBHOOK_SECRET: Annotated[
@@ -137,13 +136,6 @@ class Settings(BaseSettings):
         Field(
             default="test-webhook-secret-32-chars-long",
             description="Webhook secret for HMAC verification (minimum 32 characters)",
-        ),
-    ]
-    GITEA_RUNNER_TOKEN: Annotated[
-        str,
-        Field(
-            default="test-runner-token-16-chars",
-            description="Runner token for Gitea API (minimum 16 characters)",
         ),
     ]
     GITEA_DOMAIN: Annotated[
@@ -183,8 +175,8 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: Annotated[
         str,
         Field(
-            default="sk-ant-test-key-12345678901234567890",
-            description="Anthropic API Key (must not be empty)",
+            default="",
+            description="Anthropic API Key (must be set in .env)",
         ),
     ]
     ANTHROPIC_AUTH_TOKEN: Annotated[

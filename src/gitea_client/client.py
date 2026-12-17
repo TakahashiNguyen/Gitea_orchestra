@@ -238,11 +238,11 @@ class GiteaClient:
 
         Args:
             base_url: Gitea server base URL. Defaults to settings.GITEA_URL.
-            token: Authentication token. Defaults to settings.GITEA_TOKEN.
+            token: Authentication token. Defaults to settings.GITEA_RUNNER_TOKEN.
             timeout: Request timeout in seconds.
         """
         self.base_url = base_url or settings.GITEA_URL
-        self.token = token or settings.GITEA_TOKEN
+        self.token = token or settings.GITEA_RUNNER_TOKEN
         self.timeout = timeout
         self._client: httpx.AsyncClient | None = None
 

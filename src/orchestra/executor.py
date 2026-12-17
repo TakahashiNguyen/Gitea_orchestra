@@ -220,10 +220,13 @@ class SandboxExecutor:
         """
         if hasattr(payload, "repository") and payload.repository:
             clone_url = str(payload.repository.clone_url)
-            # Insert token into URL
+            # Insert token into URL (preserve scheme)
             if clone_url.startswith("https://"):
-                token = settings.GITEA_TOKEN
+                token = settings.GITEA_RUNNER_TOKEN
                 return clone_url.replace("https://", f"https://oauth2:{token}@")
+            elif clone_url.startswith("http://"):
+                token = settings.GITEA_RUNNER_TOKEN
+                return clone_url.replace("http://", f"http://oauth2:{token}@")
         return ""
 
     def _get_target_branch(self, payload: AnyPayload) -> str | None:

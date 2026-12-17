@@ -174,10 +174,12 @@ class ExecutionScriptGenerator:
                     'git checkout -b "$BRANCH_NAME"',
                     # Use GITEA_TOKEN from environment for authenticated push (use http, not https)
                     "git remote set-url origin "
-                    '"http://oauth2:${GITEA_TOKEN}@gitea:3000/gitea_admin/leave-request-app.git" '
+                    '"http://oauth2:${GITEA_TOKEN}@'
+                    '${GITEA_URL#http://}/${GITEA_OWNER}/${GITEA_REPO}.git" '
                     "2>/dev/null || "
                     "git remote set-url origin "
-                    '"http://oauth2:${GITEA_TOKEN}@${GITEA_URL#http://}/${GITEA_OWNER}/${GITEA_REPO}.git"',
+                    '"http://oauth2:${GITEA_TOKEN}@'
+                    '${GITEA_URL#http://}/${GITEA_OWNER}/${GITEA_REPO}.git"',
                     'git push origin "$BRANCH_NAME" 2>&1 || echo "Push completed or no changes"',
                 ],
             }
