@@ -1,0 +1,108 @@
+[
+  {
+    "file": "src/webhook/handler.py",
+    "line": 56,
+    "summary": "Webhook signature verification no longer validates the algorithm prefix. The code now accepts any X-Gitea-Signature header value after stripping an optional 'sha256=' prefix, but does not verify that the signature actually uses HMAC-SHA256. This is a security regression — an attacker could send a signature computed with a different algorithm and it would be accepted if it happens to match.",
+    "failure_scenario": "Attacker sends webhook with X-Gitea-Signature: 'md5=...' or any arbitrary hex string. The handler strips nothing (doesn't start with 'sha256=') and compares against HMAC-SHA256 of payload. If the attacker can somehow make their arbitrary string match the real HMAC (extremely unlikely) or if Gitea ever changes to support multiple algorithms, the validation would incorrectly pass invalid signatures.",
+    "severity": "important",
+    "category": "security"
+  },
+  {
+    "file": "src/orchestra/router.py",
+    "line": 207,
+    "summary": "The _chain_decision function uses substring matching (t in trigger_lower) for single-agent triggers, which can cause false positives. For example, a trigger like '@team-architect' or '/design-review' would match '@architect' or '/design' and incorrectly route as a single-agent trigger instead of the full multi-agent chain.",
+    "failure_scenario": "User comments '/design-review please check this' — trigger_lower contains '/design' which is in single_triggers, so _chain_decision returns 'propose' immediately, skipping architect->coder->reviewer->security->devops chain entirely. Only the proposer runs.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/router.py",
+    "line": 546,
+    "summary": "In _human_selection_decision, the default return 'execute' when index is not None but action is not recognized. If a user sends '/choose 1 invalid_action', the index is 0 (valid), action is 'choose' (recognized), so it returns 'execute' — this is correct. But if they send a malformed selection that produces index=0 but no action, it would execute proposal 0. The logic prioritizes index over action which could execute unintended proposals.",
+    "failure_scenario": "A malformed or future webhook payload includes human_selection={'index': 0} without 'action' key. The decision node returns 'execute' and runs proposal 0 without explicit user intent.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/sandbox/executor.py",
+    "line": 228,
+    "summary": "The _rewrite_clone_url logic has a complex condition for when to rewrite URLs. When clone_host matches internal_host but port differs, it rewrites. However, if clone_url uses a different external hostname (not localhost) that happens to resolve to the same internal IP, it still rewrites. This could break cloning when Gitea is accessed via a reverse proxy with a different hostname.",
+    "failure_scenario": "Gitea is behind a reverse proxy at git.example.com. The webhook payload contains clone_url='https://git.example.com/owner/repo.git'. The internal GITEA_URL is 'http://gitea:3000'. clone_host='git.example.com' != internal_host='gitea', so it rewrites to 'http://gitea:3000/owner/repo.git'. This works in Docker but if the sandbox has network access to git.example.com but not gitea:3000, cloning fails.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/proposer.py",
+    "line": 78,
+    "summary": "When ANTHROPIC_BASE_URL is configured (custom proxy), the code now REQUIRES ANTHROPIC_AUTH_TOKEN and uses it as the API key. This is a breaking change — previously a custom endpoint might have worked without an explicit auth token (e.g., if the proxy handled auth differently). Now it raises ValueError at startup if the token is missing.",
+    "failure_scenario": "User configures ANTHROPIC_BASE_URL='https://my-proxy.example.com' but doesn't set ANTHROPIC_AUTH_TOKEN (their proxy uses IP allowlist or header-based auth). The proposer raises ValueError on first LLM call, breaking all orchestration.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/agents/base.py",
+    "line": 72,
+    "summary": "Same breaking change as proposer.py — BaseAgent.llm property now requires ANTHROPIC_AUTH_TOKEN when ANTHROPIC_BASE_URL is set. This affects ALL agents (Architect, Coder, Reviewer, Security, DevOps, TeamLead).",
+    "failure_scenario": "Any agent tries to initialize its LLM when using a custom proxy without ANTHROPIC_AUTH_TOKEN. All agent runs fail with ValueError.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/router.py",
+    "line": 430,
+    "summary": "In _wait_human_node, the code checks `if not getattr(state, \"proposals_posted\", False):` to avoid re-posting on resume. However, OrchestraState now has `proposals_posted: bool = False` as a field. Using getattr with default False works but is inconsistent with the model definition — should use `state.proposals_posted` directly.",
+    "failure_scenario": "If state.proposals_posted is somehow not initialized (e.g., deserialization issue), getattr returns False and it re-posts. Using the field directly would be more explicit and catch typing issues.",
+    "severity": "nit"
+  },
+  {
+    "file": "src/orchestra/state/orchestra_state.py",
+    "line": 47,
+    "summary": "OrchestraState now has default values for required fields (event_type='', payload=None, delivery_id=''). This allows creating invalid state objects that would fail at runtime when code expects these to be populated. The previous version required these fields, providing validation at construction time.",
+    "failure_scenario": "Code creates OrchestraState() without payload. Later, router tries to access state.payload.repository and gets AttributeError because payload is None. Previously this would fail at state construction.",
+    "severity": "important"
+  },
+  {
+    "file": "src/webhook/models.py",
+    "line": 85,
+    "summary": "User model now has id and login as Optional with defaults (id: int | None = None, login: str | None = None). Gitea webhooks should always include these fields. Making them optional hides data integrity issues — if Gitea sends a malformed payload missing login, the code will proceed with None instead of failing fast.",
+    "failure_scenario": "Gitea sends a webhook with a minimal User object (e.g., only id). The handler gets user.login = None. Later code calling is_bot_user(sender.login) passes None, which likely returns False incorrectly, allowing bot events through.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/router.py",
+    "line": 130,
+    "summary": "The _get_owner_login method tries multiple keys ('login', 'username', 'name') for dict owners. However, it doesn't handle the case where owner is a User object but login is None (now allowed by the model). It raises ValueError only if not hasattr(owner, 'login') or not owner.login — but if login is '', empty string, it returns '' which could cause issues downstream.",
+    "failure_scenario": "Webhook payload has repository.owner as User with login=''. _get_owner_login returns ''. Then Gitea API calls use owner='', resulting in 404 or 400 errors when posting comments.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/sandbox/script_generator.py",
+    "line": 44,
+    "summary": "The safe_title sanitization uses `re.sub(r[\\s/\"'`$\\\\], \"_\", proposal.title)` which replaces spaces, slashes, quotes, backticks, dollar signs, and backslashes with underscores. However, it doesn't escape other shell metacharacters like semicolon (;), ampersand (&), pipe (|), less-than (<), greater-than (>), parentheses, etc. If proposal.title contains '; rm -rf /', the exported PROPOSAL_TITLE could be dangerous if used in eval contexts.",
+    "failure_scenario": "Proposal title is 'Proposal; rm -rf /workspace'. safe_title becomes 'Proposal_;_rm_-rf_/workspace'. The export is PROPOSAL_TITLE='Proposal_;_rm_-rf_/workspace' which is safe in this context (quoted), but if the value is later used unquoted in the script, it could execute commands.",
+    "severity": "pre_existing"
+  },
+  {
+    "file": "src/webhook/handler.py",
+    "line": 185,
+    "summary": "The /abort command regex `^/abort(\\s.*)?$` matches '/abort anything' including '/abort execute 1'. If a user types '/abort execute 1' thinking it will abort execution of proposal 1, it matches the abort pattern first and aborts the entire orchestration instead.",
+    "failure_scenario": "User wants to abort a specific proposal and types '/abort execute 1'. The regex matches (starts with /abort), returns {'action': 'abort', 'index': None}. The orchestration aborts entirely instead of just skipping proposal 1.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/router.py",
+    "line": 498,
+    "summary": "In _wait_human_node, the interrupt value uses 0-based index for proposals (i from enumerate). The webhook handler parses user input as 1-based and converts to 0-based. This is consistent internally, but the comment says 'Note: index is 0-based for internal consistency (webhook handler also uses 0-based)' — however the webhook handler CONVERTS from 1-based to 0-based, meaning the interrupt is already 0-based which matches. The comment is misleading.",
+    "failure_scenario": "Documentation confusion only. No runtime bug, but the comment incorrectly states the webhook handler 'uses 0-based' when it actually converts from user's 1-based input.",
+    "severity": "nit"
+  },
+  {
+    "file": "src/orchestra/sandbox/executor.py",
+    "line": 145,
+    "summary": "When payload is None (checkpoint recovery), _get_repo_clone_url falls back to constructing URL from state.gitea_owner and state.gitea_repo. However, it uses settings.GITEA_URL which might be the external URL (e.g., http://localhost:3000) rather than the internal Docker network URL. The _rewrite_clone_url is called on this constructed URL, but if settings.GITEA_URL is already the internal URL, no rewrite happens. If it's external, it rewrites. This logic is duplicated and fragile.",
+    "failure_scenario": "During checkpoint recovery, state.gitea_owner='owner', state.gitea_repo='repo'. settings.GITEA_URL='http://localhost:3000' (external). _get_repo_clone_url constructs 'http://localhost:3000/owner/repo.git'. _rewrite_clone_url sees clone_host='localhost', internal_host='gitea' (from parsing GITEA_URL... wait, it parses GITEA_URL which is 'http://localhost:3000', so internal_host='localhost'. clone_host='localhost' == internal_host, port matches, so no rewrite. Returns external URL. Sandbox inside Docker cannot reach localhost:3000. Clone fails.",
+    "severity": "important"
+  },
+  {
+    "file": "src/orchestra/router.py",
+    "line": 320,
+    "summary": "The trigger detection order was changed: multi-agent triggers are now checked FIRST, before single-agent triggers. This means '@orchestra /design' would match multi_triggers (contains '@orchestra') and run the full chain, even though '/design' is a single-agent trigger for architect. The old code checked single-agent first.",
+    "failure_scenario": "User comments '@orchestra /design this feature'. The trigger_lower contains '@orchestra' which is in multi_triggers. Returns full 5-agent chain instead of just architect. Wastes resources and produces unnecessary proposals.",
+    "severity": "important"
+  }
+]
