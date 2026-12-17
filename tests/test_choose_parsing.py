@@ -16,7 +16,7 @@ from src.webhook.models import ActionType, Comment, Issue, IssueCommentPayload, 
 async def test_choose_index_parsing():
     """Test that /choose 1 parses to index 0 and dry_run=False."""
     # Use real OrchestraState for state, mock the serialization
-    payload = IssueCommentPayload(
+    IssueCommentPayload(
         action=ActionType.CREATED,
         issue=Issue(
             id=1,

@@ -15,10 +15,10 @@ import structlog
 if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
 
+    from src.orchestra.router.supervisor import MultiAgentSupervisor
     from src.webhook.models import AnyPayload
 
 from src.observability.logging import get_logger
-from src.orchestra.router.supervisor import MultiAgentSupervisor
 from src.orchestra.state.serialization import (
     MinimalOrchestraState,
     decode_state_from_comment,
@@ -240,7 +240,11 @@ async def process_webhook_event(
 
     if event_type in ["issue_comment", "issues"] and hasattr(payload, "issue") and payload.issue:
         gitea_issue_number = payload.issue.number
-    elif event_type in ["pull_request_comment", "pull_request"] and hasattr(payload, "pull_request") and payload.pull_request:
+    elif (
+        event_type in ["pull_request_comment", "pull_request"]
+        and hasattr(payload, "pull_request")
+        and payload.pull_request
+    ):
         gitea_pr_number = payload.pull_request.number
 
     thread_id = _get_thread_id(payload)
