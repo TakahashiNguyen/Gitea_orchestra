@@ -9,7 +9,7 @@ from typing import Final
 
 import httpx
 
-from .docker import DockerManager
+from scripts.tui.docker import DockerManager
 
 _MAX_HEALTH_ATTEMPTS: Final[int] = 60
 _HEALTH_RETRY_SECONDS: Final[float] = 2.0
@@ -18,7 +18,7 @@ MCP_SERVER_NAME: Final[str] = "gitea"
 MCP_IMAGE: Final[str] = "docker.gitea.com/gitea-mcp-server:latest"
 # Must match the runner's RUNNER_PORT in docker-compose.yml (in-container only).
 RUNNER_SERVICE: Final[str] = "ai-orchestra-runner"
-RUNNER_PORT: Final[int] = 8080
+RUNNER_PORT: Final[int] = 5678
 
 
 class RunnerManager:
@@ -200,6 +200,6 @@ class RunnerManager:
         Returns:
             The boolean answer.
         """
-        from .prompts import _ask_yes
+        from scripts.tui.prompts import _ask_yes
 
         return _ask_yes(prompt, default)

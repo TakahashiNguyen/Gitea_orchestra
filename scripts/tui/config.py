@@ -8,14 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from .env import EnvManager
-from .prompts import _ask, _ask_int, _ask_secret
+from scripts.tui.env import EnvManager
+from scripts.tui.prompts import _ask, _ask_int, _ask_secret
 
 PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE: Final[Path] = PROJECT_ROOT / "docker-compose.yml"
 DEFAULT_GITEA_PORT: Final[int] = 3000
 DEFAULT_GITEA_SSH_PORT: Final[int] = 22
-DEFAULT_RUNNER_PORT: Final[int] = 5647
+DEFAULT_RUNNER_PORT: Final[int] = 5678
 
 
 @dataclass(frozen=True)
@@ -61,7 +61,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--admin-password", default=None, help="Gitea admin password")
     parser.add_argument("--admin-email", default=None, help="Gitea admin email")
     parser.add_argument("--token-name", default=None, help="Runner token name")
-    parser.add_argument("--runner-port", default=None, help="Runner HTTP host port")
+    parser.add_argument(
+        "--runner-port",
+        default=None,
+        help="Runner HTTP host port (default: 0 = random, internal port fixed at 5678)",
+    )
     parser.add_argument(
         "--webhook-secret", default=None, help="Webhook secret for HMAC verification"
     )
@@ -94,6 +98,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_false",
         help="Leave docker compose untouched (services are assumed to be running)",
     )
+    # Verification is always run; no flag to disable
     return parser.parse_args(argv)
 
 
@@ -144,10 +149,13 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
     existing = EnvManager(PROJECT_ROOT / ".env").read()
 
     # Runner configuration
-    runner_port_default = int(
-        args.runner_port or os.getenv("RUNNER_PORT", str(DEFAULT_RUNNER_PORT))
+    # Internal port (inside container, fixed at 5678)
+    runner_port = DEFAULT_RUNNER_PORT
+    # Host port (for external access) - 0 means random
+    runner_host_port_default = int(args.runner_port or os.getenv("RUNNER_HOST_PORT", "0"))
+    runner_host_port = _ask_int(
+        "Runner HTTP host port (external, 0 = random)", runner_host_port_default, assume
     )
-    runner_port = _ask_int("Runner HTTP port (host)", runner_port_default, assume)
     # Use internal Docker network address for webhook (container-to-container)
     # The webhook is called from Gitea container to runner container
     runner_url = f"http://ai-orchestra-runner:{runner_port}"

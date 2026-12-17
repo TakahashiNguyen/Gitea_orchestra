@@ -23,7 +23,7 @@ class ExecutionScriptGenerator:
     def generate(
         self,
         proposal: SolutionProposal,
-        _state: OrchestraState,
+        state: OrchestraState,
         _repo_dir: Path,
         dry_run: bool,
     ) -> str:
@@ -31,17 +31,26 @@ class ExecutionScriptGenerator:
 
         Args:
             proposal: Solution proposal to execute.
-            _state: Current orchestra state (unused).
+            state: Current orchestra state with Gitea context.
             _repo_dir: Repository directory path (unused).
             dry_run: Whether this is a dry run.
 
         Returns:
             Shell script content as string.
         """
-        plan = self._generate_plan(proposal, _state)
+        plan = self._generate_plan(proposal, state)
 
         # Sanitize proposal title for shell use - escape all shell metacharacters
         safe_title = re.sub(r"[\s/\"'`$\\]", "_", proposal.title)
+
+        # Extract Gitea context from state for authenticated push
+        gitea_owner = state.gitea_owner or "gitea_admin"
+        gitea_repo = state.gitea_repo or "leave-request-app"
+        gitea_url = (
+            state.payload.repository.clone_url
+            if (state.payload and state.payload.repository and state.payload.repository.clone_url)
+            else "http://gitea:3000"
+        )
 
         script_parts = [
             "#!/bin/bash",
@@ -52,6 +61,9 @@ class ExecutionScriptGenerator:
             f"# Dry Run: {dry_run}",
             "",
             f"export PROPOSAL_TITLE='{safe_title}'",
+            f"export GITEA_OWNER='{gitea_owner}'",
+            f"export GITEA_REPO='{gitea_repo}'",
+            f"export GITEA_URL='{gitea_url}'",
             # GITEA_TOKEN is passed via environment from the runner, not embedded in script
             "",
             "cd /workspace/repo",
@@ -157,9 +169,15 @@ class ExecutionScriptGenerator:
                     "git add -A",
                     "git diff --cached --quiet || "
                     "git commit -m 'AI Orchestra: Implement ${PROPOSAL_TITLE:-proposal}'",
-                    # Create a feature branch and push (PR creation handled by runner)
+                    # Create a feature branch and push with authentication
                     'BRANCH_NAME="orchestra/${PROPOSAL_TITLE:-proposal}-$(date +%s)"',
                     'git checkout -b "$BRANCH_NAME"',
+                    # Use GITEA_TOKEN from environment for authenticated push (use http, not https)
+                    'git remote set-url origin '
+                    '"http://oauth2:${GITEA_TOKEN}@gitea:3000/gitea_admin/leave-request-app.git" '
+                    '2>/dev/null || '
+                    'git remote set-url origin '
+                    '"http://oauth2:${GITEA_TOKEN}@${GITEA_URL#http://}/${GITEA_OWNER}/${GITEA_REPO}.git"',
                     'git push origin "$BRANCH_NAME" 2>&1 || echo "Push completed or no changes"',
                 ],
             }

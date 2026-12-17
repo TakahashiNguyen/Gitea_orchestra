@@ -7,7 +7,7 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -192,7 +192,7 @@ class BaseAgent(ABC):
 
             # Parse response into structured output
             content = response.content
-            content_str = content if isinstance(content, str) else str(content)
+            content_str = self._extract_text_content(content)
             output = self._parse_response(content_str, state)
 
         except Exception as e:
@@ -206,6 +206,34 @@ class BaseAgent(ABC):
         else:
             logger.info("Agent completed", role=self.role.value, confidence=output.confidence)
             return output
+
+    def _extract_text_content(self, content: str | list[str | dict[str, Any]]) -> str:
+        """Extract text content from LLM response, handling new thinking block format.
+
+        Args:
+            content: LLM response content (string or list of blocks with thinking/text).
+
+        Returns:
+            Extracted text content as string.
+        """
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            text_parts = []
+            for block in content:
+                if isinstance(block, dict):
+                    block_type = block.get("type")
+                    if block_type == "text":
+                        text_parts.append(block.get("text", ""))
+                    elif block_type == "thinking":
+                        # Include thinking content for context
+                        thinking = block.get("thinking", "")
+                        if thinking:
+                            text_parts.append(f"[Thinking: {thinking}]")
+                else:
+                    text_parts.append(str(block))
+            return "\n".join(text_parts)
+        return str(content)
 
     def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
         """Parse LLM response into AgentOutput. Override for custom parsing.

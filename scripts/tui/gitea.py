@@ -229,6 +229,9 @@ class GiteaBootstrap:
         # Use internal network address for container-to-container communication
         if use_internal_network and "host.docker.internal" in runner_url:
             runner_url = runner_url.replace("host.docker.internal", "ai-orchestra-runner")
+        # Ensure webhook URL has /webhook path for the runner endpoint
+        if not runner_url.endswith("/webhook"):
+            runner_url = runner_url.rstrip("/") + "/webhook"
         auth = (
             "Basic "
             + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()
@@ -286,7 +289,7 @@ class GiteaBootstrap:
             if resp.status_code >= HTTP_BAD_REQUEST:
                 msg = f"system webhook creation failed ({resp.status_code}): {text}"
                 raise RuntimeError(msg)
-            return resp.json()
+            return resp.json()  # type: ignore[no-any-return]
 
     async def create_repo_webhook(
         self,
@@ -311,6 +314,9 @@ class GiteaBootstrap:
         Raises:
             RuntimeError: If webhook creation fails or recreation is not allowed.
         """
+        # Ensure webhook URL has /webhook path for the runner endpoint
+        if not runner_url.endswith("/webhook"):
+            runner_url = runner_url.rstrip("/") + "/webhook"
         auth = (
             "Basic "
             + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()
@@ -370,4 +376,98 @@ class GiteaBootstrap:
             if resp.status_code >= HTTP_BAD_REQUEST:
                 msg = f"repo webhook creation failed ({resp.status_code}): {text}"
                 raise RuntimeError(msg)
-            return resp.json()
+            return resp.json()  # type: ignore[no-any-return]
+
+    async def create_template_repo(
+        self,
+        name: str,
+        description: str = "",
+        runner_url: str = "",
+        secret: str = "",
+        recreate_on_conflict: bool = True,
+    ) -> dict[str, Any]:
+        """Create a template repository with webhook configured.
+
+        Args:
+            name: Repository name.
+            description: Repository description.
+            runner_url: Runner URL for webhook.
+            secret: Webhook secret.
+            recreate_on_conflict: Delete and recreate when it already exists.
+
+        Returns:
+            The created repository data.
+        """
+        auth = (
+            "Basic "
+            + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()
+        )
+        # Check if repo exists
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{self._base_url}/api/v1/repos/{self._admin_user}/{name}",
+                headers={"Authorization": auth},
+            )
+            if resp.status_code == HTTP_OK:
+                if not recreate_on_conflict:
+                    raise RuntimeError(f"template repo '{name}' already exists")
+                # Delete existing repo
+                del_resp = await client.delete(
+                    f"{self._base_url}/api/v1/repos/{self._admin_user}/{name}",
+                    headers={"Authorization": auth},
+                )
+                if del_resp.status_code >= HTTP_BAD_REQUEST:
+                    raise RuntimeError(f"failed to delete existing template repo: {del_resp.text}")
+
+        # Create template repo
+        payload = {
+            "name": name,
+            "description": description,
+            "private": False,
+            "auto_init": True,
+            "default_branch": "main",
+            "template": True,
+        }
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                f"{self._base_url}/api/v1/user/repos",
+                headers={"Authorization": auth},
+                json=payload,
+            )
+            if resp.status_code >= HTTP_BAD_REQUEST:
+                raise RuntimeError(
+                    f"template repo creation failed ({resp.status_code}): {resp.text}"
+                )
+            repo_data = resp.json()
+
+            # Create webhook for template repo if runner_url provided
+            if runner_url and secret:
+                webhook_payload = {
+                    "type": "gitea",
+                    "config": {
+                        "url": runner_url
+                        if runner_url.endswith("/webhook")
+                        else runner_url.rstrip("/") + "/webhook",
+                        "content_type": "json",
+                        "secret": secret,
+                    },
+                    "events": [
+                        "issue_comment",
+                        "pull_request_comment",
+                        "issues",
+                        "pull_request",
+                        "push",
+                        "repository",
+                        "release",
+                    ],
+                    "active": True,
+                }
+                hook_resp = await client.post(
+                    f"{self._base_url}/api/v1/repos/{self._admin_user}/{name}/hooks",
+                    headers={"Authorization": auth},
+                    json=webhook_payload,
+                )
+                if hook_resp.status_code >= HTTP_BAD_REQUEST:
+                    print(f"  Warning: template repo webhook creation failed: {hook_resp.text}")
+
+            return repo_data  # type: ignore[no-any-return]

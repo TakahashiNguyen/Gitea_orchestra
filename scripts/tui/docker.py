@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Final
 
-from .prompts import _ask_yes
+from scripts.tui.prompts import _ask_yes
 
 HTTP_OK: Final[int] = 200
 
@@ -25,7 +25,9 @@ class DockerManager:
         """
         self._compose_file = compose_file
 
-    def compose(self, args: list[str], project: str | None = None) -> subprocess.CompletedProcess[str]:
+    def compose(
+        self, args: list[str], project: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         """Run a docker compose command against this repository's compose file.
 
         Args:
@@ -47,15 +49,21 @@ class DockerManager:
             cwd=self._compose_file.parent,
         )
 
-    def up_service(self, service: str) -> None:
+    def up_service(self, service: str, env: dict[str, str] | None = None) -> None:
         """Start a compose service and wait for the command to finish.
 
         Args:
             service: Compose service name.
+            env: Additional environment variables to pass to docker compose.
 
         Raises:
             RuntimeError: If docker compose fails.
         """
+        import os
+
+        merged_env = {**os.environ}
+        if env:
+            merged_env.update(env)
         result = self.compose(["up", "-d", service])
         if result.returncode != 0:
             msg = f"docker compose up -d {service} failed: {result.stderr.strip()}"
@@ -162,7 +170,14 @@ class DockerManager:
             Volume names (empty when none remain).
         """
         result = subprocess.run(
-            ["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}"],
+            [
+                "docker",
+                "volume",
+                "ls",
+                "-q",
+                "--filter",
+                f"label=com.docker.compose.project={project}",
+            ],
             capture_output=True,
             text=True,
             check=False,
@@ -218,13 +233,13 @@ class DockerManager:
         containers = self.project_containers(project)
         volumes = self.project_volumes(project)
         if containers or volumes:
-            msg = f"could not remove project '{project}': containers={containers}, volumes={volumes}"
+            msg = (
+                f"could not remove project '{project}': containers={containers}, volumes={volumes}"
+            )
             raise RuntimeError(msg)
         print(f"  Project '{project}' removed (containers + volumes)")
 
-    def handle_existing_deployment(
-        self, auto_yes: bool, allow_reset: bool
-    ) -> bool:
+    def handle_existing_deployment(self, auto_yes: bool, allow_reset: bool) -> bool:
         """Detect an existing deployment and, if confirmed, tear it down.
 
         Args:

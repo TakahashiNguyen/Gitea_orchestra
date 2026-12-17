@@ -78,7 +78,7 @@ class SandboxExecutor:
             # Generate execution plan from proposal
             plan = self.plan_generator.generate(proposal, state)
 
-            # Generate execution script
+            # Generate execution script with Gitea context for authenticated push
             script_name = "dry_run.sh" if dry_run else "execute.sh"
             script_content = self.script_generator.generate(
                 proposal, state, sandbox_dir / "repo", dry_run

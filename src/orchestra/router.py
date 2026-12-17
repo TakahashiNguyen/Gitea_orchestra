@@ -235,6 +235,33 @@ class MultiAgentSupervisor:
                 AgentRole.DEVOPS,
             ]
             completed = set(state.agent_outputs.keys())
+
+            # Single-agent trigger: go straight to propose if word-boundary matched.
+            if state.trigger_command:
+                trigger_lower = state.trigger_command.lower()
+                single_triggers = [
+                    "@architect",
+                    "/design",
+                    "@coder",
+                    "/implement",
+                    "@reviewer",
+                    "/review",
+                    "@security",
+                    "/security-scan",
+                    "@devops",
+                    "/deploy",
+                    "/test",
+                    "@teamlead",
+                    "@team-lead",
+                    "/help",
+                    "/ask",
+                    "/question",
+                ]
+                for t in single_triggers:
+                    pattern = rf"(^|\s){re.escape(t)}(\s|$)"
+                    if re.search(pattern, trigger_lower):
+                        return "propose"
+
             for role in chain:
                 if role not in completed:
                     return role.value

@@ -84,7 +84,8 @@ class EnvManager:
         anthropic_auth_token: str | None = None,
         mcp_gitea_token: str | None = None,
         mcp_scopes: str = "issue,pull_request",
-        runner_port: int = 5647,
+        runner_port: int = 5678,
+        runner_host_port: int = 0,
         webhook_secret: str = "",
     ) -> dict[str, str]:
         """Build the .env values needed by docker compose and Settings.
@@ -97,7 +98,8 @@ class EnvManager:
             anthropic_auth_token: Optional auth token for custom LLM proxy (Authorization header).
             mcp_gitea_token: Optional gitea-mcp access token.
             mcp_scopes: Comma-separated list of MCP tool scopes.
-            runner_port: Host port Runner is published on.
+            runner_port: Internal runner port (container port, fixed at 5678).
+            runner_host_port: Host port Runner is published on (0 = random).
             webhook_secret: Webhook secret for HMAC verification.
 
         Returns:
@@ -114,6 +116,7 @@ class EnvManager:
             "GITEA_WEBHOOK_SECRET": webhook_secret
             or self._new_secret(existing.get("GITEA_WEBHOOK_SECRET", ""), 32),
             "RUNNER_PORT": str(runner_port),
+            "RUNNER_HOST_PORT": str(runner_host_port),
             "LOG_LEVEL": existing.get("LOG_LEVEL") or "INFO",
         }
         if anthropic_base_url:

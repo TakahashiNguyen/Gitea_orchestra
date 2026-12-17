@@ -26,12 +26,12 @@ from typing import Final
 from playwright.async_api import APIRequestContext, Page, async_playwright
 
 # Configuration from environment (matches CI e2e-tests job)
-GITEA_URL: Final[str] = os.getenv("GITEA_URL", "http://localhost:3000")
-ADMIN_USER: Final[str] = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
-ADMIN_PASSWORD: Final[str] = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
-ADMIN_EMAIL: Final[str] = os.getenv("GITEA_ADMIN_EMAIL", "admin@example.com")
-DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
-TOKEN_NAME: Final[str] = os.getenv("GITEA_TOKEN_NAME", "ai-orchestra-runner")
+GITEA_URL: str = os.getenv("GITEA_URL", "http://localhost:3000")
+ADMIN_USER: str = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
+ADMIN_PASSWORD: str = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
+ADMIN_EMAIL: str = os.getenv("GITEA_ADMIN_EMAIL", "admin@example.com")
+DEMO_REPO: str = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
+TOKEN_NAME: str = os.getenv("GITEA_TOKEN_NAME", "ai-orchestra-runner")
 
 
 class GiteaBootstrapError(RuntimeError):

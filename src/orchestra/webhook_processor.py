@@ -7,16 +7,39 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
 
-    from src.webhook.models import AnyPayload
+    from src.webhook.models import AnyPayload, User
 
 from src.observability.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def _extract_owner_login(owner: User | str | dict[str, Any] | None) -> str:
+    """Extract login from repository owner which can be User, string, or dict.
+
+    Args:
+        owner: Repository owner from payload (User object, login string, or dict).
+
+    Returns:
+        Owner login string, or empty string if not found.
+    """
+    if owner is None:
+        return ""
+    if isinstance(owner, str):
+        return owner
+    if isinstance(owner, dict):
+        login = owner.get("login")
+        if not login:
+            # Try alternative keys that Gitea might use
+            login = owner.get("username") or owner.get("name")
+        return login or ""
+    # Assume User object with login attribute
+    return getattr(owner, "login", "") or ""
 
 
 async def process_webhook_event(
@@ -51,11 +74,7 @@ async def process_webhook_event(
     gitea_issue_number: int | None = None
     gitea_pr_number: int | None = None
     if hasattr(payload, "repository") and payload.repository:
-        gitea_owner = (
-            getattr(payload.repository.owner, "login", "")
-            if hasattr(payload.repository.owner, "login")
-            else str(payload.repository.owner)
-        )
+        gitea_owner = _extract_owner_login(payload.repository.owner)
         gitea_repo = payload.repository.name or ""
     if hasattr(payload, "issue") and payload.issue:
         gitea_issue_number = payload.issue.number

@@ -65,7 +65,7 @@ async def _run_steps(cfg: TuiConfig) -> tuple[bool, bool]:
     gitea = GiteaBootstrap(cfg.gitea_url, cfg.admin_user, cfg.admin_password, cfg.token_name)
     runner = RunnerManager(docker)
 
-    print("\nStep 2/8 — Writing environment secrets")
+    print("\nStep 2/6 — Writing environment secrets")
     env.write(
         env.prepare_values(
             cfg.gitea_port,
@@ -76,22 +76,23 @@ async def _run_steps(cfg: TuiConfig) -> tuple[bool, bool]:
             cfg.mcp_gitea_token,
             cfg.mcp_scopes,
             cfg.runner_port,
+            0,  # runner_host_port - 0 means random
             cfg.webhook_secret,
         ),
     )
 
-    print("\nStep 3/8 — Starting Gitea")
+    print("\nStep 3/6 — Starting Gitea")
     if cfg.do_restart:
         docker.up_service(GITEA_SERVICE)
     await RunnerManager.wait_for_gitea(cfg.gitea_url)
     print("  Gitea is up")
 
-    print(f"\nStep 4/8 — Bootstrapping admin '{cfg.admin_user}' and runner token")
+    print(f"\nStep 4/6 — Bootstrapping admin '{cfg.admin_user}' and runner token")
     await gitea.signup_admin_if_missing(cfg.admin_email)
     token = await gitea.create_runner_token(recreate_on_conflict=cfg.do_restart)
     env.write({"GITEA_RUNNER_TOKEN": token})
 
-    print("\nStep 5/8 — Starting the runner")
+    print("\nStep 5/6 — Starting the runner")
     if cfg.do_restart:
         print("  (first run builds the runner image; this can take a few minutes)")
         docker.up_service(RUNNER_SERVICE)
@@ -99,7 +100,7 @@ async def _run_steps(cfg: TuiConfig) -> tuple[bool, bool]:
     print(f"  runner /healthz: {'OK' if health else 'not ready'}")
     print(f"  runner /readyz:  {'OK' if ready else 'not ready'}")
 
-    print("\nStep 6/8 — Registering gitea-mcp with Claude Code")
+    print("\nStep 6/6 — Registering gitea-mcp and creating template repository")
     # MCP always talks to the local Gitea (host == cfg.gitea_url); the token is
     # explicit or auto-created.
     mcp_token = cfg.mcp_gitea_token
@@ -112,23 +113,96 @@ async def _run_steps(cfg: TuiConfig) -> tuple[bool, bool]:
     if mcp_ok:
         print("  gitea-mcp: Registered with Claude Code")
 
-    print("\nStep 7/8 — Registering system webhook")
     if cfg.do_restart:
         try:
-            webhook = await gitea.create_system_webhook(
-                cfg.runner_url, cfg.webhook_secret, use_internal_network=True
+            template_repo = await gitea.create_template_repo(
+                name="orchestra-template",
+                description="Template repository for AI Orchestra projects with webhook pre-configured",
+                runner_url=cfg.runner_url,
+                secret=cfg.webhook_secret,
+                recreate_on_conflict=True,
             )
-            print(f"  System webhook registered: {webhook.get('id')}")
+            print(f"  Template repository created: {template_repo.get('html_url')}")
         except Exception as e:
-            print(f"  Warning: Failed to register system webhook: {e}")
+            print(f"  Warning: Failed to create template repository: {e}")
     else:
-        print("  Skipping webhook registration (--no-restart)")
+        print("  Skipping template repository creation (--no-restart)")
 
-    print("\nStep 8/8 — Verifying access token")
+    print("\n  Verifying access token")
     await gitea.verify_token(token)
     print("  Token verified against Gitea API")
     RunnerManager.check_claude_cli(cfg.auto_yes)
+
+    # Post-setup verification (always run)
+    print("\n  Post-setup verification")
+    await _verify_setup(cfg, docker, gitea)
+
     return health, ready
+
+
+async def _verify_setup(cfg: TuiConfig, docker: DockerManager, gitea: GiteaBootstrap) -> None:
+    """Run post-setup verification checks.
+
+    Args:
+        cfg: TUI configuration.
+        docker: Docker manager.
+        gitea: Gitea bootstrap instance.
+    """
+    import base64
+
+    import httpx
+
+    print("  Checking runner health endpoint...")
+    runner_mgr = RunnerManager(docker)
+    health, ready = await runner_mgr.wait_ready()
+    print(f"  runner /healthz: {'OK' if health else 'FAILED'}")
+    print(f"  runner /readyz:  {'OK' if ready else 'FAILED'}")
+
+    print("  Checking Gitea API access...")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            env_mgr = EnvManager(cfg.env_file)
+            token = env_mgr.read().get("GITEA_RUNNER_TOKEN", "")
+            resp = await client.get(
+                f"{cfg.gitea_url}/api/v1/user",
+                headers={"Authorization": f"token {token}"},
+            )
+            if resp.status_code == 200:
+                user = resp.json()
+                print(f"  Gitea API: OK (authenticated as {user.get('login')})")
+            else:
+                print(f"  Gitea API: FAILED ({resp.status_code})")
+    except Exception as e:
+        print(f"  Gitea API: FAILED ({e})")
+
+    print("  Checking template repository webhook...")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            auth = (
+                "Basic "
+                + base64.b64encode(f"{cfg.admin_user}:{cfg.admin_password}".encode()).decode()
+            )
+            # Check template repo for webhook
+            resp = await client.get(
+                f"{cfg.gitea_url}/api/v1/repos/{cfg.admin_user}/orchestra-template/hooks",
+                headers={"Authorization": auth},
+            )
+            if resp.status_code == 200:
+                hooks = resp.json()
+                webhook_found = any(
+                    h.get("config", {}).get("url", "").startswith("http://ai-orchestra-runner:5678")
+                    for h in hooks
+                )
+                print(f"  Template repo webhook: {'OK' if webhook_found else 'NOT FOUND'}")
+                if hooks:
+                    for h in hooks:
+                        print(f"    - Hook {h.get('id')}: {h.get('config', {}).get('url')}")
+            elif resp.status_code == 404:
+                print("  Template repo webhook: SKIPPED (template repo not found)")
+            else:
+                print(f"  Template repo webhook: FAILED ({resp.status_code})")
+    except Exception as e:
+        print(f"  Template repo webhook: FAILED ({e})")
 
 
 async def main(args: argparse.Namespace) -> int:
@@ -142,7 +216,7 @@ async def main(args: argparse.Namespace) -> int:
     """
     cfg = collect_config(args)
 
-    print("\nStep 1/7 — Existing deployment check")
+    print("\nStep 1/6 — Existing deployment check")
     if cfg.do_restart:
         docker = DockerManager(cfg.compose_file)
         if not docker.handle_existing_deployment(cfg.auto_yes, cfg.allow_reset):
