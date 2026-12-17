@@ -1,178 +1,198 @@
 {
   "proposals": [
     {
-      "title": "Minimal Feature Implementation (Conservative)",
-      "description": "Implement the simplest possible feature that satisfies the test issue requirements. Focus on core functionality with minimal code changes, leveraging existing patterns and infrastructure.",
+      "title": "Minimal Webhook Test Handler",
+      "description": "Implement a basic webhook handler that processes test events and returns a simple acknowledgment. Focus on the happy path with minimal agent orchestration.",
       "pros": [
-        "Low risk - minimal code changes reduce surface area for bugs",
-        "Fast to implement and verify",
-        "Follows existing codebase patterns and conventions",
-        "Easy to rollback if issues arise",
-        "Minimal review burden"
+        "Fastest to implement and deploy",
+        "Minimal risk of breaking existing functionality",
+        "Easy to test and verify",
+        "Low resource consumption",
+        "Clear baseline for future enhancements"
       ],
       "cons": [
-        "May not address edge cases or future extensibility",
-        "Limited architectural improvement",
-        "Could require rework if requirements expand",
-        "No innovation or technical debt reduction"
+        "Limited functionality - only handles test events",
+        "No actual agent analysis or code review",
+        "Does not demonstrate full orchestra capabilities",
+        "Technical debt if not extended later",
+        "May not satisfy stakeholders expecting full automation"
       ],
       "risks": [
-        "Requirements may be underspecified for test issue",
-        "Existing patterns may not fit the new feature cleanly"
+        "Scope creep if stakeholders expect more features",
+        "May need significant refactor when real features added",
+        "Test-only handler could confuse users about system capabilities"
       ],
       "implementation_plan": [
-        "Analyze the test issue requirements in detail",
-        "Identify existing similar features to model after",
-        "Create minimal implementation in appropriate module",
-        "Add unit tests for core functionality",
-        "Run existing test suite to ensure no regressions",
-        "Submit for code review"
+        "Create test event parser in src/webhook/handler.py",
+        "Add test event type to GiteaEventType enum",
+        "Implement minimal process_webhook_event for test events",
+        "Return simple JSON acknowledgment response",
+        "Add unit test for test event handling",
+        "Verify webhook signature validation still works",
+        "Deploy and test with Gitea test webhook"
       ],
       "estimated_effort": "small",
       "required_skills": [
-        "Python/FastAPI",
-        "Existing codebase patterns",
-        "Pydantic modeling"
+        "FastAPI",
+        "Pydantic",
+        "Gitea webhook format"
       ],
       "affected_files": [
-        "src/orchestra/agents/coder.py",
-        "src/orchestra/state/",
-        "tests/"
+        "src/webhook/handler.py",
+        "src/webhook/models.py",
+        "src/orchestra/webhook_processor.py",
+        "tests/test_webhook_handler.py"
       ],
       "confidence": 0.9
     },
     {
-      "title": "Modular Feature with Extension Points (Balanced)",
-      "description": "Implement the feature as a self-contained module with well-defined interfaces, allowing future extensions without modifying core code. Includes plugin architecture for the specific feature domain.",
+      "title": "Full Agent Orchestration Pipeline",
+      "description": "Implement complete multi-agent workflow where test issues trigger all 5 agents (Architect, Coder, Reviewer, DevOps, Security) to analyze and propose solutions.",
       "pros": [
-        "Good balance of immediate delivery and future flexibility",
-        "Clean separation of concerns",
-        "Enables testing in isolation",
-        "Follows SOLID principles",
-        "Supports multiple implementations"
+        "Demonstrates full orchestra capabilities",
+        "Real agent collaboration and consensus building",
+        "Produces comprehensive solution proposals",
+        "Validates the entire agent pipeline end-to-end",
+        "Valuable for stakeholder demos and validation"
       ],
       "cons": [
-        "More initial code than minimal approach",
-        "Requires interface design upfront",
-        "Slightly longer implementation time",
-        "May be over-engineered for simple test issue"
+        "Highest implementation complexity",
+        "Longer development and testing time",
+        "More failure points in the pipeline",
+        "Higher resource consumption (API costs, compute)",
+        "Complex debugging when agents disagree"
       ],
       "risks": [
-        "Interface design may not anticipate all future needs",
-        "Additional abstraction layer adds complexity"
+        "Agent prompt engineering may need iteration",
+        "Timeout issues with sequential agent execution",
+        "Cost escalation with multiple LLM calls per event",
+        "Partial failures leave system in inconsistent state"
       ],
       "implementation_plan": [
-        "Design feature interface/protocol",
-        "Implement base feature module",
-        "Create concrete implementation",
-        "Add integration tests",
-        "Document extension patterns",
-        "Update relevant agents to use new module"
+        "Define test issue trigger in webhook processor",
+        "Create orchestrator workflow in src/orchestra/router.py",
+        "Implement agent invocation sequence with LangGraph",
+        "Add state management for multi-agent conversation",
+        "Implement solution proposer to synthesize outputs",
+        "Add human-in-the-loop for proposal selection",
+        "Create integration tests with mock agents",
+        "Add observability and tracing for pipeline"
+      ],
+      "estimated_effort": "large",
+      "required_skills": [
+        "LangGraph",
+        "Anthropic SDK",
+        "Async Python",
+        "State machine design",
+        "Prompt engineering"
+      ],
+      "affected_files": [
+        "src/orchestra/router.py",
+        "src/orchestra/agents/*.py",
+        "src/orchestra/state/*.py",
+        "src/orchestra/proposer.py",
+        "src/config.py",
+        "tests/test_orchestration.py"
+      ],
+      "confidence": 0.7
+    },
+    {
+      "title": "Hybrid Rule-Based + Agent Approach",
+      "description": "Use rule-based preprocessing for common test patterns, then escalate to agents only for complex issues. Combines fast deterministic handling with intelligent analysis.",
+      "pros": [
+        "Balanced speed and intelligence",
+        "Reduces LLM costs for simple cases",
+        "Deterministic behavior for known patterns",
+        "Agents handle only what rules cannot",
+        "Easier to debug and test rule layer"
+      ],
+      "cons": [
+        "Two systems to maintain (rules + agents)",
+        "Rule maintenance overhead as patterns grow",
+        "Potential inconsistency between rule and agent outputs",
+        "More complex routing logic",
+        "Risk of rules becoming outdated"
+      ],
+      "risks": [
+        "Rules may miss edge cases agents would catch",
+        "Classification logic errors route to wrong handler",
+        "Dual maintenance burden on team"
+      ],
+      "implementation_plan": [
+        "Design rule engine for test event classification",
+        "Implement pattern matching in webhook processor",
+        "Create rule-to-agent escalation criteria",
+        "Build fallback to full agent pipeline",
+        "Add metrics for rule vs agent handling",
+        "Implement rule versioning and testing",
+        "Create dashboard for rule effectiveness"
       ],
       "estimated_effort": "medium",
       "required_skills": [
-        "Python/FastAPI",
-        "Interface/protocol design",
-        "Dependency injection patterns",
-        "Testing strategies"
+        "Pattern matching / regex",
+        "Rule engine design",
+        "FastAPI middleware",
+        "Metrics/observability"
       ],
       "affected_files": [
-        "src/orchestra/agents/coder.py",
-        "src/orchestra/state/",
-        "src/orchestra/agents/base.py",
-        "tests/"
+        "src/webhook/handler.py",
+        "src/orchestra/webhook_processor.py",
+        "src/orchestra/router.py",
+        "src/orchestra/state/orchestra_state.py",
+        "tests/test_hybrid_handler.py"
       ],
       "confidence": 0.8
     },
     {
-      "title": "AI-Enhanced Feature with Autonomous Refinement (Innovative)",
-      "description": "Implement the feature using the orchestra's multi-agent system itself - have the Architect design, Coder implement, Reviewer validate, and Security audit in an autonomous loop. The feature includes self-improvement capabilities.",
+      "title": "Async Event Queue with Worker Pool",
+      "description": "Decouple webhook receipt from processing using Redis queue. Webhook handler enqueues events, worker pool processes asynchronously with configurable concurrency.",
       "pros": [
-        "Demonstrates the orchestra's core value proposition",
-        "Self-documenting through agent interactions",
-        "Built-in quality gates via Reviewer/Security agents",
-        "Learns from each iteration",
-        "Showcases innovative use of the platform"
+        "Handles burst traffic without timeouts",
+        "Horizontal scaling of workers",
+        "Retry logic and dead letter queue built-in",
+        "Webhook responds immediately (<100ms)",
+        "Better observability of queue depth/latency"
       ],
       "cons": [
-        "High complexity and implementation effort",
-        "Unpredictable execution time",
-        "Debugging multi-agent flows is challenging",
-        "May produce over-engineered solution for simple issue",
-        "Requires robust orchestration infrastructure"
+        "Additional infrastructure (Redis)",
+        "Eventual consistency - delayed processing",
+        "More complex deployment and monitoring",
+        "Need to handle duplicate events",
+        "State management across async boundaries"
       ],
       "risks": [
-        "Agent loops may not converge",
-        "Token costs could be significant",
-        "Non-deterministic outputs",
-        "Orchestration bugs could block delivery"
+        "Queue backlog during sustained load",
+        "Worker crashes lose in-flight events",
+        "Debugging distributed async flows harder",
+        "Redis becomes single point of failure"
       ],
       "implementation_plan": [
-        "Define feature specification as agent task",
-        "Configure multi-agent workflow (Architect→Coder→Reviewer→Security)",
-        "Implement orchestration loop with convergence criteria",
-        "Add human-in-the-loop checkpoints",
-        "Build result synthesis and validation",
-        "Create monitoring for agent interactions",
-        "Test with sample issues"
+        "Add Redis queue integration in config.py",
+        "Implement event enqueue in webhook handler",
+        "Create worker pool with configurable concurrency",
+        "Add retry with exponential backoff",
+        "Implement dead letter queue for failed events",
+        "Add queue metrics (depth, latency, errors)",
+        "Create worker health checks and graceful shutdown",
+        "Integration test with load simulation"
       ],
-      "estimated_effort": "large",
+      "estimated_effort": "medium",
       "required_skills": [
-        "LangGraph/orchestration",
-        "Multi-agent systems",
-        "Prompt engineering",
-        "Observability/tracing",
-        "Async Python patterns"
-      ],
-      "affected_files": [
-        "src/orchestra/router.py",
-        "src/orchestra/agents/",
-        "src/orchestra/state/",
-        "src/orchestra/proposer.py",
-        "src/orchestra/executor.py"
-      ],
-      "confidence": 0.6
-    },
-    {
-      "title": "Configuration-Driven Feature Toggle (Pragmatic)",
-      "description": "Implement the feature behind a feature flag with configuration-driven behavior. Allows gradual rollout, A/B testing, and instant rollback without code changes. Uses existing config system.",
-      "pros": [
-        "Safe rollout with instant rollback capability",
-        "Enables canary deployments",
-        "Configuration changes don't require redeployment",
-        "Supports environment-specific behavior",
-        "Leverages existing Pydantic Settings infrastructure"
-      ],
-      "cons": [
-        "Adds configuration complexity",
-        "Feature flag debt if not cleaned up",
-        "Testing requires multiple config combinations",
-        "Runtime branching can hide bugs"
-      ],
-      "risks": [
-        "Feature flag proliferation if not managed",
-        "Configuration drift between environments"
-      ],
-      "implementation_plan": [
-        "Add feature flag to src/config.py",
-        "Implement feature with flag guards",
-        "Create default configuration values",
-        "Add configuration documentation",
-        "Write tests for both enabled/disabled states",
-        "Plan flag removal timeline"
-      ],
-      "estimated_effort": "small",
-      "required_skills": [
-        "Pydantic Settings",
-        "Feature flag patterns",
-        "Configuration management"
+        "Redis pub/sub and streams",
+        "Async task queues",
+        "Distributed systems patterns",
+        "Prometheus metrics"
       ],
       "affected_files": [
         "src/config.py",
-        "src/orchestra/agents/coder.py",
-        "tests/"
+        "src/webhook/handler.py",
+        "src/orchestra/webhook_processor.py",
+        "src/orchestra/worker_pool.py (new)",
+        "src/observability/metrics.py",
+        "docker-compose.yml",
+        "tests/test_async_queue.py"
       ],
-      "confidence": 0.85
+      "confidence": 0.75
     }
   ]
 }
