@@ -396,6 +396,54 @@ async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: s
     print(f"Webhook registered at {webhook_url}")
 
 
+async def _trigger_webhook_delivery(
+    api: APIRequestContext,
+    owner: str,
+    repo: str,
+    event_type: str = "issue_comment",
+) -> None:
+    """Manually trigger webhook delivery from Gitea to the runner.
+
+    This is a workaround for CI where Gitea's queue workers may not
+    process webhooks in time. Uses Gitea's webhook test delivery API.
+    """
+    import base64
+    import hmac
+    import hashlib
+
+    # Get webhook ID
+    resp = await api.get(f"/api/v1/repos/{owner}/{repo}/hooks")
+    if resp.status >= 400:
+        print("Failed to get webhooks for manual trigger")
+        return
+    hooks = await resp.json()
+    webhook_id = None
+    for hook in hooks:
+        if "ai-orchestra" in hook.get("config", {}).get("url", "") or "webhook" in hook.get(
+            "config", {}
+        ).get("url", ""):
+            webhook_id = hook.get("id")
+            break
+    if not webhook_id:
+        print("No webhook found to trigger")
+        return
+
+    # Trigger test delivery
+    print(f"Manually triggering webhook delivery for webhook {webhook_id}")
+    # For test delivery, we'll use the webhook test endpoint with a minimal payload
+    # Gitea's test delivery uses empty body
+    # Use the webhook test delivery API
+    resp = await api.post(
+        f"/api/v1/repos/{owner}/{repo}/hooks/{webhook_id}/test",
+        data={},  # Empty body for test
+    )
+    if resp.status >= 400:
+        body = await resp.text()
+        print(f"Failed to trigger test webhook: {resp.status} - {body}")
+    else:
+        print("Webhook test delivery triggered successfully")
+
+
 async def _create_issue_via_api(
     api: APIRequestContext, owner: str, repo: str, title: str, body: str
 ) -> dict[str, Any]:
@@ -554,6 +602,9 @@ We need a simple health check endpoint for the API.
     trigger_comment = "/orchestra propose Add a health check endpoint at /healthz"
     await _post_comment_via_api(api_context, owner, repo, issue_number, trigger_comment)
     print(f"Posted trigger comment: {trigger_comment}")
+
+    # Manually trigger webhook delivery (workaround for Gitea queue workers in CI)
+    await _trigger_webhook_delivery(api_context, owner, repo, "issue_comment")
 
     # Wait for orchestra to respond with proposals
     # In test mode, the orchestra auto-selects the first proposal and executes in dry-run
