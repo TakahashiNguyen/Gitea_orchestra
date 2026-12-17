@@ -73,12 +73,25 @@ class BaseAgent(ABC):
         if self._llm is None:
             kwargs = {
                 "model": self.model_name,
-                "temperature": self.temperature,
                 "anthropic_api_key": settings.ANTHROPIC_API_KEY,
                 "max_tokens": settings.CLAUDE_MAX_TOKENS,
             }
+            # Only add temperature for official Anthropic API (not custom endpoints)
+            # Custom endpoints may not support non-default temperature values
+            if not settings.ANTHROPIC_BASE_URL:
+                kwargs["temperature"] = self.temperature
             if settings.ANTHROPIC_BASE_URL:
                 kwargs["anthropic_api_url"] = settings.ANTHROPIC_BASE_URL
+                # Custom proxy endpoints need the auth token as the API key
+                # (ChatAnthropic sends Authorization: Bearer <anthropic_api_key>)
+                if not settings.ANTHROPIC_AUTH_TOKEN:
+                    msg = (
+                        "ANTHROPIC_AUTH_TOKEN must be set when ANTHROPIC_BASE_URL "
+                        "is configured. Custom proxy endpoints require an explicit "
+                        "auth token."
+                    )
+                    raise ValueError(msg)
+                kwargs["anthropic_api_key"] = settings.ANTHROPIC_AUTH_TOKEN
             self._llm = ChatAnthropic(**kwargs)
         return self._llm
 

@@ -32,7 +32,7 @@ def sample_state(sample_issue_payload: dict) -> OrchestraState:
         "body": "Test comment",
         "created_at": "2024-01-01T00:00:00Z",
         "updated_at": "2024-01-01T00:00:00Z",
-        "author": sample_issue_payload["repository"]["owner"],
+        "user": sample_issue_payload["repository"]["owner"],
         "issue_url": "http://gitea/testuser/test-repo/issues/1",
         "html_url": "http://gitea/testuser/test-repo/issues/1#comment-1",
     }
@@ -93,8 +93,12 @@ class TestGetRepoCloneUrl:
     def test_get_repo_clone_url_from_issue(
         self, executor: SandboxExecutor, sample_state: OrchestraState
     ) -> None:
-        """Returns internal clone URL from repository in issue payload."""
-        url = executor._get_repo_clone_url(sample_state.payload)
+        """Returns clone_url from repository in issue payload, rewritten to GITEA_URL."""
+        with patch("src.orchestra.sandbox.executor.settings.GITEA_URL", "http://gitea:3000"):
+            url = executor._get_repo_clone_url(sample_state.payload)
+        # The test fixture uses clone_url="http://gitea/testuser/test-repo.git" which
+        # has hostname 'gitea' but no port. The rewrite preserves the hostname but
+        # adds the port from GITEA_URL.
         assert url == "http://gitea:3000/testuser/test-repo.git"
 
     def test_get_repo_clone_url_no_repository(self, executor: SandboxExecutor) -> None:
@@ -111,20 +115,20 @@ class TestGetAuthenticatedCloneUrl:
     def test_get_authenticated_clone_url_inserts_token(self, executor: SandboxExecutor) -> None:
         """Inserts oauth2 token into internal clone URL."""
         payload = MagicMock()
-        payload.repository.owner = "testuser"
-        payload.repository.name = "test-repo"
-        with patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", "test-token"):
+        payload.repository.clone_url = "https://gitea/testuser/test-repo.git"
+        with (
+            patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", "test-token"),
+            patch("src.orchestra.sandbox.executor.settings.GITEA_URL", "http://gitea:3000"),
+        ):
             url = executor._get_authenticated_clone_url(payload)
         assert url == "http://oauth2:test-token@gitea:3000/testuser/test-repo.git"
 
-    def test_get_authenticated_clone_url_no_token(self, executor: SandboxExecutor) -> None:
-        """No token returns empty."""
+    def test_get_authenticated_clone_url_non_https(self, executor: SandboxExecutor) -> None:
+        """Non-HTTPS URL is returned unchanged (no token inserted)."""
         payload = MagicMock()
-        payload.repository.owner = "testuser"
-        payload.repository.name = "test-repo"
-        with patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", ""):
-            url = executor._get_authenticated_clone_url(payload)
-        assert url == ""
+        payload.repository.clone_url = "git@gitea:testuser/repo.git"
+        url = executor._get_authenticated_clone_url(payload)
+        assert url == "git@gitea:testuser/repo.git"
 
 
 class TestGetTargetBranch:

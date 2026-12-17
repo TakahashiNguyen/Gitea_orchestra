@@ -197,7 +197,7 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
@@ -250,7 +250,7 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
@@ -309,16 +309,17 @@ class TestOrchestraState:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://gitea/user/repo/issues/1",
         )
 
         payload = IssuesPayload(action="opened", issue=issue, repository=repo, sender=user)
 
-        with pytest.raises(ValidationError):
-            OrchestraState(
-                event_type="issues",
-                trigger_command="/orchestra architect design system",
-                payload=payload,
-            )
+        # delivery_id is now optional with default empty string
+        state = OrchestraState(
+            event_type="issues",
+            trigger_command="/orchestra architect design system",
+            payload=payload,
+        )
+        assert state.delivery_id == ""

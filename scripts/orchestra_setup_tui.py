@@ -69,15 +69,15 @@ async def _run_steps(cfg: TuiConfig) -> tuple[bool, bool]:
     env.write(
         env.prepare_values(
             cfg.gitea_port,
+            cfg.gitea_ssh_port,
             cfg.gitea_url,
             cfg.anthropic_base_url,
-            cfg.anthropic_api_key_helper,
+            cfg.anthropic_auth_token,
             cfg.mcp_gitea_token,
             cfg.mcp_scopes,
             cfg.runner_port,
             cfg.webhook_secret,
         ),
-        remove=env.LEGACY_ENV_KEYS,
     )
 
     print("\nStep 3/8 — Starting Gitea")

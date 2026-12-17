@@ -29,14 +29,12 @@
         "GITEA_HOST",
         "-e",
         "GITEA_ACCESS_TOKEN",
-        "-e",
-        "GITEA_SCOPES",
         "docker.gitea.com/gitea-mcp-server:latest"
       ],
       "env": {
-        "GITEA_HOST": "http://host.docker.internal:${GITEA_HTTP_PORT:-3000}/",
-        "GITEA_ACCESS_TOKEN": "${MCP_GITEA_TOKEN}",
-        "GITEA_SCOPES": "${MCP_GITEA_SCOPES:-issue,pull_request}"
+        "GITEA_HOST": "http://localhost:32940",
+        "GITEA_ACCESS_TOKEN": "83c45ee39ba2f9fc4017511bdaac5e4640bb393e",
+        "GITEA_SCOPES": "issue,pull_request"
       }
     }
   }

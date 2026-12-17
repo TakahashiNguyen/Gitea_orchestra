@@ -23,7 +23,10 @@ os.environ.setdefault("GITEA_RUNNER_TOKEN", "runner-token-16-chars")
 os.environ.setdefault("GITEA_ROOT_URL", "http://localhost:3000/")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
-os.environ.setdefault("SANDBOX_RUNTIME", "runc")
+os.environ.setdefault("SANDBOX_RUNTIME", "runsc")
+# GITEA_TOKEN is an alias for GITEA_RUNNER_TOKEN; ensure it's not set to avoid
+# "extra_forbidden" validation error with extra="forbid"
+os.environ.pop("GITEA_TOKEN", None)
 
 _PROJECT_ROOT = Path(__file__).parent.parent
 
@@ -191,7 +194,7 @@ def sample_issue_payload() -> dict:
             "created_at": "2024-01-01T00:00:00Z",
             "updated_at": "2024-01-01T00:00:00Z",
             "closed_at": None,
-            "author": {
+            "user": {
                 "id": 1,
                 "login": "testuser",
                 "full_name": None,
@@ -270,13 +273,14 @@ def webhook_headers() -> callable:
     from src.config import settings as app_settings
 
     def _headers(payload: dict) -> dict[str, str]:
-        # Use the secret from app settings (src.config which the app uses)
-        secret = app_settings.GITEA_WEBHOOK_SECRET
+        # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no "sha256=" prefix).
+        # Use the same secret as in CI env (GITEA_WEBHOOK_SECRET)
+        secret = "test-webhook-secret-32-chars-long"
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
         return {
-            "X-Gitea-Signature": f"sha256={signature}",
+            "X-Gitea-Signature": signature,
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }

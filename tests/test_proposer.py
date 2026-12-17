@@ -67,7 +67,7 @@ class TestSolutionProposer:
             created_at=now,
             updated_at=now,
             closed_at=None,
-            author=user,
+            user=user,
             repository=repo,
             html_url="http://localhost:3000/testuser/test-repo/issues/1",
         )

@@ -140,7 +140,7 @@ production-ready with full typing and documentation."""
 
         # Extract repository context
         repo_info = ""
-        if payload and hasattr(payload, "repository") and payload.repository:
+        if payload is not None and hasattr(payload, "repository") and payload.repository:
             repo = payload.repository
             repo_info = f"""
 Repository: {repo.full_name}
@@ -151,19 +151,20 @@ Default Branch: {repo.default_branch}
 
         # Extract issue/PR context
         context = ""
-        if payload and hasattr(payload, "issue") and payload.issue:
-            issue = payload.issue
-            context = f"""
+        if payload is not None:
+            if hasattr(payload, "issue") and payload.issue:
+                issue = payload.issue
+                context = f"""
 Issue #{issue.number}: {issue.title}
 State: {issue.state}
 Body: {issue.body or "No description"}
 Labels: {[label.name for label in issue.labels]}
 """
-        elif payload and hasattr(payload, "pull_request") and payload.pull_request:
-            pr = payload.pull_request
-            head_ref = pr.head.get("ref", "") if isinstance(pr.head, dict) else pr.head.ref
-            base_ref = pr.base.get("ref", "") if isinstance(pr.base, dict) else pr.base.ref
-            context = f"""
+            elif hasattr(payload, "pull_request") and payload.pull_request:
+                pr = payload.pull_request
+                head_ref = pr.head.get("ref", "") if isinstance(pr.head, dict) else pr.head.ref
+                base_ref = pr.base.get("ref", "") if isinstance(pr.base, dict) else pr.base.ref
+                context = f"""
 Pull Request #{pr.number}: {pr.title}
 State: {pr.state}
 Body: {pr.body or "No description"}
@@ -171,12 +172,16 @@ Base: {base_ref} <- Head: {head_ref}
 Labels: {[label.name for label in pr.labels]}
 """
 
-        # Extract comment context if available
-        comment_context = ""
-        if payload and hasattr(payload, "comment") and payload.comment:
-            comment_context = f"""
+            # Extract comment context if available
+            comment_context = ""
+            if hasattr(payload, "comment") and payload.comment:
+                comment_context = f"""
 Trigger Comment: {payload.comment.body}
 """
+            else:
+                comment_context = ""
+        else:
+            comment_context = ""
 
         return f"""## Task: Team Lead Q&A / Guidance
 

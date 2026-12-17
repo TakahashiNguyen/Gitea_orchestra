@@ -141,11 +141,11 @@ class OrchestraState(BaseModel):
         issue_or_pr_info: Issue/PR info (type, number, title) for display.
     """
 
-    # Input - use merge functions for fields that can be updated by multiple nodes
-    delivery_id: str
-    event_type: Annotated[str, _merge_str] = ""
-    payload: Annotated[AnyPayload | None, _merge_any_payload] = Field(default=None)
-    trigger_command: Annotated[str | None, _merge_str] = None
+    # Input
+    event_type: str = ""
+    payload: AnyPayload | None = None
+    trigger_command: str | None = None
+    delivery_id: str = ""
 
     # Routing - use merge functions
     agent_roles: Annotated[list[AgentRole], _merge_agent_roles] = Field(default_factory=list)
@@ -160,8 +160,15 @@ class OrchestraState(BaseModel):
     proposals: Annotated[list[SolutionProposal], _merge_proposals] = Field(default_factory=list)
 
     # Human-in-the-loop
-    human_selection: Annotated[dict[str, Any] | None, _merge_dict] = None
-    selected_proposal: Annotated[SolutionProposal | None, _merge_any_payload] = None
+    human_selection: dict[str, Any] | None = None
+    selected_proposal: SolutionProposal | None = None
+    proposals_posted: bool = False
+
+    # Persisted Gitea context for checkpoint recovery (when payload is lost)
+    gitea_owner: str = ""
+    gitea_repo: str = ""
+    gitea_issue_number: int | None = None
+    gitea_pr_number: int | None = None
 
     # Execution
     execution_result: Annotated[ExecutionResult | None, _merge_any_payload] = None

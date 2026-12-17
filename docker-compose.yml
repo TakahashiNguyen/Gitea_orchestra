@@ -21,11 +21,9 @@ services:
       - GITEA__webhook__SKIP_TLS_VERIFY=true
       - GITEA__webhook__DELIVER_TIMEOUT=10
       - GITEA__webhook__PROXY_URL=
-      - GITEA__security__ALLOWED_HOST_LIST=localhost,127.0.0.1,ai-orchestra-runner,runner
-      - GITEA__queue__TYPE=redis
-      - GITEA__queue__CONN_STR=redis://redis:6379/0
-      - GITEA__queue__BATCH_LENGTH=10
-      - GITEA__queue__WORKER_NUMBER=5
+      - GITEA__security__ALLOWED_HOST_LIST=private,ai-orchestra-runner
+      - GITEA__security__EGRESS_MODE=lax
+      - GITEA__webhook__ALLOWED_HOST_LIST=private,ai-orchestra-runner
       - GITEA__security__INSTALL_LOCK=true
       - GITEA__security__SECRET_KEY=${GITEA_SECRET_KEY}
       - GITEA__security__INTERNAL_TOKEN=${GITEA_INTERNAL_TOKEN}
@@ -44,8 +42,8 @@ services:
       - gitea-data:/data
       - gitea-config:/etc/gitea
     ports:
-      - "0:3000"
-      - "0:22"
+      - "${GITEA_HTTP_PORT}:3000"
+      - "${GITEA_SSH_PORT}:22"
     networks:
       - orchestra-network
     healthcheck:
@@ -86,7 +84,9 @@ services:
       - GITEA_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_RUNNER_TOKEN=${GITEA_RUNNER_TOKEN}
       - GITEA_WEBHOOK_SECRET=${GITEA_WEBHOOK_SECRET}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-sk-ant-test-key-12345678901234567890}
+      - ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN}
+      - ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL}
       - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-sonnet-5-5}
       - CLAUDE_MAX_TOKENS=${CLAUDE_MAX_TOKENS:-4096}
       - REDIS_URL=redis://redis:6379/0
@@ -108,6 +108,9 @@ services:
       - runner-workspace:/workspace
       - ./skills:/app/skills:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    # gVisor re-execs itself; Docker's default seccomp profile blocks that syscall.
+    security_opt:
+      - seccomp:unconfined
     ports:
       - "0:8080"
     networks:

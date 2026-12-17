@@ -99,7 +99,83 @@ class SandboxRunner:
                 str(script_path),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
-                cwd=str(sandbox_dir),  # Keep current directory for git ops
+                cwd=str(sandbox_dir),
+            )
+
+            stdout, _ = await asyncio.wait_for(
+                proc.communicate(),
+                timeout=self.default_timeout,
+            )
+            output = stdout.decode("utf-8", errors="replace")
+            execution_time = time.time() - start_time
+
+            success = proc.returncode == 0
+            error = None if success else f"Script exited with code {proc.returncode}"
+            return ExecutionResult(
+                success=success,
+                output=output,
+                error=error,
+                execution_time_seconds=execution_time,
+                dry_run=True,
+            )
+        except TimeoutError:
+            execution_time = time.time() - start_time
+            return ExecutionResult(
+                success=False,
+                output="",
+                error=f"Dry-run timed out after {self.default_timeout}s",
+                execution_time_seconds=execution_time,
+                dry_run=True,
+            )
+        except Exception as e:
+            execution_time = time.time() - start_time
+            return ExecutionResult(
+                success=False,
+                output="",
+                error=f"Dry-run failed: {e!s}",
+                execution_time_seconds=execution_time,
+                dry_run=True,
+            )
+
+    async def _run_production(self, sandbox_dir: Path, script_name: str) -> ExecutionResult:
+        """Run script in gVisor sandbox for production.
+
+        Args:
+            sandbox_dir: Sandbox workspace directory.
+            script_name: Name of the script to execute.
+
+        Returns:
+            ExecutionResult with outcome.
+        """
+        start_time = time.time()
+
+        # runsc only accepts resource/network flags on `run` (OCI bundles). `do` is the
+        # only form usable without building a bundle; it takes no memory/CPU limits.
+        # shortcut: no per-sandbox CPU/memory limit, add when moving to OCI bundles.
+        # --rootless avoids cgroup setup (unavailable in an unprivileged container) and
+        # falls back to host networking; requires seccomp=unconfined on the container.
+        runsc_cmd = [
+            self.runsc_path,
+            "--rootless=true",
+            "--ignore-cgroups",
+            "do",
+            "-force-overlay=false",  # Persist script changes to sandbox_dir.
+            f"-volume={sandbox_dir}:/workspace",
+            "-cwd=/workspace",
+            "--",
+            "/bin/bash",
+            f"/workspace/{script_name}",
+        ]
+
+        logger.info("Running in sandbox", command=" ".join(runsc_cmd[:10]) + "...")
+
+        try:
+            # Run with timeout
+            proc = await asyncio.create_subprocess_exec(
+                *runsc_cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                cwd=str(sandbox_dir),
             )
 
             stdout, _ = await asyncio.wait_for(

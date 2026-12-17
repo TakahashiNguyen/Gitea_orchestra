@@ -84,7 +84,7 @@ class TestBaseAgent:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=sample_user,
+            user=sample_user,
             repository=sample_repo,
             html_url="http://example.com/user/repo/issues/1",
         )

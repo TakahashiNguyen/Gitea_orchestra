@@ -4,24 +4,10 @@ from __future__ import annotations
 
 import secrets
 from pathlib import Path
-from typing import Final
 
 
 class EnvManager:
     """Reads and updates KEY=VALUE pairs in an env file."""
-
-    # Keys written by older versions of this TUI that Settings(extra="forbid") rejects
-    # or that are superseded (ANTHROPIC_AUTH_TOKEN replaced by the apiKeyHelper hook).
-    LEGACY_ENV_KEYS: Final[tuple[str, ...]] = (
-        "GITEA_RUNNER_URL",
-        "GITEA_ADMIN_USER",
-        "GITEA_ADMIN_EMAIL",
-        "GITEA_ADMIN_PASSWORD",
-        "GITEA_TOKEN_NAME",
-        "RUNNER_URL",
-        "MCP_GITEA_HOST",
-        "ANTHROPIC_AUTH_TOKEN",
-    )
 
     def __init__(self, env_file: Path) -> None:
         """Create a manager bound to one env file.
@@ -61,7 +47,9 @@ class EnvManager:
             else []
         )
         if remove:
-            lines = [line for line in lines if not any(line.startswith(f"{key}=") for key in remove)]
+            lines = [
+                line for line in lines if not any(line.startswith(f"{key}=") for key in remove)
+            ]
         for key, value in pairs.items():
             replaced = False
             for i, line in enumerate(lines):
@@ -87,13 +75,13 @@ class EnvManager:
         """
         return existing if len(existing) >= min_length else secrets.token_hex(32)
 
-
     def prepare_values(
         self,
         gitea_port: int,
+        gitea_ssh_port: int,
         gitea_url: str,
         anthropic_base_url: str | None = None,
-        anthropic_api_key_helper: str | None = None,
+        anthropic_auth_token: str | None = None,
         mcp_gitea_token: str | None = None,
         mcp_scopes: str = "issue,pull_request",
         runner_port: int = 5647,
@@ -102,10 +90,11 @@ class EnvManager:
         """Build the .env values needed by docker compose and Settings.
 
         Args:
-            gitea_port: Host port Gitea is published on.
+            gitea_port: Host port Gitea HTTP is published on.
+            gitea_ssh_port: Host port Gitea SSH is published on.
             gitea_url: Gitea base URL (e.g., http://localhost:3000).
             anthropic_base_url: Optional custom Anthropic API base URL.
-            anthropic_api_key_helper: Shell command the CLI runs to fetch the API key.
+            anthropic_auth_token: Optional auth token for custom LLM proxy (Authorization header).
             mcp_gitea_token: Optional gitea-mcp access token.
             mcp_scopes: Comma-separated list of MCP tool scopes.
             runner_port: Host port Runner is published on.
@@ -118,21 +107,19 @@ class EnvManager:
         root_url = f"{gitea_url}/"
         values: dict[str, str] = {
             "GITEA_HTTP_PORT": str(gitea_port),
+            "GITEA_SSH_PORT": str(gitea_ssh_port),
             "GITEA_ROOT_URL": root_url,
             "GITEA_SECRET_KEY": self._new_secret(existing.get("GITEA_SECRET_KEY", ""), 32),
-            "GITEA_INTERNAL_TOKEN": self._new_secret(
-                existing.get("GITEA_INTERNAL_TOKEN", ""), 32
-            ),
-            "GITEA_WEBHOOK_SECRET": webhook_secret or self._new_secret(
-                existing.get("GITEA_WEBHOOK_SECRET", ""), 32
-            ),
+            "GITEA_INTERNAL_TOKEN": self._new_secret(existing.get("GITEA_INTERNAL_TOKEN", ""), 32),
+            "GITEA_WEBHOOK_SECRET": webhook_secret
+            or self._new_secret(existing.get("GITEA_WEBHOOK_SECRET", ""), 32),
             "RUNNER_PORT": str(runner_port),
             "LOG_LEVEL": existing.get("LOG_LEVEL") or "INFO",
         }
         if anthropic_base_url:
             values["ANTHROPIC_BASE_URL"] = anthropic_base_url
-        if anthropic_api_key_helper:
-            values["ANTHROPIC_API_KEY_HELPER"] = anthropic_api_key_helper
+        if anthropic_auth_token:
+            values["ANTHROPIC_AUTH_TOKEN"] = anthropic_auth_token
         if mcp_gitea_token:
             values["MCP_GITEA_TOKEN"] = mcp_gitea_token
             values["MCP_GITEA_SCOPES"] = mcp_scopes

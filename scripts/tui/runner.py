@@ -18,7 +18,7 @@ MCP_SERVER_NAME: Final[str] = "gitea"
 MCP_IMAGE: Final[str] = "docker.gitea.com/gitea-mcp-server:latest"
 # Must match the runner's RUNNER_PORT in docker-compose.yml (in-container only).
 RUNNER_SERVICE: Final[str] = "ai-orchestra-runner"
-RUNNER_PORT: Final[int] = 5647
+RUNNER_PORT: Final[int] = 8080
 
 
 class RunnerManager:
@@ -150,16 +150,32 @@ class RunnerManager:
         scope_list = [s.strip() for s in scopes.split(",")]
         # Use only the scopes that are relevant for MCP operation
         # Based on gitea-mcp valid scopes: issue, pull_request are core
-        effective_scopes = ",".join([s for s in scope_list if s in {"issue", "pull_request", "repository", "branch"}])
+        effective_scopes = ",".join(
+            [s for s in scope_list if s in {"issue", "pull_request", "repository", "branch"}]
+        )
 
         cmd = [
-            "claude", "mcp", "add", MCP_SERVER_NAME,
-            "-e", f"GITEA_HOST={host}",
-            "-e", f"GITEA_ACCESS_TOKEN={token}",
-            "-e", f"GITEA_SCOPES={effective_scopes}",
-            "--scope", "project",
-            "--", "docker", "run", "--rm", "-i",
-            "-e", "GITEA_HOST", "-e", "GITEA_ACCESS_TOKEN",
+            "claude",
+            "mcp",
+            "add",
+            MCP_SERVER_NAME,
+            "-e",
+            f"GITEA_HOST={host}",
+            "-e",
+            f"GITEA_ACCESS_TOKEN={token}",
+            "-e",
+            f"GITEA_SCOPES={effective_scopes}",
+            "--scope",
+            "project",
+            "--",
+            "docker",
+            "run",
+            "--rm",
+            "-i",
+            "-e",
+            "GITEA_HOST",
+            "-e",
+            "GITEA_ACCESS_TOKEN",
             MCP_IMAGE,
         ]
         result = subprocess.run(cmd, capture_output=True, text=True, check=False)

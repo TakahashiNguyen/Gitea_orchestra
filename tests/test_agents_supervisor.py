@@ -43,7 +43,7 @@ def sample_state(sample_issue_payload: dict) -> OrchestraState:
         "body": "Test comment",
         "created_at": "2024-01-01T00:00:00Z",
         "updated_at": "2024-01-01T00:00:00Z",
-        "author": sample_issue_payload["repository"]["owner"],
+        "user": sample_issue_payload["repository"]["owner"],
         "issue_url": "http://gitea/testuser/test-repo/issues/1",
         "html_url": "http://gitea/testuser/test-repo/issues/1#comment-1",
     }
@@ -93,6 +93,7 @@ class TestBaseAgent:
         with (
             patch("src.orchestra.agents.base.settings.ANTHROPIC_API_KEY", "sk-test-key"),
             patch("src.orchestra.agents.base.settings.CLAUDE_MAX_TOKENS", 4096),
+            patch("src.orchestra.agents.base.settings.ANTHROPIC_BASE_URL", None),
             patch("src.orchestra.agents.base.ChatAnthropic") as mock_chat,
         ):
             mock_instance = MagicMock()
@@ -294,9 +295,9 @@ class TestAgentSubclasses:
             "comments": 0,
             "review_comments": 0,
             "created_at": "2024-01-01T00:00:00Z",
-            "updated_at": "2024-01-01T00:00:00Z",
+            "updated_at": "2024-01-01T00:01:00Z",
             "closed_at": None,
-            "author": owner,
+            "user": owner,
             "repository": repo,
             "html_url": "http://gitea/testuser/test-repo/pulls/7",
             "diff_url": "http://gitea/testuser/test-repo/pulls/7.diff",
@@ -510,8 +511,9 @@ class TestCoderAgentSpecifics:
     def test_parse_response_steps_and_snippets(self, skill_loader: MagicMock) -> None:
         """Coder _parse_response extracts implementation steps and code snippets."""
         agent = CoderAgent(skill_loader)
-        content = "analysis\nStep 1: create file\ndef foo():\n    pass\n"
+        content = "analysis\nStep 1: create file\n```python\n# filepath: test.py\ndef foo():\n    pass\n```"
         result = agent._parse_response(content, MagicMock())
         assert result.confidence == 0.8
         assert "implementation_steps" in result.artifacts
-        assert "code_snippets" in result.artifacts
+        assert "code_files" in result.artifacts
+        assert "test.py" in result.artifacts["code_files"]

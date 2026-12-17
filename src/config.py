@@ -90,7 +90,7 @@ class Settings(BaseSettings):
         RUNNER_HOST: Runner host address.
         RUNNER_PORT: Runner port (1-65535).
         LOG_LEVEL: Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL).
-        SANDBOX_RUNTIME: Sandbox runtime (runsc or runc).
+        SANDBOX_RUNTIME: Sandbox runtime (runsc only).
         SANDBOX_WORKSPACE: Sandbox workspace directory path.
         SANDBOX_TIMEOUT: Sandbox execution timeout in seconds (1-3600).
         SANDBOX_MEMORY: Sandbox memory limit (e.g., '512M', '1G').
@@ -166,6 +166,14 @@ class Settings(BaseSettings):
         int,
         Field(default=3000, description="Gitea HTTP host port (docker compose)"),
     ]
+    GITEA_HTTP_PORT: Annotated[
+        int,
+        Field(default=3000, description="Gitea HTTP host port (1-65535)"),
+    ]
+    GITEA_SSH_PORT: Annotated[
+        int,
+        Field(default=22, description="Gitea SSH host port (1-65535)"),
+    ]
     GITEA_SECRET_KEY: Annotated[
         str,
         Field(default="", description="Gitea secret key (minimum 32 characters)"),
@@ -174,6 +182,14 @@ class Settings(BaseSettings):
         str,
         Field(default="", description="Gitea internal token (minimum 32 characters)"),
     ]
+    MCP_GITEA_TOKEN: Annotated[
+        str | None,
+        Field(default=None, description="gitea-mcp access token (optional)"),
+    ]
+    MCP_GITEA_SCOPES: Annotated[
+        str,
+        Field(default="issue,pull_request", description="gitea-mcp tool scopes"),
+    ]
 
     # Anthropic Configuration
     ANTHROPIC_API_KEY: Annotated[
@@ -181,6 +197,13 @@ class Settings(BaseSettings):
         Field(
             default="sk-ant-test-key-12345678901234567890",
             description="Anthropic API Key (must not be empty)",
+        ),
+    ]
+    ANTHROPIC_AUTH_TOKEN: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Auth token for custom LLM proxy (sent as Authorization header)",
         ),
     ]
     ANTHROPIC_BASE_URL: Annotated[
@@ -233,7 +256,7 @@ class Settings(BaseSettings):
     # Sandbox Configuration
     SANDBOX_RUNTIME: Annotated[
         str,
-        Field(default="runsc", description="Sandbox runtime (runsc or runc)"),
+        Field(default="runsc", description="Sandbox runtime (runsc only)"),
     ]
     SANDBOX_WORKSPACE: Annotated[
         str,
@@ -395,6 +418,14 @@ class Settings(BaseSettings):
     @classmethod
     def validate_runner_port(cls, v: int) -> int:
         """Validate runner port range."""
+        if not _MIN_PORT <= v <= _MAX_PORT:
+            raise SettingsValidationError(_MSG_RUNNER_PORT)
+        return v
+
+    @field_validator("GITEA_HTTP_PORT", "GITEA_SSH_PORT")
+    @classmethod
+    def validate_gitea_ports(cls, v: int) -> int:
+        """Validate Gitea port range."""
         if not _MIN_PORT <= v <= _MAX_PORT:
             raise SettingsValidationError(_MSG_RUNNER_PORT)
         return v

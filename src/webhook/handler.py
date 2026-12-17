@@ -74,19 +74,11 @@ async def verify_webhook_signature(
             detail="Missing webhook signature",
         )
 
-    # Parse signature: accept both "sha256=<hex>" and raw "<hex>"
-    if x_gitea_signature.startswith("sha256="):
-        signature = x_gitea_signature[7:]  # strip "sha256="
-    elif "=" in x_gitea_signature:
-        # Some other algorithm prefix - reject
-        logger.warning("Unsupported signature algorithm", prefix=x_gitea_signature.split("=")[0])
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Unsupported signature algorithm",
-        )
-    else:
-        # Raw hex digest (no prefix)
-        signature = x_gitea_signature
+    # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no prefix).
+    # X-Hub-Signature-256 uses "sha256=" prefix but we prefer X-Gitea-Signature.
+    signature = x_gitea_signature.strip()
+    if signature.lower().startswith("sha256="):
+        signature = signature.split("=", 1)[1]
 
     # Compute expected HMAC-SHA256
     expected_signature = hmac.new(
@@ -303,7 +295,7 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     """Parse a human selection command.
 
     Supports:
-    - /choose <n>           -> select proposal n
+    - /choose <n>           -> select proposal n (1-based, as displayed to user)
     - /choose <n> dry-run   -> select proposal n with dry-run
     - /choose <n> execute   -> select proposal n with execute
     - /execute <n>          -> execute proposal n
@@ -311,36 +303,38 @@ def _parse_selection_command(command: str) -> dict[str, Any] | None:
     - /abort                -> abort orchestration
     - /refine <text>        -> refine with feedback
     """
-    command = command.strip()
+    stripped = command.strip()
+    # Use lowercase only for command matching, preserve original case for feedback
+    command_lower = stripped.lower()
     result: dict[str, Any] | None = None
 
-    # /abort - no index needed
-    if command == "/abort":
+    # /abort - exact match only (no trailing text except whitespace)
+    if re.match(r"^/abort\s*$", command_lower, re.IGNORECASE):
         result = {"action": "abort", "index": None, "dry_run": False}
 
-    # /refine <text> - no index, has feedback
-    elif command.startswith("/refine"):
-        parts = command.split(" ", 1)
+    # /refine <text> - no index, has feedback (preserve original case in feedback)
+    elif re.match(r"^/refine(\s+.*)?$", command_lower, re.IGNORECASE):
+        parts = stripped.split(" ", 1)
         feedback = parts[1] if len(parts) > 1 else ""
         result = {"action": "refine", "index": None, "dry_run": False, "feedback": feedback}
 
-    # /choose <n> [dry-run|execute]
-    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command)
+    # /choose <n> [dry-run|execute] - convert 1-based user input to 0-based internal
+    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute))?$", command, re.IGNORECASE)
     if match and result is None:
-        index = int(match.group(1))
+        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         option = match.group(2) or "execute"
         result = {"action": "choose", "index": index, "dry_run": option == "dry-run"}
 
-    # /execute <n>
-    match = re.match(r"^/execute\s+(\d+)$", command)
+    # /execute <n> - convert 1-based user input to 0-based internal
+    match = re.match(r"^/execute\s+(\d+)$", command, re.IGNORECASE)
     if match and result is None:
-        index = int(match.group(1))
+        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         result = {"action": "execute", "index": index, "dry_run": False}
 
-    # /dry-run <n>
-    match = re.match(r"^/dry-run\s+(\d+)$", command)
+    # /dry-run <n> - convert 1-based user input to 0-based internal
+    match = re.match(r"^/dry-run\s+(\d+)$", command, re.IGNORECASE)
     if match and result is None:
-        index = int(match.group(1))
+        index = int(match.group(1)) - 1  # Convert 1-based to 0-based
         result = {"action": "dry-run", "index": index, "dry_run": True}
 
     return result
@@ -355,6 +349,9 @@ async def _resume_orchestration(
 
     Uses the payload to derive a stable thread_id (issue/PR number)
     instead of the delivery_id which changes per webhook.
+
+    Always returns 202 Accepted to avoid Gitea retry storms.
+    Errors are logged and included in the response body.
     """
     from src.orchestra.webhook_processor import _get_thread_id  # noqa: PLC0415
 
@@ -376,15 +373,21 @@ async def _resume_orchestration(
             "trigger": selection["action"],
             "note": f"Orchestration resumed: {result}",
         }
-    except HTTPException:
-        # Re-raise HTTPException to preserve status code (e.g., 500 from resume_human_selection)
-        raise
+    except HTTPException as e:
+        # Log but don't re-raise - return 202 with error info to avoid Gitea retry storms
+        logger.warning("HTTP error resuming orchestration", error=str(e), status_code=e.status_code)
+        return {
+            "status": "error",
+            "delivery_id": thread_id,
+            "trigger": selection.get("action", "unknown"),
+            "note": f"Failed to resume: {e.detail}",
+        }
     except Exception as e:
         logger.exception("Failed to resume orchestration", error=str(e))
         return {
             "status": "error",
             "delivery_id": thread_id,
-            "trigger": selection["action"],
+            "trigger": selection.get("action", "unknown"),
             "note": f"Failed to resume: {e}",
         }
 
@@ -473,9 +476,15 @@ async def handle_webhook(
             detail=f"Invalid payload for event {event_type}",
         ) from e
 
+    # Filter out push events - they should not trigger new orchestrations
+    # (they are side effects of our own commits)
+    if event_type == "push":
+        logger.info("Ignoring push event", delivery_id=delivery_id)
+        return {"status": "ignored", "reason": "push_event"}
+
     # Filter out bot events to prevent infinite loops
     sender = payload.sender
-    if sender and is_bot_user(sender.login):
+    if sender and sender.login and is_bot_user(sender.login):
         logger.info("Ignoring event from bot user", user=sender.login)
         return {"status": "ignored", "reason": "bot_user"}
 

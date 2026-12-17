@@ -7,7 +7,6 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING
 
 import structlog
@@ -16,176 +15,9 @@ if TYPE_CHECKING:
     from src.orchestra.router.supervisor import MultiAgentSupervisor
     from src.webhook.models import AnyPayload
 
-from src.orchestra.router import get_supervisor
-from src.orchestra.state.orchestra_state import OrchestraState
-from src.orchestra.state.serialization import (
-    MinimalOrchestraState,
-    decode_state_from_comment,
-    extract_state_marker,
-)
-from src.webhook.models import User
+from src.observability.logging import get_logger
 
-# Minimum parts for /choose command (command + index)
-_MIN_CHOOSE_PARTS = 2
-
-
-async def _find_state_from_comments(
-    supervisor: MultiAgentSupervisor,
-    event_type: str,
-    payload: AnyPayload,
-) -> MinimalOrchestraState | None:
-    """Find and decode orchestra state from Gitea issue/PR comments.
-
-    Args:
-        supervisor: MultiAgentSupervisor instance.
-        event_type: Type of webhook event.
-        payload: Webhook payload object.
-
-    Returns:
-        MinimalOrchestraState if found and valid, None otherwise.
-    """
-    # Extract issue/PR info from payload
-    issue_type = None
-    issue_number = None
-    owner = None
-    repo = None
-
-    if event_type in ["issue_comment", "issues"] and hasattr(payload, "issue") and payload.issue:
-        issue_type = "issue"
-        issue_number = payload.issue.number
-        if hasattr(payload, "repository") and payload.repository:
-            owner = (
-                payload.repository.owner.login
-                if isinstance(payload.repository.owner, User)
-                else str(payload.repository.owner)
-            )
-            repo = payload.repository.name
-    elif (
-        event_type in ["pull_request_comment", "pull_request"]
-        and hasattr(payload, "pull_request")
-        and payload.pull_request
-    ):
-        issue_type = "pull_request"
-        issue_number = payload.pull_request.number
-        if hasattr(payload, "repository") and payload.repository:
-            owner = (
-                payload.repository.owner.login
-                if isinstance(payload.repository.owner, User)
-                else str(payload.repository.owner)
-            )
-            repo = payload.repository.name
-
-    if not issue_type or not issue_number or not owner or not repo:
-        return None
-
-    try:
-        # Fetch comments from Gitea
-        async with supervisor.gitea_client as client:
-            # Gitea uses the same endpoint for issue and PR comments
-            comments = await client.list_issue_comments(owner, repo, issue_number)
-
-        # Search for ORCHESTRA_STATE marker in comments (newest first)
-        for comment in reversed(comments):
-            body = comment.body if hasattr(comment, "body") else str(comment)
-            encoded = extract_state_marker(body)
-            if encoded:
-                state = decode_state_from_comment(encoded)
-                if state:
-                    return state
-
-    except Exception as e:
-        # Log but don't fail - fall through to None
-        logger = structlog.get_logger(__name__)
-        logger.warning("Failed to fetch state from comments", error=str(e))
-
-    return None
-
-
-async def _handle_resume_command(
-    supervisor: MultiAgentSupervisor,
-    event_type: str,
-    payload: AnyPayload,
-    trigger_command: str,
-    delivery_id: str,
-) -> None:
-    """Handle resume commands (/choose, /refine, /abort) from existing orchestration."""
-    logger = structlog.get_logger(__name__)
-    logger.info("Handling resume command", delivery_id=delivery_id, trigger=trigger_command)
-    existing_state = await _find_state_from_comments(supervisor, event_type, payload)
-    if not existing_state:
-        logger.info(
-            "No existing orchestration found in comments for resume command",
-            trigger=trigger_command,
-        )
-        return
-
-    logger.info(
-        "Resuming existing orchestration from comment state",
-        original_delivery_id=existing_state.delivery_id,
-        new_delivery_id=delivery_id,
-        trigger=trigger_command,
-    )
-
-    # Build initial state from saved state
-    initial_state = existing_state.to_orchestra_state()
-    initial_state.payload = payload
-    initial_state.delivery_id = delivery_id  # Use new delivery_id for tracking
-
-    # Apply human selection based on command
-    if trigger_command.startswith("/choose"):
-        parts = trigger_command.split()
-        if len(parts) < _MIN_CHOOSE_PARTS:
-            logger.warning("Invalid /choose command format", command=trigger_command)
-            return
-        try:
-            # Proposals are displayed 1-based ("Proposal 1"), but the
-            # graph uses 0-based indexes (auto-select uses index 0).
-            proposal_index = int(parts[1]) - 1
-            if proposal_index < 0:
-                logger.warning("Invalid /choose index (must be >= 1)", command=trigger_command)
-                return
-            dry_run = "dry-run" in parts or "dryrun" in parts
-            initial_state.human_selection = {
-                "action": "execute",
-                "index": proposal_index,
-                "dry_run": dry_run,
-            }
-            initial_state.status = "executing"
-        except ValueError:
-            logger.warning("Invalid /choose command format", command=trigger_command)
-            return
-    elif trigger_command.startswith("/refine"):
-        # Extract feedback from command (everything after /refine)
-        feedback = trigger_command[len("/refine") :].strip()
-        initial_state.human_selection = {
-            "action": "refine",
-            "feedback": feedback,
-        }
-        initial_state.status = "refining"
-    elif trigger_command.startswith("/abort"):
-        initial_state.human_selection = {
-            "action": "abort",
-        }
-        initial_state.status = "aborted"
-
-    action = "unknown"
-    if initial_state.human_selection:
-        action = initial_state.human_selection.get("action", "unknown")
-    logger.info(
-        "Human selection applied to restored state",
-        delivery_id=delivery_id,
-        action=action,
-    )
-
-    # Run graph from restored state - it routes to correct node based on human_selection
-    final_state = await supervisor._graph.ainvoke(initial_state)
-    logger.info(
-        "Graph completed from restored state",
-        delivery_id=delivery_id,
-        final_status=final_state.get("status")
-        if isinstance(final_state, dict)
-        else getattr(final_state, "status", "unknown"),
-    )
+logger = get_logger(__name__)
 
 
 async def process_webhook_event(
@@ -225,6 +57,23 @@ async def process_webhook_event(
     # Gitea generates a new delivery_id for each webhook, but the issue/PR number stays the same
     _ = _get_thread_id(payload)
 
+    # Extract persisted Gitea context for checkpoint recovery
+    gitea_owner = ""
+    gitea_repo = ""
+    gitea_issue_number: int | None = None
+    gitea_pr_number: int | None = None
+    if hasattr(payload, "repository") and payload.repository:
+        gitea_owner = (
+            getattr(payload.repository.owner, "login", "")
+            if hasattr(payload.repository.owner, "login")
+            else str(payload.repository.owner)
+        )
+        gitea_repo = payload.repository.name or ""
+    if hasattr(payload, "issue") and payload.issue:
+        gitea_issue_number = payload.issue.number
+    if hasattr(payload, "pull_request") and payload.pull_request:
+        gitea_pr_number = payload.pull_request.number
+
     # Create initial state
     initial_state = OrchestraState(
         event_type=event_type,
@@ -239,28 +88,20 @@ async def process_webhook_event(
         execution_result=None,
         status="started",
         error=None,
+        gitea_owner=gitea_owner,
+        gitea_repo=gitea_repo,
+        gitea_issue_number=gitea_issue_number,
+        gitea_pr_number=gitea_pr_number,
     )
 
-    # Run the graph (stateless - no checkpointer)
+    # Run the graph
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+
     try:
-        logger.info("Invoking graph", delivery_id=delivery_id)
-        final_state = await supervisor._graph.ainvoke(initial_state)
-        logger.info(
-            "Graph completed",
-            delivery_id=delivery_id,
-            final_status=final_state.get("status")
-            if isinstance(final_state, dict)
-            else getattr(final_state, "status", "unknown"),
-        )
+        await supervisor._graph.ainvoke(initial_state, config=config)
     except Exception as e:
-        logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
-        # Log error
-        logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
-        # Still try to post error message
-        initial_state.status = "error"
-        initial_state.error = str(e)
-        with contextlib.suppress(Exception):
-            await supervisor._error_handler_node(initial_state)
+        logger.exception("Orchestration failed", thread_id=thread_id, error=str(e))
+        raise
 
 
 def _get_thread_id(payload: AnyPayload) -> str:
@@ -268,6 +109,7 @@ def _get_thread_id(payload: AnyPayload) -> str:
 
     Uses the issue or PR number (which is stable across webhook deliveries)
     instead of the delivery_id (which changes per webhook).
+    Includes repository ID to avoid cross-repo collisions.
 
     Args:
         payload: Webhook payload object.
@@ -275,13 +117,25 @@ def _get_thread_id(payload: AnyPayload) -> str:
     Returns:
         Stable thread identifier string.
     """
+    repo_id = None
+    if hasattr(payload, "repository") and payload.repository:
+        repo_id = payload.repository.id
+
     # Check for issue payload
     if hasattr(payload, "issue") and payload.issue:
-        return f"issue-{payload.issue.number}"
+        return (
+            f"repo-{repo_id}-issue-{payload.issue.number}"
+            if repo_id is not None
+            else f"issue-{payload.issue.number}"
+        )
     # Check for pull request payload
     if hasattr(payload, "pull_request") and payload.pull_request:
-        return f"pr-{payload.pull_request.number}"
-    # Fallback to repository-level thread (should not happen for comment events)
-    if hasattr(payload, "repository") and payload.repository:
-        return f"repo-{payload.repository.id}"
+        return (
+            f"repo-{repo_id}-pr-{payload.pull_request.number}"
+            if repo_id is not None
+            else f"pr-{payload.pull_request.number}"
+        )
+    # Fallback to repository-level thread
+    if repo_id is not None:
+        return f"repo-{repo_id}"
     return "unknown"

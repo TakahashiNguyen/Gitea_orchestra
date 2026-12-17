@@ -6,17 +6,15 @@ import argparse
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from .env import EnvManager
 from .prompts import _ask, _ask_int, _ask_secret
 
-if TYPE_CHECKING:
-    pass
-
 PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE: Final[Path] = PROJECT_ROOT / "docker-compose.yml"
 DEFAULT_GITEA_PORT: Final[int] = 3000
+DEFAULT_GITEA_SSH_PORT: Final[int] = 22
 DEFAULT_RUNNER_PORT: Final[int] = 5647
 
 
@@ -26,12 +24,13 @@ class TuiConfig:
 
     gitea_url: str
     gitea_port: int
+    gitea_ssh_port: int
     admin_user: str
     admin_password: str
     admin_email: str
     token_name: str
     anthropic_base_url: str | None
-    anthropic_api_key_helper: str | None
+    anthropic_auth_token: str | None
     mcp_gitea_token: str | None
     mcp_scopes: str
     runner_port: int
@@ -57,25 +56,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Set up a fresh Gitea + Orchestra runner, or pass params to skip prompts."
     )
     parser.add_argument("--gitea-port", default=None, help="Gitea HTTP host port")
+    parser.add_argument("--gitea-ssh-port", default=None, help="Gitea SSH host port")
     parser.add_argument("--admin-user", default=None, help="Gitea admin username")
     parser.add_argument("--admin-password", default=None, help="Gitea admin password")
     parser.add_argument("--admin-email", default=None, help="Gitea admin email")
     parser.add_argument("--token-name", default=None, help="Runner token name")
     parser.add_argument("--runner-port", default=None, help="Runner HTTP host port")
-    parser.add_argument("--webhook-secret", default=None, help="Webhook secret for HMAC verification")
     parser.add_argument(
-        "--anthropic-base-url", default=None, help="Custom Anthropic API base URL"
+        "--webhook-secret", default=None, help="Webhook secret for HMAC verification"
     )
+    parser.add_argument("--anthropic-base-url", default=None, help="Custom Anthropic API base URL")
     parser.add_argument(
-        "--anthropic-api-key-helper",
+        "--anthropic-auth-token",
         default=None,
-        help="Shell command Claude Code runs to fetch the API key (apiKeyHelper settings hook)",
+        help="Auth token for custom LLM proxy (Authorization header)",
     )
+    parser.add_argument("--mcp-token", default=None, help="gitea-mcp access token")
     parser.add_argument(
-        "--mcp-token", default=None, help="gitea-mcp access token"
-    )
-    parser.add_argument(
-        "--mcp-scopes", default=None, help="Comma-separated list of tool scopes (default: issue,pull_request)"
+        "--mcp-scopes",
+        default=None,
+        help="Comma-separated list of tool scopes (default: issue,pull_request)",
     )
     parser.add_argument("--env-file", default=None, help="Env file to update")
     parser.add_argument(
@@ -113,6 +113,10 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
 
     gitea_port_default = int(args.gitea_port or os.getenv("GITEA_HTTP_PORT", DEFAULT_GITEA_PORT))
     gitea_port = _ask_int("Gitea HTTP port (host)", gitea_port_default, assume)
+    gitea_ssh_port_default = int(
+        args.gitea_ssh_port or os.getenv("GITEA_SSH_PORT", DEFAULT_GITEA_SSH_PORT)
+    )
+    gitea_ssh_port = _ask_int("Gitea SSH port (host)", gitea_ssh_port_default, assume)
     gitea_url = f"http://localhost:{gitea_port}"
 
     admin_user = _ask(
@@ -140,22 +144,27 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
     existing = EnvManager(PROJECT_ROOT / ".env").read()
 
     # Runner configuration
-    runner_port_default = int(args.runner_port or os.getenv("RUNNER_PORT", str(DEFAULT_RUNNER_PORT)))
+    runner_port_default = int(
+        args.runner_port or os.getenv("RUNNER_PORT", str(DEFAULT_RUNNER_PORT))
+    )
     runner_port = _ask_int("Runner HTTP port (host)", runner_port_default, assume)
     # Use internal Docker network address for webhook (container-to-container)
     # The webhook is called from Gitea container to runner container
     runner_url = f"http://ai-orchestra-runner:{runner_port}"
 
     # Webhook secret
-    webhook_secret = _ask_secret(
-        "Webhook secret (for HMAC verification)",
-        args.webhook_secret or existing.get("GITEA_WEBHOOK_SECRET", ""),
-        assume,
-    ) or os.urandom(32).hex()
+    webhook_secret = (
+        _ask_secret(
+            "Webhook secret (for HMAC verification)",
+            args.webhook_secret or existing.get("GITEA_WEBHOOK_SECRET", ""),
+            assume,
+        )
+        or os.urandom(32).hex()
+    )
 
     # Read existing Anthropic values from .env so they can be reused as defaults.
     anthropic_base_url: str | None
-    anthropic_api_key_helper: str | None
+    anthropic_auth_token: str | None
     if args.anthropic_base_url is not None:
         anthropic_base_url = args.anthropic_base_url
     else:
@@ -167,14 +176,13 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
             )
             or None
         )
-    if args.anthropic_api_key_helper is not None:
-        anthropic_api_key_helper = args.anthropic_api_key_helper
+    if args.anthropic_auth_token is not None:
+        anthropic_auth_token = args.anthropic_auth_token
     else:
-        anthropic_api_key_helper = (
+        anthropic_auth_token = (
             _ask_secret(
-                "API key helper command (optional, e.g. 'cat /run/secrets/anthropic-api-key'; "
-                "blank = use CLI login)",
-                existing.get("ANTHROPIC_API_KEY_HELPER", ""),
+                "Anthropic auth token for custom proxy (optional, sent as Authorization header)",
+                existing.get("ANTHROPIC_AUTH_TOKEN", ""),
                 assume,
             )
             or None
@@ -188,11 +196,14 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
     else:
         # Check existing env, then default
         mcp_scopes_default_from_env = existing.get("MCP_GITEA_SCOPES", mcp_scopes_default)
-        mcp_scopes = _ask(
-            "MCP tool scopes (comma-separated, e.g. issue,pull_request)",
-            mcp_scopes_default_from_env,
-            assume,
-        ) or mcp_scopes_default
+        mcp_scopes = (
+            _ask(
+                "MCP tool scopes (comma-separated, e.g. issue,pull_request)",
+                mcp_scopes_default_from_env,
+                assume,
+            )
+            or mcp_scopes_default
+        )
 
     mcp_gitea_token: str | None
     if args.mcp_token is not None:
@@ -201,11 +212,14 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
         # Blank means the TUI auto-creates a dedicated gitea-mcp token (no
         # auto-sharing with the runner token).
         mcp_gitea_token_default = existing.get("MCP_GITEA_TOKEN", "")
-        mcp_gitea_token = _ask_secret(
-            "gitea-mcp access token (blank = auto-created via the Gitea API)",
-            mcp_gitea_token_default,
-            assume,
-        ) or None
+        mcp_gitea_token = (
+            _ask_secret(
+                "gitea-mcp access token (blank = auto-created via the Gitea API)",
+                mcp_gitea_token_default,
+                assume,
+            )
+            or None
+        )
 
     env_file = Path(args.env_file) if args.env_file else PROJECT_ROOT / ".env"
 
@@ -219,8 +233,8 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
     print(f"  Runner URL:     {runner_url}")
     if anthropic_base_url:
         print(f"  Anthropic URL:  {anthropic_base_url}")
-    if anthropic_api_key_helper:
-        print(f"  API key helper: {anthropic_api_key_helper}")
+    if anthropic_auth_token:
+        print(f"  Anthropic auth token:  {len(anthropic_auth_token)} chars")
     if mcp_gitea_token:
         print(f"  MCP token:      {len(mcp_gitea_token)} chars")
     print(f"  Env file:       {env_file}")
@@ -229,12 +243,13 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
     return TuiConfig(
         gitea_url=gitea_url,
         gitea_port=gitea_port,
+        gitea_ssh_port=gitea_ssh_port,
         admin_user=admin_user,
         admin_password=admin_password,
         admin_email=admin_email,
         token_name=token_name,
         anthropic_base_url=anthropic_base_url,
-        anthropic_api_key_helper=anthropic_api_key_helper,
+        anthropic_auth_token=anthropic_auth_token,
         mcp_gitea_token=mcp_gitea_token,
         mcp_scopes=mcp_scopes,
         runner_port=runner_port,

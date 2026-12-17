@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import sys
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,7 +20,9 @@ PROJECT_ROOT: Final[Path] = Path(__file__).resolve().parent.parent.parent
 class GiteaBootstrap:
     """Creates the admin user and runner token on a fresh Gitea instance."""
 
-    def __init__(self, base_url: str, admin_user: str, admin_password: str, token_name: str) -> None:
+    def __init__(
+        self, base_url: str, admin_user: str, admin_password: str, token_name: str
+    ) -> None:
         """Create a bootstrap helper for one Gitea instance.
 
         Args:
@@ -54,21 +55,20 @@ class GiteaBootstrap:
         # the unit-test job (no Playwright installed there).
         from playwright.async_api import async_playwright
 
-        sys.path.insert(0, str(PROJECT_ROOT))
-        from tests.e2e.gitea_bootstrap import _signup_admin_user
+        # The _signup_admin_user function uses module-level constants from
+        # tests.e2e.gitea_bootstrap, so we need to set them before calling
+        from tests.e2e import gitea_bootstrap
+
+        gitea_bootstrap.ADMIN_USER = self._admin_user
+        gitea_bootstrap.ADMIN_PASSWORD = self._admin_password
+        gitea_bootstrap.ADMIN_EMAIL = admin_email
 
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True)
             context = await browser.new_context()
             page = await context.new_page()
             try:
-                await _signup_admin_user(
-                    page,
-                    self._base_url,
-                    user_name=self._admin_user,
-                    password=self._admin_password,
-                    email=admin_email,
-                )
+                await gitea_bootstrap._signup_admin_user(page, self._base_url)
             finally:
                 await context.close()
                 await browser.close()
@@ -107,9 +107,7 @@ class GiteaBootstrap:
         )
         return resp.status_code in (HTTP_OK, HTTP_NO_CONTENT)
 
-    async def _create_token_by_name(
-        self, name: str, recreate_on_conflict: bool
-    ) -> str:
+    async def _create_token_by_name(self, name: str, recreate_on_conflict: bool) -> str:
         """Create a Gitea access token with the given name via the API.
 
         Args:
@@ -122,9 +120,10 @@ class GiteaBootstrap:
         Raises:
             RuntimeError: If token creation fails or recreation is not allowed.
         """
-        auth = "Basic " + base64.b64encode(
-            f"{self._admin_user}:{self._admin_password}".encode()
-        ).decode()
+        auth = (
+            "Basic "
+            + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()
+        )
         payload = {"name": name, "scopes": ["all"]}
         url = f"{self._base_url}/api/v1/users/{self._admin_user}/tokens"
 
@@ -230,9 +229,10 @@ class GiteaBootstrap:
         # Use internal network address for container-to-container communication
         if use_internal_network and "host.docker.internal" in runner_url:
             runner_url = runner_url.replace("host.docker.internal", "ai-orchestra-runner")
-        auth = "Basic " + base64.b64encode(
-            f"{self._admin_user}:{self._admin_password}".encode()
-        ).decode()
+        auth = (
+            "Basic "
+            + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()
+        )
         payload = {
             "type": "gitea",
             "config": {
@@ -261,11 +261,11 @@ class GiteaBootstrap:
             ):
                 if not recreate_on_conflict:
                     msg = (
-                        f"system webhook already exists; re-run without --no-restart "
+                        "system webhook already exists; re-run without --no-restart "
                         "so it is recreated with the new configuration"
                     )
                     raise RuntimeError(msg)
-                print(f"  System webhook already exists, deleting and recreating...")
+                print("  System webhook already exists, deleting and recreating...")
                 # List and delete existing system webhooks
                 list_resp = await client.get(
                     f"{self._base_url}/api/v1/admin/hooks",
@@ -311,9 +311,10 @@ class GiteaBootstrap:
         Raises:
             RuntimeError: If webhook creation fails or recreation is not allowed.
         """
-        auth = "Basic " + base64.b64encode(
-            f"{self._admin_user}:{self._admin_password}".encode()
-        ).decode()
+        auth = (
+            "Basic "
+            + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()
+        )
         payload = {
             "type": "gitea",
             "config": {
@@ -346,7 +347,9 @@ class GiteaBootstrap:
                         "re-run without --no-restart to recreate"
                     )
                     raise RuntimeError(msg)
-                print(f"  Repo webhook for {owner}/{repo} already exists, deleting and recreating...")
+                print(
+                    f"  Repo webhook for {owner}/{repo} already exists, deleting and recreating..."
+                )
                 # List and delete existing repo webhooks matching our URL
                 list_resp = await client.get(
                     f"{self._base_url}/api/v1/repos/{owner}/{repo}/hooks",
