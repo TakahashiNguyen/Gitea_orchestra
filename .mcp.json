@@ -1,13 +1,43 @@
-﻿{
+{
   "mcpServers": {
     "context7": {
       "command": "cmd",
-      "args": ["/c", "npx", "-y", "@upstash/context7-mcp"]
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@upstash/context7-mcp"
+      ]
     },
     "docker": {
       "command": "docker",
-      "args": ["mcp", "gateway", "run"],
+      "args": [
+        "mcp",
+        "gateway",
+        "run"
+      ],
       "env": {}
+    },
+    "gitea": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run",
+        "--rm",
+        "-i",
+        "-e",
+        "GITEA_HOST",
+        "-e",
+        "GITEA_ACCESS_TOKEN",
+        "-e",
+        "GITEA_SCOPES",
+        "docker.gitea.com/gitea-mcp-server:latest"
+      ],
+      "env": {
+        "GITEA_HOST": "http://host.docker.internal:${GITEA_HTTP_PORT:-3000}/",
+        "GITEA_ACCESS_TOKEN": "${MCP_GITEA_TOKEN}",
+        "GITEA_SCOPES": "${MCP_GITEA_SCOPES:-issue,pull_request}"
+      }
     }
   }
 }

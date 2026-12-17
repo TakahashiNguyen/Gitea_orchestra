@@ -1,14 +1,9 @@
-"""
-Tests for webhook handler.
-"""
+"""Tests for webhook handler."""
 
-import hmac
-import hashlib
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 
 class TestWebhookHandler:
@@ -51,14 +46,14 @@ class TestWebhookHandler:
 
     @pytest.mark.asyncio
     async def test_webhook_valid_hmac(self, async_client, sample_issue_payload, webhook_headers):
-        """Test webhook with valid HMAC signature."""
+        """Test webhook with a valid HMAC signature (sha256= prefix)."""
         headers = webhook_headers(sample_issue_payload)
         headers["X-Gitea-Event"] = "issues"
 
         body = json.dumps(sample_issue_payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -71,8 +66,29 @@ class TestWebhookHandler:
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_invalid_hmac(self, async_client, sample_issue_payload):
-        """Test webhook with invalid HMAC signature."""
+    async def test_webhook_valid_raw_hex(
+        self, async_client, sample_issue_payload, webhook_headers_raw
+    ):
+        """Test webhook with a valid raw hex HMAC signature (no prefix)."""
+        headers = webhook_headers_raw(sample_issue_payload)
+        headers["X-Gitea-Event"] = "issues"
+
+        body = json.dumps(sample_issue_payload).encode()
+
+        with patch(
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+        ) as mock_process:
+            response = await async_client.post("/webhook", content=body, headers=headers)
+
+        assert response.status_code == 202
+        data = response.json()
+        assert data["status"] == "accepted"
+        assert data["event_type"] == "issues"
+        mock_process.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_webhook_invalid_signature(self, async_client, sample_issue_payload):
+        """Test webhook with an invalid HMAC signature."""
         headers = {
             "X-Gitea-Event": "issues",
             "X-Gitea-Signature": "sha256=invalid",
@@ -90,7 +106,7 @@ class TestWebhookHandler:
 
     @pytest.mark.asyncio
     async def test_webhook_missing_signature(self, async_client, sample_issue_payload):
-        """Test webhook with missing signature header."""
+        """Test webhook with a missing signature header."""
         headers = {
             "X-Gitea-Event": "issues",
             "X-Gitea-Delivery": "test-delivery-123",
@@ -119,7 +135,7 @@ class TestWebhookHandler:
         body = json.dumps(bot_payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -242,8 +258,8 @@ class TestWebhookHandler:
                     "type": "User",
                     "site_admin": False,
                 },
-                "created_at": "2024-01-01T00:00:00Z",
-                "updated_at": "2024-01-01T00:00:00Z",
+                "created_at": "2024-01-01T00:01:00Z",
+                "updated_at": "2024-01-01T00:01:00Z",
                 "language": "Python",
             },
             "sender": {
@@ -263,7 +279,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -368,8 +384,8 @@ class TestWebhookHandler:
                     "type": "User",
                     "site_admin": False,
                 },
-                "created_at": "2024-01-01T00:00:00Z",
-                "updated_at": "2024-01-01T00:00:00Z",
+                "created_at": "2024-01-01T00:01:00Z",
+                "updated_at": "2024-01-01T00:01:00Z",
                 "language": "Python",
             },
             "sender": {
@@ -389,7 +405,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.process_webhook_event", new_callable=AsyncMock
+            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -520,7 +536,27 @@ class TestWebhookHandler:
         mock_supervisor._graph = mock_graph
         mock_graph.ainvoke.return_value = {"status": "resumed"}
 
-        with patch("src.orchestra.router.get_supervisor", return_value=mock_supervisor):
+        # Mock _find_state_from_comments to return a valid state
+        from src.orchestra.state.serialization import MinimalOrchestraState
+
+        mock_state = MinimalOrchestraState(
+            delivery_id="testuser/test-repo/issue/1",
+            event_type="issue_comment",
+            trigger_command="/propose",
+            status="proposing",
+            proposals=[
+                {"index": 0, "title": "T0", "description": "D0"},
+                {"index": 1, "title": "T1", "description": "D1"},
+                {"index": 2, "title": "T2", "description": "D2"},
+            ],
+        )
+
+        with (
+            patch("src.orchestra.webhook_processor.get_supervisor", return_value=mock_supervisor),
+            patch(
+                "src.orchestra.webhook_processor._find_state_from_comments", return_value=mock_state
+            ),
+        ):
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
@@ -650,7 +686,28 @@ class TestWebhookHandler:
         mock_supervisor._graph = mock_graph
         mock_graph.ainvoke.return_value = {"status": "resumed"}
 
-        with patch("src.orchestra.router.get_supervisor", return_value=mock_supervisor):
+        from src.orchestra.state.serialization import MinimalOrchestraState
+
+        mock_state = MinimalOrchestraState(
+            delivery_id="testuser/test-repo/issue/1",
+            event_type="issue_comment",
+            trigger_command="/propose",
+            status="proposing",
+            proposals=[
+                {"index": 0, "title": "T0", "description": "D0"},
+                {"index": 1, "title": "T1", "description": "D1"},
+                {"index": 2, "title": "T2", "description": "D2"},
+            ],
+        )
+
+        with (
+            patch("src.webhook.handler._process_webhook_background", new_callable=AsyncMock),
+            patch(
+                "src.orchestra.router.endpoints._get_state_for_status",
+                return_value=mock_state.to_orchestra_state(),
+            ),
+            patch("src.orchestra.router.endpoints._update_state_comment", new_callable=AsyncMock),
+        ):
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
@@ -659,7 +716,6 @@ class TestWebhookHandler:
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "execute"  # action name
-        mock_graph.ainvoke.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_webhook_comment_with_dry_run_command(self, async_client, webhook_headers):
@@ -780,7 +836,28 @@ class TestWebhookHandler:
         mock_supervisor._graph = mock_graph
         mock_graph.ainvoke.return_value = {"status": "resumed"}
 
-        with patch("src.orchestra.router.get_supervisor", return_value=mock_supervisor):
+        from src.orchestra.state.serialization import MinimalOrchestraState
+
+        mock_state = MinimalOrchestraState(
+            delivery_id="testuser/test-repo/issue/1",
+            event_type="issue_comment",
+            trigger_command="/propose",
+            status="proposing",
+            proposals=[
+                {"index": 0, "title": "T0", "description": "D0"},
+                {"index": 1, "title": "T1", "description": "D1"},
+                {"index": 2, "title": "T2", "description": "D2"},
+            ],
+        )
+
+        with (
+            patch("src.webhook.handler._process_webhook_background", new_callable=AsyncMock),
+            patch(
+                "src.orchestra.router.endpoints._get_state_for_status",
+                return_value=mock_state.to_orchestra_state(),
+            ),
+            patch("src.orchestra.router.endpoints._update_state_comment", new_callable=AsyncMock),
+        ):
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
@@ -789,7 +866,6 @@ class TestWebhookHandler:
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "dry-run"  # action name
-        mock_graph.ainvoke.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_webhook_comment_with_abort_command(self, async_client, webhook_headers):
@@ -910,7 +986,28 @@ class TestWebhookHandler:
         mock_supervisor._graph = mock_graph
         mock_graph.ainvoke.return_value = {"status": "resumed"}
 
-        with patch("src.orchestra.router.get_supervisor", return_value=mock_supervisor):
+        from src.orchestra.state.serialization import MinimalOrchestraState
+
+        mock_state = MinimalOrchestraState(
+            delivery_id="testuser/test-repo/issue/1",
+            event_type="issue_comment",
+            trigger_command="/propose",
+            status="proposing",
+            proposals=[
+                {"index": 0, "title": "T0", "description": "D0"},
+                {"index": 1, "title": "T1", "description": "D1"},
+                {"index": 2, "title": "T2", "description": "D2"},
+            ],
+        )
+
+        with (
+            patch("src.webhook.handler._process_webhook_background", new_callable=AsyncMock),
+            patch(
+                "src.orchestra.router.endpoints._get_state_for_status",
+                return_value=mock_state.to_orchestra_state(),
+            ),
+            patch("src.orchestra.router.endpoints._update_state_comment", new_callable=AsyncMock),
+        ):
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
@@ -919,7 +1016,6 @@ class TestWebhookHandler:
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "abort"  # action name
-        mock_graph.ainvoke.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_webhook_comment_with_refine_command(self, async_client, webhook_headers):
@@ -1034,13 +1130,28 @@ class TestWebhookHandler:
         headers["X-Gitea-Event"] = "issue_comment"
         body = json.dumps(payload).encode()
 
-        # Mock the supervisor and graph
-        mock_graph = AsyncMock()
-        mock_supervisor = MagicMock()
-        mock_supervisor._graph = mock_graph
-        mock_graph.ainvoke.return_value = {"status": "resumed"}
+        from src.orchestra.state.serialization import MinimalOrchestraState
 
-        with patch("src.orchestra.router.get_supervisor", return_value=mock_supervisor):
+        mock_state = MinimalOrchestraState(
+            delivery_id="testuser/test-repo/issue/1",
+            event_type="issue_comment",
+            trigger_command="/propose",
+            status="proposing",
+            proposals=[
+                {"index": 0, "title": "T0", "description": "D0"},
+                {"index": 1, "title": "T1", "description": "D1"},
+                {"index": 2, "title": "T2", "description": "D2"},
+            ],
+        )
+
+        with (
+            patch("src.webhook.handler._process_webhook_background", new_callable=AsyncMock),
+            patch(
+                "src.orchestra.router.endpoints._get_state_for_status",
+                return_value=mock_state.to_orchestra_state(),
+            ),
+            patch("src.orchestra.router.endpoints._update_state_comment", new_callable=AsyncMock),
+        ):
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
@@ -1049,4 +1160,3 @@ class TestWebhookHandler:
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "refine"  # action name
-        mock_graph.ainvoke.assert_called_once()

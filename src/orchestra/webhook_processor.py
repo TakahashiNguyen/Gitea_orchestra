@@ -10,10 +10,182 @@ from __future__ import annotations
 import contextlib
 from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from langchain_core.runnables import RunnableConfig
+import structlog
 
+if TYPE_CHECKING:
+    from src.orchestra.router.supervisor import MultiAgentSupervisor
     from src.webhook.models import AnyPayload
+
+from src.orchestra.router import get_supervisor
+from src.orchestra.state.orchestra_state import OrchestraState
+from src.orchestra.state.serialization import (
+    MinimalOrchestraState,
+    decode_state_from_comment,
+    extract_state_marker,
+)
+from src.webhook.models import User
+
+# Minimum parts for /choose command (command + index)
+_MIN_CHOOSE_PARTS = 2
+
+
+async def _find_state_from_comments(
+    supervisor: MultiAgentSupervisor,
+    event_type: str,
+    payload: AnyPayload,
+) -> MinimalOrchestraState | None:
+    """Find and decode orchestra state from Gitea issue/PR comments.
+
+    Args:
+        supervisor: MultiAgentSupervisor instance.
+        event_type: Type of webhook event.
+        payload: Webhook payload object.
+
+    Returns:
+        MinimalOrchestraState if found and valid, None otherwise.
+    """
+    # Extract issue/PR info from payload
+    issue_type = None
+    issue_number = None
+    owner = None
+    repo = None
+
+    if event_type in ["issue_comment", "issues"] and hasattr(payload, "issue") and payload.issue:
+        issue_type = "issue"
+        issue_number = payload.issue.number
+        if hasattr(payload, "repository") and payload.repository:
+            owner = (
+                payload.repository.owner.login
+                if isinstance(payload.repository.owner, User)
+                else str(payload.repository.owner)
+            )
+            repo = payload.repository.name
+    elif (
+        event_type in ["pull_request_comment", "pull_request"]
+        and hasattr(payload, "pull_request")
+        and payload.pull_request
+    ):
+        issue_type = "pull_request"
+        issue_number = payload.pull_request.number
+        if hasattr(payload, "repository") and payload.repository:
+            owner = (
+                payload.repository.owner.login
+                if isinstance(payload.repository.owner, User)
+                else str(payload.repository.owner)
+            )
+            repo = payload.repository.name
+
+    if not issue_type or not issue_number or not owner or not repo:
+        return None
+
+    try:
+        # Fetch comments from Gitea
+        async with supervisor.gitea_client as client:
+            # Gitea uses the same endpoint for issue and PR comments
+            comments = await client.list_issue_comments(owner, repo, issue_number)
+
+        # Search for ORCHESTRA_STATE marker in comments (newest first)
+        for comment in reversed(comments):
+            body = comment.body if hasattr(comment, "body") else str(comment)
+            encoded = extract_state_marker(body)
+            if encoded:
+                state = decode_state_from_comment(encoded)
+                if state:
+                    return state
+
+    except Exception as e:
+        # Log but don't fail - fall through to None
+        logger = structlog.get_logger(__name__)
+        logger.warning("Failed to fetch state from comments", error=str(e))
+
+    return None
+
+
+async def _handle_resume_command(
+    supervisor: MultiAgentSupervisor,
+    event_type: str,
+    payload: AnyPayload,
+    trigger_command: str,
+    delivery_id: str,
+) -> None:
+    """Handle resume commands (/choose, /refine, /abort) from existing orchestration."""
+    logger = structlog.get_logger(__name__)
+    logger.info("Handling resume command", delivery_id=delivery_id, trigger=trigger_command)
+    existing_state = await _find_state_from_comments(supervisor, event_type, payload)
+    if not existing_state:
+        logger.info(
+            "No existing orchestration found in comments for resume command",
+            trigger=trigger_command,
+        )
+        return
+
+    logger.info(
+        "Resuming existing orchestration from comment state",
+        original_delivery_id=existing_state.delivery_id,
+        new_delivery_id=delivery_id,
+        trigger=trigger_command,
+    )
+
+    # Build initial state from saved state
+    initial_state = existing_state.to_orchestra_state()
+    initial_state.payload = payload
+    initial_state.delivery_id = delivery_id  # Use new delivery_id for tracking
+
+    # Apply human selection based on command
+    if trigger_command.startswith("/choose"):
+        parts = trigger_command.split()
+        if len(parts) < _MIN_CHOOSE_PARTS:
+            logger.warning("Invalid /choose command format", command=trigger_command)
+            return
+        try:
+            # Proposals are displayed 1-based ("Proposal 1"), but the
+            # graph uses 0-based indexes (auto-select uses index 0).
+            proposal_index = int(parts[1]) - 1
+            if proposal_index < 0:
+                logger.warning("Invalid /choose index (must be >= 1)", command=trigger_command)
+                return
+            dry_run = "dry-run" in parts or "dryrun" in parts
+            initial_state.human_selection = {
+                "action": "execute",
+                "index": proposal_index,
+                "dry_run": dry_run,
+            }
+            initial_state.status = "executing"
+        except ValueError:
+            logger.warning("Invalid /choose command format", command=trigger_command)
+            return
+    elif trigger_command.startswith("/refine"):
+        # Extract feedback from command (everything after /refine)
+        feedback = trigger_command[len("/refine") :].strip()
+        initial_state.human_selection = {
+            "action": "refine",
+            "feedback": feedback,
+        }
+        initial_state.status = "refining"
+    elif trigger_command.startswith("/abort"):
+        initial_state.human_selection = {
+            "action": "abort",
+        }
+        initial_state.status = "aborted"
+
+    action = "unknown"
+    if initial_state.human_selection:
+        action = initial_state.human_selection.get("action", "unknown")
+    logger.info(
+        "Human selection applied to restored state",
+        delivery_id=delivery_id,
+        action=action,
+    )
+
+    # Run graph from restored state - it routes to correct node based on human_selection
+    final_state = await supervisor._graph.ainvoke(initial_state)
+    logger.info(
+        "Graph completed from restored state",
+        delivery_id=delivery_id,
+        final_status=final_state.get("status")
+        if isinstance(final_state, dict)
+        else getattr(final_state, "status", "unknown"),
+    )
 
 
 async def process_webhook_event(
@@ -32,15 +204,26 @@ async def process_webhook_event(
         trigger_command: Trigger command extracted from comment.
         delivery_id: Unique delivery identifier for tracking.
     """
-    # Import here to avoid circular import
-    from src.orchestra.router import get_supervisor  # noqa: PLC0415  # circular import avoidance
-    from src.orchestra.state.orchestra_state import OrchestraState  # noqa: PLC0415  # circular import avoidance
+    logger = structlog.get_logger(__name__)
+
+    logger.info(
+        "process_webhook_event called",
+        delivery_id=delivery_id,
+        event_type=event_type,
+        trigger_command=trigger_command,
+    )
 
     supervisor = get_supervisor()
 
+    # Handle resume commands (/choose, /refine, /abort) - find existing orchestration from comments
+    if trigger_command and trigger_command.startswith(("/choose", "/refine", "/abort")):
+        await _handle_resume_command(supervisor, event_type, payload, trigger_command, delivery_id)
+        return
+
+    # Create initial state for new orchestration
     # Use a stable thread_id based on issue/PR number to allow resume across webhook deliveries
     # Gitea generates a new delivery_id for each webhook, but the issue/PR number stays the same
-    thread_id = _get_thread_id(payload)
+    _ = _get_thread_id(payload)
 
     # Create initial state
     initial_state = OrchestraState(
@@ -58,11 +241,26 @@ async def process_webhook_event(
         error=None,
     )
 
-    # Run the graph
-    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
-
-    with contextlib.suppress(Exception):
-        await supervisor._graph.ainvoke(initial_state, config=config)
+    # Run the graph (stateless - no checkpointer)
+    try:
+        logger.info("Invoking graph", delivery_id=delivery_id)
+        final_state = await supervisor._graph.ainvoke(initial_state)
+        logger.info(
+            "Graph completed",
+            delivery_id=delivery_id,
+            final_status=final_state.get("status")
+            if isinstance(final_state, dict)
+            else getattr(final_state, "status", "unknown"),
+        )
+    except Exception as e:
+        logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
+        # Log error
+        logger.exception("Graph execution failed", delivery_id=delivery_id, error=str(e))
+        # Still try to post error message
+        initial_state.status = "error"
+        initial_state.error = str(e)
+        with contextlib.suppress(Exception):
+            await supervisor._error_handler_node(initial_state)
 
 
 def _get_thread_id(payload: AnyPayload) -> str:

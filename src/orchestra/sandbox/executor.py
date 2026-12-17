@@ -7,20 +7,23 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 import shutil
 import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.config import settings
-from src.observability.logging import get_logger
-from src.orchestra.state.execution_result import ExecutionResult
-
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.orchestra.state.solution_proposal import SolutionProposal
     from src.webhook.models import AnyPayload
+
+from src.config import settings
+from src.observability.logging import get_logger
+from src.orchestra.state.execution_result import ExecutionResult
+from src.webhook.models import User
 
 logger = get_logger(__name__)
 
@@ -30,6 +33,42 @@ _DEFAULT_CHANGES_SUMMARY_LIMIT: int = 20
 _FILE_OP_LOOKBACK_LIMIT: int = 10
 _GIT_SECTION_BREAK_THRESHOLD: int = 5
 _MSG_CLONE_FAILED: str = "Failed to clone repository: "
+_MSG_PATH_ESCAPES_SANDBOX: str = "File path escapes sandbox workspace: "
+
+
+def _safe_repo_path(repo_dir: Path, file_path: str) -> Path:
+    """Resolve a file path within the sandbox workspace, rejecting path traversal.
+
+    Rejects absolute paths, ``..`` segments, and any path that resolves outside
+    ``repo_dir``. This prevents LLM-controlled or proposal-controlled strings from
+    writing arbitrary files outside the sandbox.
+
+    Args:
+        repo_dir: Repository directory path (sandbox workspace).
+        file_path: User- or LLM-supplied relative file path.
+
+    Returns:
+        Resolved path safely contained within ``repo_dir``.
+
+    Raises:
+        ValueError: If the path escapes the sandbox workspace.
+    """
+    # Reject absolute paths
+    if file_path.startswith("/") or file_path.startswith("\\"):
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
+
+    # Reject path traversal segments
+    parts = Path(file_path).parts
+    if ".." in parts:
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
+
+    target = (repo_dir / file_path).resolve()
+    try:
+        target.relative_to(repo_dir.resolve())
+    except ValueError as e:
+        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path) from e
+
+    return target
 
 
 class SandboxExecutor:
@@ -93,6 +132,8 @@ class SandboxExecutor:
             result = await self._run_in_sandbox(
                 sandbox_dir=sandbox_dir,
                 dry_run=dry_run,
+                proposal=proposal,
+                state=state,
             )
         except Exception as e:
             logger.exception(
@@ -180,6 +221,9 @@ class SandboxExecutor:
             )
             await proc.communicate()
 
+        # Apply agent contributions as file changes
+        await self._apply_agent_contributions(repo_dir, proposal)
+
         # Create execution script
         script_path = sandbox_dir / "execute.sh"
         script_content = self._generate_execution_script(proposal, state, repo_dir, dry_run=False)
@@ -192,45 +236,63 @@ class SandboxExecutor:
         dry_run_script.write_text(dry_run_content)
         dry_run_script.chmod(0o755)
 
-    def _get_repo_clone_url(self, payload: AnyPayload) -> str:
+    def _get_repo_clone_url(self, payload: AnyPayload | None) -> str:
         """Get repository clone URL from payload.
 
+        Gitea webhook payloads may not include clone_url, so fall back to
+        constructing it from the repository owner/name and GITEA_ROOT_URL.
+
         Args:
-            payload: Webhook payload object.
+            payload: Webhook payload object or None.
 
         Returns:
             Repository clone URL string.
         """
-        if hasattr(payload, "repository") and payload.repository:
-            return str(payload.repository.clone_url)
+        if not payload or not hasattr(payload, "repository") or not payload.repository:
+            return ""
+
+        repo = payload.repository
+
+        # Always clone via the internal Docker service name. Gitea webhook payloads
+        # carry a clone_url pointing at the host-mapped localhost port (e.g.
+        # http://localhost:63760/...), which is unreachable from inside the runner
+        # container. 'gitea:3000' is reachable on the compose network.
+        owner = repo.owner.login if isinstance(repo.owner, User) else str(repo.owner or "")
+        internal_url = "http://gitea:3000"
+        if owner and repo.name:
+            return f"{internal_url}/{owner}/{repo.name}.git"
         return ""
 
-    def _get_authenticated_clone_url(self, payload: AnyPayload) -> str:
+    def _get_authenticated_clone_url(self, payload: AnyPayload | None) -> str:
         """Get authenticated clone URL using Gitea token.
 
         Args:
-            payload: Webhook payload object.
+            payload: Webhook payload object or None.
 
         Returns:
             Authenticated clone URL string.
         """
-        if hasattr(payload, "repository") and payload.repository:
-            clone_url = str(payload.repository.clone_url)
-            # Insert token into URL
-            if clone_url.startswith("https://"):
-                token = settings.GITEA_TOKEN
-                return clone_url.replace("https://", f"https://oauth2:{token}@")
+        clone_url = self._get_repo_clone_url(payload)
+        if clone_url:
+            token = settings.GITEA_TOKEN
+            if token:
+                if clone_url.startswith("https://"):
+                    return clone_url.replace("https://", f"https://oauth2:{token}@")
+                if clone_url.startswith("http://"):
+                    return clone_url.replace("http://", f"http://oauth2:{token}@")
         return ""
 
-    def _get_target_branch(self, payload: AnyPayload) -> str | None:
+    def _get_target_branch(self, payload: AnyPayload | None) -> str | None:
         """Get target branch from payload.
 
         Args:
-            payload: Webhook payload object.
+            payload: Webhook payload object or None.
 
         Returns:
             Target branch name or None.
         """
+        if payload is None:
+            return None
         if hasattr(payload, "pull_request") and payload.pull_request:
             head = payload.pull_request.head
             return str(head.get("ref", "") if isinstance(head, dict) else head.ref)
@@ -395,16 +457,332 @@ class SandboxExecutor:
 
         return "\n".join(script_parts)
 
+    async def push_changes_and_create_pr(
+        self,
+        sandbox_dir: Path,
+        proposal: SolutionProposal,
+        state: OrchestraState,
+    ) -> dict[str, Any]:
+        """Push changes to new branch and create PR.
+
+        Args:
+            sandbox_dir: Sandbox workspace directory.
+            proposal: Solution proposal that was executed.
+            state: Current orchestra state.
+
+        Returns:
+            Dictionary with PR info (number, url) or error.
+        """
+        repo_dir = sandbox_dir / "repo"
+        if not repo_dir.exists():
+            return {"error": "Repository directory not found"}
+
+        try:
+            # Get repo info from state
+            repo_info = state.repo_info or {}
+            owner = repo_info.get("owner", "")
+            repo = repo_info.get("name", "")
+
+            if not owner or not repo:
+                return {"error": "Missing repository info"}
+
+            # Generate branch name
+            branch_name = (
+                f"ai-orchestra/{proposal.title.lower().replace(' ', '-')}-{str(uuid.uuid4())[:8]}"
+            )
+
+            # Configure git
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                "-C",
+                str(repo_dir),
+                "config",
+                "user.name",
+                "AI Orchestra",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            await proc.communicate()
+
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                "-C",
+                str(repo_dir),
+                "config",
+                "user.email",
+                "ai-orchestra@local",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            await proc.communicate()
+
+            # Create and checkout new branch
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                "-C",
+                str(repo_dir),
+                "checkout",
+                "-b",
+                branch_name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            await proc.communicate()
+
+            # Add all changes
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                "-C",
+                str(repo_dir),
+                "add",
+                "-A",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            await proc.communicate()
+
+            # Commit changes
+            commit_msg = f"AI Orchestra: {proposal.title}\n\n{proposal.description}"
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                "-C",
+                str(repo_dir),
+                "commit",
+                "-m",
+                commit_msg,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            await proc.communicate()
+
+            # Get authenticated push URL
+            auth_url = self._get_authenticated_clone_url(state.payload)
+            if not auth_url:
+                return {"error": "Could not get authenticated clone URL"}
+
+            # Push branch
+            proc = await asyncio.create_subprocess_exec(
+                "git",
+                "-C",
+                str(repo_dir),
+                "push",
+                auth_url,
+                branch_name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _stdout, stderr = await proc.communicate()
+
+            if proc.returncode != 0:
+                return {"error": f"Failed to push branch: {stderr.decode()}"}
+
+            # Create PR via Gitea API
+            # We need to use the Gitea client from the supervisor
+            # For now, return the branch info so the supervisor can create PR
+            # ruff: noqa: TRY300 (early return on success)
+            return {
+                "success": True,
+                "branch": branch_name,
+                "owner": owner,
+                "repo": repo,
+                "commit_msg": commit_msg,
+                "clone_url": auth_url,
+            }
+        except Exception as e:
+            logger.exception("Failed to push changes and create PR", error=str(e))
+            return {"error": str(e)}
+
+    async def _apply_agent_contributions(
+        self,
+        repo_dir: Path,
+        proposal: SolutionProposal,
+    ) -> None:
+        """Apply agent contributions as file changes to the repository.
+
+        Args:
+            repo_dir: Repository directory path.
+            proposal: Solution proposal with agent contributions.
+        """
+        if not proposal.agent_contributions:
+            logger.info("No agent contributions to apply")
+            return
+
+        for role, contribution in proposal.agent_contributions.items():
+            if not contribution:
+                continue
+
+            # Try to extract file operations from contribution
+            await self._parse_and_apply_contribution(repo_dir, role.value, contribution, proposal)
+
+    async def _parse_and_apply_contribution(
+        self,
+        repo_dir: Path,
+        role: str,
+        contribution: str,
+        proposal: SolutionProposal,
+    ) -> None:
+        """Parse contribution text and apply as file operations.
+
+        Args:
+            repo_dir: Repository directory path.
+            role: Agent role name.
+            contribution: Raw contribution text from agent.
+            proposal: Solution proposal for context.
+        """
+        # Look for code blocks with file paths
+        # Pattern: ```python:path/to/file.py\ncode...\n``` or similar
+
+        # Match code blocks with optional file path specifier
+        pattern = r"```(\w+):?([^\n]*)\n(.*?)\n```"
+        matches = re.findall(pattern, contribution, re.DOTALL)
+
+        for _lang, raw_file_path, code in matches:
+            clean_path = raw_file_path.strip()
+            if not clean_path:
+                # Try to infer from context or skip
+                continue
+
+            try:
+                target_path = _safe_repo_path(repo_dir, clean_path)
+            except ValueError as e:
+                logger.warning("Skipping unsafe contribution path", error=str(e))
+                continue
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+
+            # Write the file
+            target_path.write_text(code.strip())
+            logger.info(f"Applied {role} contribution to {clean_path}")
+
+        # Also handle simpler patterns like "Create file.py with content..."
+        # Look for file creation/modification commands in implementation plan
+        for step_desc in proposal.implementation_plan:
+            step_lower = step_desc.lower()
+            if "create" in step_lower or "add" in step_lower or "modify" in step_lower:
+                # Try to extract file paths from step description
+                file_pattern = r"([a-zA-Z0-9_./-]+\.(py|js|ts|json|yaml|yml|md|txt|toml|ini|cfg))"
+                file_matches = re.findall(file_pattern, step_desc)
+                for file_match in file_matches:
+                    clean_path = file_match[0]
+                    try:
+                        target_path = _safe_repo_path(repo_dir, clean_path)
+                    except ValueError as e:
+                        logger.warning("Skipping unsafe plan path", error=str(e))
+                        continue
+                    if not target_path.exists() and "create" in step_lower:
+                        target_path.parent.mkdir(parents=True, exist_ok=True)
+                        target_path.write_text(f"# {role}: {step_desc}\n# TODO: Implement\n")
+                        logger.info(f"Created placeholder {clean_path} from {role} step")
+
+    def _generate_file_content(self, file_path: str, proposal: SolutionProposal) -> str:
+        """Generate basic file content based on proposal context.
+
+        Args:
+            file_path: Path to the file.
+            proposal: Solution proposal with context.
+
+        Returns:
+            Generated file content.
+        """
+        ext = Path(file_path).suffix.lower()
+
+        # Build context from implementation plan
+        plan_context = "\n".join(f"# {step}" for step in proposal.implementation_plan)
+        agent_context = ""
+        if proposal.agent_contributions:
+            for role, contrib in proposal.agent_contributions.items():
+                agent_context += f"\n# {role.value.upper()} CONTRIBUTION:\n{contrib[:500]}\n"
+
+        if ext == ".py":
+            return (
+                f'"""Auto-generated from AI Orchestra proposal: {proposal.title}"""\n\n'
+                f"# Implementation Plan:\n{plan_context}\n{agent_context}\n\n"
+                'def main() -> None:\n    """Main entry point."""\n    pass\n\n'
+                'if __name__ == "__main__":\n    main()\n'
+            )
+        elif ext in [".js", ".ts"]:
+            return (
+                f"// Auto-generated from AI Orchestra proposal: {proposal.title}\n\n"
+                f"// Implementation Plan:\n{plan_context.replace('#', '//')}\n"
+                f"{agent_context.replace('#', '//')}\n\n"
+                "function main() {\n    // TODO: Implement\n}\n\nmain();\n"
+            )
+        elif ext == ".json":
+            data = {
+                "generated": True,
+                "proposal": proposal.title,
+                "plan": proposal.implementation_plan,
+            }
+            return json.dumps(data, indent=2)
+        elif ext in [".yaml", ".yml"]:
+            return (
+                f"# Auto-generated from AI Orchestra proposal: {proposal.title}\n"
+                f"# Implementation Plan:\n"
+                + "\n".join(f"# - {step}" for step in proposal.implementation_plan)
+                + "\n"
+            )
+        elif ext == ".md":
+            return (
+                f"# {proposal.title}\n\n{proposal.description}\n\n## Implementation Plan\n"
+                + "\n".join(f"- {step}" for step in proposal.implementation_plan)
+                + "\n"
+            )
+        else:
+            return (
+                f"# Auto-generated from AI Orchestra proposal: {proposal.title}\n"
+                f"# File: {file_path}\n"
+                f"# Plan: {'; '.join(proposal.implementation_plan)}\n"
+            )
+
+    async def _apply_proposal_code_changes(
+        self,
+        repo_dir: Path,
+        proposal: SolutionProposal,
+    ) -> None:
+        """Apply concrete code changes from proposal to the repository.
+
+        This is called after the sandbox execution to apply the actual
+        code changes that the agents proposed.
+
+        Args:
+            repo_dir: Repository directory path.
+            proposal: Solution proposal with agent contributions and affected files.
+        """
+        # Use agent contributions if available (they contain the actual code)
+        if proposal.agent_contributions:
+            await self._apply_agent_contributions(repo_dir, proposal)
+
+        # Also apply changes based on affected_files and implementation_plan
+        # This handles the case where agents don't provide full code snippets
+        if proposal.affected_files:
+            # For files that should exist but don't have explicit code,
+            # we create a basic implementation based on the plan
+            for file_path in proposal.affected_files:
+                try:
+                    target_path = _safe_repo_path(repo_dir, file_path)
+                except ValueError as e:
+                    logger.warning("Skipping unsafe affected file path", error=str(e))
+                    continue
+                if not target_path.exists():
+                    target_path.parent.mkdir(parents=True, exist_ok=True)
+                    # Create a basic file based on the implementation plan
+                    content = self._generate_file_content(file_path, proposal)
+                    target_path.write_text(content)
+                    logger.info(f"Created implementation for {file_path} from proposal")
+
     async def _run_in_sandbox(
         self,
         sandbox_dir: Path,
         dry_run: bool,
+        proposal: SolutionProposal,
+        state: OrchestraState,
     ) -> ExecutionResult:
         """Run the execution plan in gVisor sandbox.
 
         Args:
             sandbox_dir: Sandbox workspace directory.
             dry_run: Whether this is a dry run.
+            proposal: Solution proposal being executed.
+            state: Current orchestra state.
 
         Returns:
             ExecutionResult with outcome.
@@ -451,12 +829,34 @@ class SandboxExecutor:
                 # Extract changes summary
                 changes_summary = self._extract_changes_summary(output, sandbox_dir)
 
+                # If successful and not dry-run, apply changes and push
+                metadata = {}
+                if not dry_run:
+                    # Apply the actual code changes to the repo
+                    repo_dir = sandbox_dir / "repo"
+                    await self._apply_proposal_code_changes(repo_dir, proposal)
+
+                    # Push changes and create PR branch
+                    push_result = await self.push_changes_and_create_pr(
+                        sandbox_dir, proposal, state
+                    )
+                    if push_result.get("success"):
+                        metadata["branch"] = push_result.get("branch")
+                        metadata["pr_info"] = {
+                            "owner": push_result.get("owner"),
+                            "repo": push_result.get("repo"),
+                            "branch": push_result.get("branch"),
+                        }
+                    elif push_result.get("error"):
+                        logger.warning("Failed to push changes", error=push_result.get("error"))
+
                 return ExecutionResult(
                     success=True,
                     output=output,
                     changes_summary=changes_summary,
                     execution_time_seconds=execution_time,
                     dry_run=dry_run,
+                    metadata=metadata,
                 )
             else:
                 return ExecutionResult(

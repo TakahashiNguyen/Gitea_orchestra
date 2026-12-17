@@ -47,7 +47,10 @@ class ExecutionScriptGenerator:
             f"# Proposal: {proposal.title}",
             f"# Dry Run: {dry_run}",
             "",
-            "cd /workspace/repo",
+            "# Path to repo: works both in gVisor (bound to /workspace) and in-container",
+            'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+            'REPO_DIR="${SCRIPT_DIR}/repo"',
+            'cd "${REPO_DIR}"',
             "echo '=== Sandbox Execution Started ==='",
             "echo 'Working directory:' $(pwd)",
             "echo 'Git status:'",
@@ -90,7 +93,7 @@ class ExecutionScriptGenerator:
                 "step": "setup",
                 "description": "Set up environment and dependencies",
                 "commands": [
-                    "cd /workspace/repo",
+                    'cd "${REPO_DIR}"',
                     "pwd",
                     "ls -la",
                 ],
@@ -113,7 +116,7 @@ class ExecutionScriptGenerator:
                 "step": "validate",
                 "description": "Run tests and validation",
                 "commands": [
-                    "cd /workspace/repo",
+                    'cd "${REPO_DIR}"',
                     "# Run tests if available",
                     "if [ -f package.json ]; then npm test 2>&1 || true; fi",
                     (
@@ -131,7 +134,7 @@ class ExecutionScriptGenerator:
                 "step": "summary",
                 "description": "Generate execution summary",
                 "commands": [
-                    "cd /workspace/repo",
+                    'cd "${REPO_DIR}"',
                     "git status",
                     "git diff --stat",
                 ],

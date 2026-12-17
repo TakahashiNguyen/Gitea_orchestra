@@ -12,10 +12,12 @@ from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
+from src.webhook.models import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.skills.loader import SkillLoader
+
 
 logger = get_logger(__name__)
 
@@ -143,6 +145,10 @@ Be specific and actionable. Include file paths, function signatures, and key log
         payload = state.payload
         trigger = state.trigger_command or "general implementation"
 
+        # Type narrowing for mypy
+        if not isinstance(payload, AnyPayload):
+            payload = None
+
         # Get architect's output if available
         architect_context = ""
         if AgentRole.ARCHITECT in state.agent_outputs:
@@ -160,7 +166,7 @@ Architect's Risks:
 
         # Extract repository context
         repo_info = ""
-        if hasattr(payload, "repository") and payload.repository:
+        if payload is not None and hasattr(payload, "repository") and payload.repository:
             repo = payload.repository
             repo_info = f"""
 Repository: {repo.full_name}
@@ -170,13 +176,13 @@ Default Branch: {repo.default_branch}
 
         # Extract issue/PR context
         context = ""
-        if hasattr(payload, "issue") and payload.issue:
+        if payload is not None and hasattr(payload, "issue") and payload.issue:
             issue = payload.issue
             context = f"""
 Issue #{issue.number}: {issue.title}
 Body: {issue.body or "No description"}
 """
-        elif hasattr(payload, "pull_request") and payload.pull_request:
+        elif payload is not None and hasattr(payload, "pull_request") and payload.pull_request:
             pr = payload.pull_request
             head_ref = pr.head.get("ref", "") if isinstance(pr.head, dict) else pr.head.ref
             base_ref = pr.base.get("ref", "") if isinstance(pr.base, dict) else pr.base.ref
@@ -187,7 +193,7 @@ Base: {base_ref} <- Head: {head_ref}
 """
 
         comment_context = ""
-        if hasattr(payload, "comment") and payload.comment:
+        if payload is not None and hasattr(payload, "comment") and payload.comment:
             comment_context = f"""
 Trigger Comment: {payload.comment.body}
 """
