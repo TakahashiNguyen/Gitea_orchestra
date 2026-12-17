@@ -239,6 +239,18 @@ async def process_webhook_event(
     supervisor = get_supervisor()
     logger = get_logger(__name__)
 
+    # Only explicit trigger commands start an orchestration. Events without a
+    # trigger (e.g. the "issues" webhook fired when an issue is created) must
+    # not run the graph - otherwise two orchestrations race on the same issue
+    # (one from the issue-created event, one from the "/orchestra" comment).
+    if not trigger_command:
+        logger.info(
+            "No trigger command - skipping orchestration",
+            event_type=event_type,
+            delivery_id=delivery_id,
+        )
+        return
+
     # Extract repository and issue/PR info from payload
     gitea_owner = ""
     gitea_repo = ""

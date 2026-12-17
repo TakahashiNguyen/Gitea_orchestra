@@ -19,11 +19,6 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from src.config import get_settings
 from src.observability.logging import get_logger
-from src.orchestra.models.claude_code import (
-    ClaudeSDKOptions,
-    messages_to_prompt,
-    run_claude_sdk,
-)
 from src.orchestra.state.agent_role import AgentRole
 
 # mypy: disable-error-code="call-arg,arg-type"
@@ -284,25 +279,16 @@ Return ONLY valid JSON matching the specified format."""
                 HumanMessage(content=user_prompt),
             ]
 
-            settings = get_settings()
-            prompt = messages_to_prompt(messages)
-
-            # Use SDK for streaming
-            content_parts = []
-            async for chunk in run_claude_sdk(
-                prompt=prompt,
-                options=ClaudeSDKOptions(
-                    model=settings.CLAUDE_MODEL,
-                    anthropic_base_url=settings.ANTHROPIC_BASE_URL,
-                    api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
-                    allowed_tools=["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Task"],
-                    permission_mode="acceptEdits",
-                ),
-            ):
-                if chunk["type"] == "text":
-                    content_parts.append(chunk["content"])
-
-            content = "\n".join(content_parts) if content_parts else ""
+            # Use the shared ChatAnthropic client (honors ANTHROPIC_BASE_URL /
+            # ANTHROPIC_AUTH_TOKEN) instead of the Claude Agent SDK, which is
+            # not installed in the runner container.
+            content = (await self.llm.ainvoke(messages)).content
+            if not isinstance(content, str):
+                # LangChain may return a list of content blocks
+                content = "\n".join(
+                    block.get("text", "") if isinstance(block, dict) else str(block)
+                    for block in content
+                )
 
             # Parse JSON response
             # Extract JSON from response (handle markdown code blocks)

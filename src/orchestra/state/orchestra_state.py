@@ -77,20 +77,18 @@ def _merge_proposals(
     existing: list[SolutionProposal] | None,
     new: list[SolutionProposal] | None,
 ) -> list[SolutionProposal]:
-    """Merge proposals from multiple nodes."""
-    result = list(existing or [])
-    if not new:
-        return result
-    if len(new) <= len(result):
-        # Node returned a shorter delta (or in-place full list); append only
-        # entries that are not already present, preserving order and ids.
-        existing_ids = {id(p) for p in result}
-        for proposal in new:
-            if id(proposal) not in existing_ids:
-                result.append(proposal)
-        return result
-    # Node returned the full accumulated list; it already holds prior entries.
-    return new
+    """Merge proposals from multiple nodes.
+
+    Nodes set the full proposal list (``state.proposals = proposals``), so the
+    incoming list normally replaces whatever was there. Object identity cannot
+    be used to detect "already present" entries: every regeneration creates
+    fresh objects, and appending those would duplicate proposals across graph
+    steps (3 -> 6 -> 9 -> ... as observed on resumed runs). Prefer the new list
+    whenever it is non-empty.
+    """
+    if new:
+        return list(new)
+    return list(existing or [])
 
 
 def _merge_agent_roles(
@@ -158,6 +156,16 @@ def _merge_any_payload(
     return existing
 
 
+def _merge_bool(
+    existing: bool | None,
+    new: bool | None,
+) -> bool:
+    """Merge booleans - prefer new when provided, keep existing otherwise."""
+    if new is not None:
+        return new
+    return bool(existing)
+
+
 class OrchestraState(BaseModel):
     """Main state for the orchestra workflow.
 
@@ -186,11 +194,11 @@ class OrchestraState(BaseModel):
         issue_or_pr_info: Issue/PR info (type, number, title) for display.
     """
 
-    # Input
-    event_type: str = ""
-    payload: AnyPayload | None = None
-    trigger_command: str | None = None
-    delivery_id: str = ""
+    # Input - use merge functions so resume can overwrite without a LangGraph conflict
+    event_type: Annotated[str, _merge_str] = ""
+    payload: Annotated[AnyPayload | None, _merge_any_payload] = None
+    trigger_command: Annotated[str | None, _merge_str] = None
+    delivery_id: Annotated[str, _merge_str] = ""
 
     # Routing - use merge functions
     agent_roles: Annotated[list[AgentRole], _merge_agent_roles] = Field(default_factory=list)
@@ -204,16 +212,16 @@ class OrchestraState(BaseModel):
     # Proposals - use merge function for list updates
     proposals: Annotated[list[SolutionProposal], _merge_proposals] = Field(default_factory=list)
 
-    # Human-in-the-loop
-    human_selection: dict[str, Any] | None = None
-    selected_proposal: SolutionProposal | None = None
-    proposals_posted: bool = False
+    # Human-in-the-loop - use merge dict so resume can overwrite without conflict
+    human_selection: Annotated[dict[str, Any] | None, _merge_dict] = None
+    selected_proposal: Annotated[SolutionProposal | None, _merge_any_payload] = None
+    proposals_posted: Annotated[bool, _merge_bool] = False
 
     # Persisted Gitea context for checkpoint recovery (when payload is lost)
-    gitea_owner: str = ""
-    gitea_repo: str = ""
-    gitea_issue_number: int | None = None
-    gitea_pr_number: int | None = None
+    gitea_owner: Annotated[str, _merge_str] = ""
+    gitea_repo: Annotated[str, _merge_str] = ""
+    gitea_issue_number: Annotated[int | None, _merge_any_payload] = None
+    gitea_pr_number: Annotated[int | None, _merge_any_payload] = None
 
     # Execution
     execution_result: Annotated[ExecutionResult | None, _merge_any_payload] = None

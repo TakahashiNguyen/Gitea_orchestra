@@ -54,8 +54,9 @@ class ExecutionScriptGenerator:
             f"export PROPOSAL_TITLE='{safe_title}'",
             # GITEA_TOKEN is passed via environment from the runner, not embedded in script
             "",
-            "cd /workspace/repo",
-            "echo '=== Sandbox Execution Started ==='",
+            # Export absolute repo path so step-level `cd` works from any cwd
+            'export REPO_DIR="${REPO_DIR:-$PWD/repo}"',
+            'cd "$REPO_DIR"',
             "echo 'Working directory:' $(pwd)",
             "echo 'Git status:'",
             "git status --short",
@@ -97,7 +98,7 @@ class ExecutionScriptGenerator:
                 "step": "setup",
                 "description": "Set up environment and dependencies",
                 "commands": [
-                    'cd "${REPO_DIR}"',
+                    'cd "$REPO_DIR"',
                     "pwd",
                     "ls -la",
                 ],
@@ -120,7 +121,7 @@ class ExecutionScriptGenerator:
                 "step": "validate",
                 "description": "Run tests and validation",
                 "commands": [
-                    'cd "${REPO_DIR}"',
+                    'cd "$REPO_DIR"',
                     "# Run tests if available",
                     "if [ -f package.json ]; then npm test 2>&1 || true; fi",
                     (
@@ -138,7 +139,7 @@ class ExecutionScriptGenerator:
                 "step": "summary",
                 "description": "Generate execution summary",
                 "commands": [
-                    'cd "${REPO_DIR}"',
+                    'cd "$REPO_DIR"',
                     "git status",
                     "git diff --stat",
                 ],
@@ -151,7 +152,7 @@ class ExecutionScriptGenerator:
                 "step": "publish",
                 "description": "Commit and push changes to Gitea via PR",
                 "commands": [
-                    "cd /workspace/repo",
+                    'cd "$REPO_DIR"',
                     "git config user.email 'orchestra@gitea.local'",
                     "git config user.name 'AI Orchestra'",
                     "git add -A",

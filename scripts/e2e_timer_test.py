@@ -226,9 +226,14 @@ class E2ETest:
             logger.info("Step 5: Selecting proposal 1...")
             await self._choose_proposal(1)
 
+            # Only consider comments posted after the /choose command, so we
+            # wait for the real execution result (not a stale dry-run result
+            # produced by the auto-select before /choose was sent).
+            comments_after_choose = await self.gitea.get_issue_comments(self.issue_number)
+
             # Step 6: Wait for sandbox execution to complete
             logger.info("Step 6: Waiting for sandbox execution...")
-            await self._wait_for_execution_result()
+            await self._wait_for_execution_result(last_comment_count=len(comments_after_choose))
 
             # Step 7: Verify files were created and pushed
             logger.info("Step 7: Verifying timer application files...")
@@ -295,10 +300,9 @@ This is a test of the AI Orchestra pipeline."""
         """Send /choose command."""
         await self.gitea.comment_on_issue(self.issue_number, f"/choose {proposal_number}")
 
-    async def _wait_for_execution_result(self) -> dict[str, Any]:
+    async def _wait_for_execution_result(self, last_comment_count: int = 0) -> dict[str, Any]:
         """Wait for execution result comment."""
         start = time.time()
-        last_comment_count = 0
 
         while time.time() - start < self.config.timeout_seconds:
             comments = await self.gitea.get_issue_comments(self.issue_number)

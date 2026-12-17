@@ -297,10 +297,11 @@ class SandboxExecutor:
         if not clone_url:
             return ""
 
-        # Insert token into URL
-        if clone_url.startswith("https://"):
+        # Insert token into URL (http and https — internal Gitea is often plain http)
+        scheme = "https://" if clone_url.startswith("https://") else "http://"
+        if clone_url.startswith(scheme):
             token = settings.GITEA_RUNNER_TOKEN
-            clone_url = clone_url.replace("https://", f"https://oauth2:{token}@")
+            clone_url = clone_url.replace(scheme, f"{scheme}oauth2:{token}@", 1)
         return self._rewrite_clone_url(clone_url)
 
     def _rewrite_clone_url(self, clone_url: str) -> str:
