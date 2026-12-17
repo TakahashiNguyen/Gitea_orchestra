@@ -8,7 +8,7 @@ Usage:
     from src.config import get_settings
 
     settings = get_settings()
-    print(settings.GITEA_URL)
+    print(settings.GITEA_ROOT_URL)
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ class SettingsValidationError(ValueError):
 
 # Named error message constants (TRY003: long messages must not be inline).
 _MSG_GITEA_URL: str = "GITEA_URL must start with http:// or https://"
+_MSG_GITEA_ROOT_URL: str = "GITEA_ROOT_URL must start with http:// or https:// and end with /"
 _MSG_WEBHOOK_SECRET: str = "GITEA_WEBHOOK_SECRET must be at least 32 characters"
 _MSG_RUNNER_TOKEN: str = "GITEA_RUNNER_TOKEN must be at least 16 characters"
 _MSG_ANTHROPIC_KEY: str = "ANTHROPIC_API_KEY must not be empty"
@@ -45,6 +46,7 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
+_MSG_ANTHROPIC_URL: str = "ANTHROPIC_BASE_URL must start with http:// or https://"
 
 
 # Named constants for configuration validation.
@@ -78,7 +80,7 @@ class Settings(BaseSettings):
     a ValidationError preventing application startup.
 
     Attributes:
-        GITEA_URL: Gitea base URL (must be valid HTTP/HTTPS URL).
+        GITEA_ROOT_URL: Gitea root URL (must be valid HTTP/HTTPS URL with trailing slash).
         GITEA_TOKEN: Gitea Personal Access Token for API access.
         GITEA_WEBHOOK_SECRET: Webhook secret for HMAC verification (min 32 chars).
         GITEA_RUNNER_TOKEN: Runner token for Gitea API (min 16 chars).
@@ -89,7 +91,7 @@ class Settings(BaseSettings):
         RUNNER_HOST: Runner host address.
         RUNNER_PORT: Runner port (1-65535).
         LOG_LEVEL: Log level (DEBUG, INFO, WARNING, ERROR, CRITICAL).
-        SANDBOX_RUNTIME: Sandbox runtime (runsc or runc).
+        SANDBOX_RUNTIME: Sandbox runtime (runsc only).
         SANDBOX_WORKSPACE: Sandbox workspace directory path.
         SANDBOX_TIMEOUT: Sandbox execution timeout in seconds (1-3600).
         SANDBOX_MEMORY: Sandbox memory limit (e.g., '512M', '1G').
@@ -124,6 +126,28 @@ class Settings(BaseSettings):
             description="Gitea base URL (must be valid HTTP/HTTPS URL)",
         ),
     ]
+    GITEA_ROOT_URL: Annotated[
+        str,
+        Field(
+            default="http://localhost:3000/",
+            description="Gitea root URL (must be valid HTTP/HTTPS URL with trailing slash)",
+        ),
+    ]
+    GITEA_HOST: Annotated[
+        str,
+        Field(
+            default="http://localhost:3000",
+            description="Gitea host URL for E2E tests (no trailing slash)",
+        ),
+    ]
+    GITEA_ADMIN_USER: Annotated[
+        str,
+        Field(default="gitea_admin", description="Gitea admin username for E2E tests"),
+    ]
+    GITEA_ADMIN_PASSWORD: Annotated[
+        str,
+        Field(default="gitea_admin_password", description="Gitea admin password for E2E tests"),
+    ]
     GITEA_TOKEN: Annotated[
         str,
         Field(
@@ -146,13 +170,13 @@ class Settings(BaseSettings):
             description="Runner token for Gitea API (minimum 16 characters)",
         ),
     ]
-    GITEA_DOMAIN: Annotated[
-        str,
-        Field(default="localhost", description="Gitea domain name"),
+    GITEA_HTTP_PORT: Annotated[
+        int,
+        Field(default=3000, description="Gitea HTTP host port (1-65535)"),
     ]
-    GITEA_ROOT_URL: Annotated[
-        str,
-        Field(default="http://localhost:3000/", description="Gitea root URL"),
+    GITEA_SSH_PORT: Annotated[
+        int,
+        Field(default=22, description="Gitea SSH host port (1-65535)"),
     ]
     GITEA_SECRET_KEY: Annotated[
         str,
@@ -162,6 +186,14 @@ class Settings(BaseSettings):
         str,
         Field(default="", description="Gitea internal token (minimum 32 characters)"),
     ]
+    MCP_GITEA_TOKEN: Annotated[
+        str | None,
+        Field(default=None, description="gitea-mcp access token (optional)"),
+    ]
+    MCP_GITEA_SCOPES: Annotated[
+        str,
+        Field(default="issue,pull_request", description="gitea-mcp tool scopes"),
+    ]
 
     # Anthropic Configuration
     ANTHROPIC_API_KEY: Annotated[
@@ -169,6 +201,13 @@ class Settings(BaseSettings):
         Field(
             default="sk-ant-test-key-12345678901234567890",
             description="Anthropic API Key (must not be empty)",
+        ),
+    ]
+    ANTHROPIC_AUTH_TOKEN: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Auth token for custom LLM proxy (sent as Authorization header)",
         ),
     ]
     ANTHROPIC_BASE_URL: Annotated[
@@ -192,18 +231,6 @@ class Settings(BaseSettings):
     PLAYWRIGHT_TIMEOUT: Annotated[
         int,
         Field(default=30000, description="Playwright default timeout in ms"),
-    ]
-    GITEA_HOST: Annotated[
-        str,
-        Field(default="http://localhost:3000", description="Gitea server URL for E2E tests"),
-    ]
-    GITEA_ADMIN_USER: Annotated[
-        str,
-        Field(default="gitea_admin", description="Gitea admin username for tests"),
-    ]
-    GITEA_ADMIN_PASSWORD: Annotated[
-        str,
-        Field(default="gitea_admin", description="Gitea admin password for tests"),
     ]
 
     # Redis Configuration
@@ -233,7 +260,7 @@ class Settings(BaseSettings):
     # Sandbox Configuration
     SANDBOX_RUNTIME: Annotated[
         str,
-        Field(default="runsc", description="Sandbox runtime (runsc or runc)"),
+        Field(default="runsc", description="Sandbox runtime (runsc only)"),
     ]
     SANDBOX_WORKSPACE: Annotated[
         str,
@@ -319,6 +346,37 @@ class Settings(BaseSettings):
         Field(default=None, description="Git commit SHA for version tracking (optional)"),
     ]
 
+    # Playwright Configuration (for E2E tests)
+
+    # Anthropic Configuration
+    ANTHROPIC_API_KEY_HELPER: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "Shell command Claude Code runs to fetch the API key "
+                "(apiKeyHelper settings hook), e.g. 'cat /run/secrets/anthropic-api-key'"
+            ),
+        ),
+    ]
+    ANTHROPIC_MODEL: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description="Claude Code model name (optional, e.g., claude-sonnet-5-5)",
+        ),
+    ]
+    LLM_MOCK: Annotated[
+        bool,
+        Field(
+            default=False,
+            description=(
+                "Serve canned responses instead of calling the Claude CLI, so "
+                "the graph/proposer/hook run instantly with no API key"
+            ),
+        ),
+    ]
+
     # Validators
     @field_validator("GITEA_URL")
     @classmethod
@@ -326,6 +384,14 @@ class Settings(BaseSettings):
         """Validate Gitea URL is a valid HTTP/HTTPS URL."""
         if not v.startswith(_URL_PREFIXES):
             raise SettingsValidationError(_MSG_GITEA_URL)
+        return v
+
+    @field_validator("GITEA_ROOT_URL")
+    @classmethod
+    def validate_gitea_root_url(cls, v: str) -> str:
+        """Validate Gitea root URL is a valid HTTP/HTTPS URL with trailing slash."""
+        if not v.startswith(_URL_PREFIXES) or not v.endswith("/"):
+            raise SettingsValidationError(_MSG_GITEA_ROOT_URL)
         return v
 
     @field_validator("GITEA_WEBHOOK_SECRET")
@@ -364,6 +430,14 @@ class Settings(BaseSettings):
     @classmethod
     def validate_runner_port(cls, v: int) -> int:
         """Validate runner port range."""
+        if not _MIN_PORT <= v <= _MAX_PORT:
+            raise SettingsValidationError(_MSG_RUNNER_PORT)
+        return v
+
+    @field_validator("GITEA_HTTP_PORT", "GITEA_SSH_PORT")
+    @classmethod
+    def validate_gitea_ports(cls, v: int) -> int:
+        """Validate Gitea port range."""
         if not _MIN_PORT <= v <= _MAX_PORT:
             raise SettingsValidationError(_MSG_RUNNER_PORT)
         return v
@@ -453,6 +527,14 @@ class Settings(BaseSettings):
             raise SettingsValidationError(
                 _MSG_LOG_FORMAT + " " + ", ".join(sorted(_VALID_LOG_FORMATS))
             )
+        return v
+
+    @field_validator("ANTHROPIC_BASE_URL")
+    @classmethod
+    def validate_anthropic_base_url(cls, v: str | None) -> str | None:
+        """Validate Anthropic base URL if provided."""
+        if v is not None and not v.startswith(_URL_PREFIXES):
+            raise SettingsValidationError(_MSG_ANTHROPIC_URL)
         return v
 
 

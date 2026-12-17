@@ -1,13 +1,16 @@
-"""
-Tests for AI agents.
-"""
+"""Tests for AI agents."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import datetime
+from typing import TYPE_CHECKING
+from unittest.mock import MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 from src.orchestra.agents.architect import ArchitectAgent
-from src.orchestra.agents.base import BaseAgent
 from src.orchestra.agents.coder import CoderAgent
 from src.orchestra.agents.devops import DevOpsAgent
 from src.orchestra.agents.reviewer import ReviewerAgent
@@ -16,9 +19,7 @@ from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
-from src.orchestra.state.trigger_type import TriggerType
-from src.webhook.models import IssuesPayload, Issue, Repository, User, Label
-from datetime import datetime
+from src.webhook.models import Issue, IssuesPayload, Repository, User
 
 
 class TestBaseAgent:
@@ -83,7 +84,7 @@ class TestBaseAgent:
             created_at=datetime.now(),
             updated_at=datetime.now(),
             closed_at=None,
-            author=sample_user,
+            user=sample_user,
             repository=sample_repo,
             html_url="http://example.com/user/repo/issues/1",
         )
@@ -162,19 +163,21 @@ class TestBaseAgent:
 
     @pytest.mark.asyncio
     async def test_agent_run_with_mock_llm(self, mock_skill_loader, sample_state):
-        """Test agent run with mocked LLM."""
+        """Test agent run with mocked Claude SDK."""
         agent = ArchitectAgent(mock_skill_loader)
 
-        # Mock the llm property by patching the _llm attribute
-        mock_llm = AsyncMock()
-        mock_llm.ainvoke = AsyncMock(return_value=MagicMock(content="Test analysis response"))
-        agent._llm = mock_llm
+        # Create an async iterator that yields the expected chunks
+        async def mock_invoke_model_stream(
+            messages: list, state: object
+        ) -> "AsyncIterator[dict[str, str]]":
+            yield {"type": "text", "content": "Test analysis response"}
+            yield {"type": "result", "content": ""}
 
-        result = await agent.run(sample_state)
+        with patch.object(agent, "_invoke_model_stream", new=mock_invoke_model_stream):
+            result = await agent.run(sample_state)
 
         assert result is not None
         assert result.role == AgentRole.ARCHITECT
-        mock_llm.ainvoke.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_agent_skill_loading(self, mock_skill_loader, sample_state):
@@ -248,8 +251,8 @@ class TestAgentOutput:
 
     def test_agent_output_confidence_validation(self):
         """Test confidence must be between 0 and 1."""
-        with pytest.raises(Exception):  # ValidationError
+        with pytest.raises(ValidationError):
             AgentOutput(role=AgentRole.ARCHITECT, analysis="Test", confidence=1.5)
 
-        with pytest.raises(Exception):  # ValidationError
+        with pytest.raises(ValidationError):
             AgentOutput(role=AgentRole.ARCHITECT, analysis="Test", confidence=-0.1)

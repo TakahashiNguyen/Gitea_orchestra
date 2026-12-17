@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.orchestra.sandbox.executor import SandboxExecutor
+from src.orchestra.sandbox.executor import _safe_repo_path
 from src.orchestra.state.execution_result import ExecutionResult
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
@@ -31,7 +32,7 @@ def sample_state(sample_issue_payload: dict) -> OrchestraState:
         "body": "Test comment",
         "created_at": "2024-01-01T00:00:00Z",
         "updated_at": "2024-01-01T00:00:00Z",
-        "author": sample_issue_payload["repository"]["owner"],
+        "user": sample_issue_payload["repository"]["owner"],
         "issue_url": "http://gitea/testuser/test-repo/issues/1",
         "html_url": "http://gitea/testuser/test-repo/issues/1#comment-1",
     }
@@ -92,9 +93,13 @@ class TestGetRepoCloneUrl:
     def test_get_repo_clone_url_from_issue(
         self, executor: SandboxExecutor, sample_state: OrchestraState
     ) -> None:
-        """Returns clone_url from repository in issue payload."""
-        url = executor._get_repo_clone_url(sample_state.payload)
-        assert url == "http://gitea/testuser/test-repo.git"
+        """Returns clone_url from repository in issue payload, rewritten to GITEA_URL."""
+        with patch("src.orchestra.sandbox.executor.settings.GITEA_URL", "http://gitea:3000"):
+            url = executor._get_repo_clone_url(sample_state.payload)
+        # The test fixture uses clone_url="http://gitea/testuser/test-repo.git" which
+        # has hostname 'gitea' but no port. The rewrite preserves the hostname but
+        # adds the port from GITEA_URL.
+        assert url == "http://gitea:3000/testuser/test-repo.git"
 
     def test_get_repo_clone_url_no_repository(self, executor: SandboxExecutor) -> None:
         """Returns empty string when no repository."""
@@ -108,19 +113,22 @@ class TestGetAuthenticatedCloneUrl:
     """Tests for _get_authenticated_clone_url."""
 
     def test_get_authenticated_clone_url_inserts_token(self, executor: SandboxExecutor) -> None:
-        """Inserts oauth2 token into https clone URL."""
+        """Inserts oauth2 token into internal clone URL."""
         payload = MagicMock()
         payload.repository.clone_url = "https://gitea/testuser/test-repo.git"
-        with patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", "test-token"):
+        with (
+            patch("src.orchestra.sandbox.executor.settings.GITEA_TOKEN", "test-token"),
+            patch("src.orchestra.sandbox.executor.settings.GITEA_URL", "http://gitea:3000"),
+        ):
             url = executor._get_authenticated_clone_url(payload)
-        assert url == "https://oauth2:test-token@gitea/testuser/test-repo.git"
+        assert url == "http://oauth2:test-token@gitea:3000/testuser/test-repo.git"
 
     def test_get_authenticated_clone_url_non_https(self, executor: SandboxExecutor) -> None:
-        """Non-HTTPS URL returns empty."""
+        """Non-HTTPS URL is returned unchanged (no token inserted)."""
         payload = MagicMock()
         payload.repository.clone_url = "git@gitea:testuser/repo.git"
         url = executor._get_authenticated_clone_url(payload)
-        assert url == ""
+        assert url == "git@gitea:testuser/repo.git"
 
 
 class TestGetTargetBranch:
@@ -249,7 +257,13 @@ class TestGenerateExecutionScript:
 class TestRunInSandbox:
     """Tests for _run_in_sandbox."""
 
-    async def test_run_in_sandbox_success(self, executor: SandboxExecutor, tmp_path: Path) -> None:
+    async def test_run_in_sandbox_success(
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
+    ) -> None:
         """Successful run returns ExecutionResult with success=True."""
         sandbox_dir = tmp_path / "sandbox"
         sandbox_dir.mkdir()
@@ -265,13 +279,21 @@ class TestRunInSandbox:
             proc.returncode = 0
             mock_exec.return_value = proc
 
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is True
         assert "hello" in result.output
         assert result.error is None
 
-    async def test_run_in_sandbox_failure(self, executor: SandboxExecutor, tmp_path: Path) -> None:
+    async def test_run_in_sandbox_failure(
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
+    ) -> None:
         """Non-zero exit returns ExecutionResult with success=False."""
         sandbox_dir = tmp_path / "sandbox"
         sandbox_dir.mkdir()
@@ -287,13 +309,21 @@ class TestRunInSandbox:
             proc.returncode = 1
             mock_exec.return_value = proc
 
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is False
         assert "fail" in result.output
         assert "exited with code 1" in result.error
 
-    async def test_run_in_sandbox_timeout(self, executor: SandboxExecutor, tmp_path: Path) -> None:
+    async def test_run_in_sandbox_timeout(
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
+    ) -> None:
         """Timeout raises TimeoutError -> ExecutionResult with timeout error."""
         sandbox_dir = tmp_path / "sandbox"
         sandbox_dir.mkdir()
@@ -304,13 +334,19 @@ class TestRunInSandbox:
             patch.object(executor, "runsc_path", "echo"),
             patch("asyncio.wait_for", side_effect=TimeoutError),
         ):
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is False
         assert "timed out" in result.error.lower()
 
     async def test_run_in_sandbox_exception(
-        self, executor: SandboxExecutor, tmp_path: Path
+        self,
+        executor: SandboxExecutor,
+        tmp_path: Path,
+        proposal: SolutionProposal,
+        sample_state: OrchestraState,
     ) -> None:
         """Subprocess exception -> ExecutionResult with error."""
         sandbox_dir = tmp_path / "sandbox"
@@ -322,10 +358,56 @@ class TestRunInSandbox:
             patch.object(executor, "runsc_path", "echo"),
             patch("asyncio.create_subprocess_exec", side_effect=OSError("no such file")),
         ):
-            result = await executor._run_in_sandbox(sandbox_dir, dry_run=False)
+            result = await executor._run_in_sandbox(
+                sandbox_dir, dry_run=False, proposal=proposal, state=sample_state
+            )
 
         assert result.success is False
         assert "failed" in result.error.lower()
+
+
+class TestSafeRepoPath:
+    """Tests for _safe_repo_path path traversal guard."""
+
+    def test_safe_repo_path_accepts_relative(self, tmp_path: Path) -> None:
+        """Relative paths inside sandbox are accepted."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        target = _safe_repo_path(repo_dir, "src/module.py")
+        assert target == repo_dir / "src/module.py"
+
+    def test_safe_repo_path_rejects_absolute(self, tmp_path: Path) -> None:
+        """Absolute paths are rejected (Unix absolute paths on Linux runner)."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "/etc/passwd")
+        # Windows absolute path check only relevant on Windows; sandbox runs Linux
+        import sys
+
+        if sys.platform == "win32":
+            with pytest.raises(ValueError, match="escapes sandbox workspace"):
+                _safe_repo_path(repo_dir, r"C:\Windows\System32")
+
+    def test_safe_repo_path_rejects_dotdot(self, tmp_path: Path) -> None:
+        """Paths containing '..' segments are rejected."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "../../etc/passwd")
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "src/../src/../../outside")
+
+    def test_safe_repo_path_rejects_outside_resolve(self, tmp_path: Path) -> None:
+        """Paths resolving outside repo_dir are rejected."""
+        repo_dir = tmp_path / "repo"
+        repo_dir.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        # Symlink attack: link inside repo pointing outside
+        (repo_dir / "link").symlink_to(outside)
+        with pytest.raises(ValueError, match="escapes sandbox workspace"):
+            _safe_repo_path(repo_dir, "link/file.txt")
 
 
 class TestExtractChangesSummary:

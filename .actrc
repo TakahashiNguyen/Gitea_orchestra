@@ -1,0 +1,2 @@
+[act]
+default-image = "ghcr.io/catthehacker/ubuntu:act-22.04"

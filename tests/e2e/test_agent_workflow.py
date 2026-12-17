@@ -7,7 +7,7 @@ Actual agent integration testing requires a running agent instance.
 import pytest
 from playwright.async_api import Page, expect
 
-from src.gitea_orchestra.config import settings
+from src.config import settings
 
 
 class TestAgentWorkflow:
@@ -18,7 +18,7 @@ class TestAgentWorkflow:
         self, gitea_page: Page, test_owner: str, test_repo_name: str
     ) -> None:
         """Test that the issue creation page is accessible."""
-        await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues/new")
+        await gitea_page.goto(f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/issues/new")
 
         # Gitea 28.4 uses different selectors
         await expect(gitea_page.locator('input[name="title"]')).to_be_visible()
@@ -28,11 +28,11 @@ class TestAgentWorkflow:
         self, gitea_page: Page, test_owner: str, test_repo_name: str
     ) -> None:
         """Test that the pull requests page is accessible."""
-        await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/pulls")
+        await gitea_page.goto(f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/pulls")
 
         # Should see the PR list page
         await expect(gitea_page).to_have_url(
-            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/pulls"
+            f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/pulls"
         )
 
     @pytest.mark.asyncio
@@ -40,11 +40,11 @@ class TestAgentWorkflow:
         self, gitea_page: Page, test_owner: str, test_repo_name: str
     ) -> None:
         """Test that the branches page is accessible."""
-        await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/branches")
+        await gitea_page.goto(f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/branches")
 
         # Should see the branches page
         await expect(gitea_page).to_have_url(
-            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/branches"
+            f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/branches"
         )
 
 
@@ -58,9 +58,9 @@ class TestAgentIdempotency:
         """Test agent doesn't create duplicate PRs for same issue - placeholder."""
         # This would require running the actual agent
         # For now, verify the issue list page loads
-        await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues")
+        await gitea_page.goto(f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/issues")
         await expect(gitea_page).to_have_url(
-            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues"
+            f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/issues"
         )
 
 
@@ -74,8 +74,8 @@ class TestAgentErrorHandling:
         """Test agent handles MCP connection failures - placeholder."""
         # Would test with mocked MCP failure
         # For now, verify repo page loads
-        await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}")
-        await expect(gitea_page).to_have_url(f"{settings.gitea_host}/{test_owner}/{test_repo_name}")
+        await gitea_page.goto(f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}")
+        await expect(gitea_page).to_have_url(f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}")
 
     @pytest.mark.asyncio
     async def test_agent_respects_rate_limits(
@@ -84,7 +84,7 @@ class TestAgentErrorHandling:
         """Test agent respects Gitea API rate limits - placeholder."""
         # Would test with rate limit simulation
         # For now, verify issues page loads
-        await gitea_page.goto(f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues")
+        await gitea_page.goto(f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/issues")
         await expect(gitea_page).to_have_url(
-            f"{settings.gitea_host}/{test_owner}/{test_repo_name}/issues"
+            f"{settings.GITEA_HOST}/{test_owner}/{test_repo_name}/issues"
         )

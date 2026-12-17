@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live integration test for the OpenAI webhook pipeline with Gitea.
+"""Live integration test for the Anthropic webhook pipeline with Gitea.
 
 This script:
 1. Registers a webhook on a test repository pointing to ai-orchestra-runner
@@ -30,9 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.config import settings
 from src.gitea_client.client import CreateIssueParams, CreateWebhookParams, GiteaClient
-from src.observability.logging import configure_logging, get_logger
+from src.observability.logging import get_logger, setup_logging
 
-configure_logging()
+setup_logging()
 logger = get_logger(__name__)
 
 # Configuration
@@ -249,8 +249,8 @@ async def main() -> int:
     logger.info("=" * 60)
 
     # Validate configuration
-    if not settings.OPENAI_API_KEY or not settings.OPENAI_API_KEY.startswith("sk-"):
-        logger.error("OPENAI_API_KEY not configured or invalid")
+    if not settings.ANTHROPIC_API_KEY:
+        logger.error("ANTHROPIC_API_KEY not configured")
         return 1
 
     if not settings.GITEA_RUNNER_TOKEN:
