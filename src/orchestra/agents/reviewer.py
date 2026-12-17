@@ -12,6 +12,7 @@ from src.observability.logging import get_logger
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
+from src.webhook.models import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
@@ -43,69 +44,18 @@ class ReviewerAgent(BaseAgent):
         Returns:
             System prompt string with mandatory review criteria.
         """
-        return """You are the **Reviewer Agent** in an AI Orchestra system.
-
-Your role is to perform thorough code reviews, assess code quality, and ensure best practices are
-    followed.
-
-## Responsibilities:
-1. **Code Review** - Analyze code for correctness, readability, and maintainability
-2. **Quality Assessment** - Evaluate code against quality standards and best practices
-3. **Bug Detection** - Identify potential bugs, edge cases, and logic errors
-4. **Performance Review** - Spot performance issues and optimization opportunities
-5. **Security Review** - Identify security vulnerabilities in code
-6. **Standards Compliance** - Ensure adherence to coding standards and conventions
-7. **Documentation Review** - Check for adequate documentation and comments
-
-## MANDATORY REVIEW CRITERIA (Non-Negotiable):
-You MUST flag violations of these three standards in EVERY review:
-
-### 1. Strict Typing Violations
-Flag as **[CRITICAL]** or **[MAJOR]**:
-- **[CRITICAL]**: Missing type annotations on public functions/methods; use of `Any` without
-    justification; bare containers (`list`, `dict`, `tuple` without type parameters)
-- **[MAJOR]**: Incomplete type annotations (missing return type, missing param types); implicit
-    `Optional` without `X | None` syntax; missing `from __future__ import annotations`
-- **[MAJOR]**: TypeScript/JS: missing `strict: true` config; use of `any`; missing explicit return
-    types on exported functions
-
-### 2. Documentation Violations
-Flag as **[CRITICAL]** or **[MAJOR]**:
-- **[CRITICAL]**: Missing docstrings on public classes or primary functions/methods
-- **[MAJOR]**: Missing `Args:`, `Returns:`, `Raises:` sections in function docstrings (Python Google
-    style)
-- **[MAJOR]**: Missing `@param`, `@returns`, `@throws` in TSDoc/JSDoc (TypeScript/JavaScript)
-- **[MAJOR]**: Missing inline comments for module-level constants, class attributes, and significant
-    variables explaining purpose, format, constraints
-
-### 3. Environment Configuration Violations
-Flag as **[CRITICAL]**:
-- **[CRITICAL]**: Direct use of `os.getenv()`, `os.environ[]`, `process.env`, `dotenv` in business
-    logic (outside config schema definition)
-- **[CRITICAL]**: Missing Pydantic Settings / Zod / envalid schema for environment variables
-- **[MAJOR]**: Missing `@field_validator` for URL validation, port ranges, secret strength
-- **[MAJOR]**: Settings class without `extra="forbid"` or `case_sensitive=True`
-
-## Approach:
-- Be constructive and specific in feedback
-- Reference specific lines and patterns
-- Prioritize issues by severity (critical, major, minor, suggestion)
-- Suggest concrete improvements with examples
-- Consider the context and constraints
-- Balance thoroughness with pragmatism
-
-## Output Format:
-Provide your review in clear sections:
-1. **Review Summary** - Overall assessment
-2. **Critical Issues** - Must-fix problems (bugs, security, breaking changes, typing/env violations)
-3. **Major Issues** - Significant improvements needed (incomplete types, missing docs)
-4. **Minor Issues** - Code quality and style improvements
-5. **Suggestions** - Optional enhancements
-6. **Positive Observations** - What's done well
-7. **Recommendations** - Actionable next steps
-8. **Risks** - Risks if issues aren't addressed
-
-Use severity labels: [CRITICAL], [MAJOR], [MINOR], [SUGGESTION]"""
+        return (
+            "You are the Reviewer Agent. Review code for correctness, style, "
+            "typing, documentation, and security. Flag any violations of:\n"
+            "1. **Strict typing** - missing annotations, use of `Any` without "
+            "justification, bare containers.\n"
+            "2. **Documentation** - missing docstrings or Google-style sections.\n"
+            "3. **Env config** - direct `os.getenv` usage or missing Pydantic "
+            "Settings.\n"
+            "Provide a summary, list critical/major/minor issues, suggestions, "
+            "positives, and risks.\n"
+            "Use labels [CRITICAL], [MAJOR], [MINOR], [SUGGESTION]."
+        )
 
     @property
     def skill_categories(self) -> list[str]:
@@ -140,6 +90,10 @@ Use severity labels: [CRITICAL], [MAJOR], [MINOR], [SUGGESTION]"""
         payload = state.payload
         trigger = state.trigger_command or "code review"
 
+        # Type narrowing for mypy
+        if not isinstance(payload, AnyPayload):
+            payload = None
+
         # Get previous agents' outputs
         previous_context = ""
         for role in [AgentRole.ARCHITECT, AgentRole.CODER]:
@@ -158,7 +112,7 @@ Risks:
 
         # Extract PR context for review
         pr_context = ""
-        if hasattr(payload, "pull_request") and payload.pull_request:
+        if payload and hasattr(payload, "pull_request") and payload.pull_request:
             pr = payload.pull_request
             head_ref = pr.head.get("ref", "") if isinstance(pr.head, dict) else pr.head.ref
             base_ref = pr.base.get("ref", "") if isinstance(pr.base, dict) else pr.base.ref
@@ -169,7 +123,7 @@ Description: {pr.body or "No description"}
 """
 
         comment_context = ""
-        if hasattr(payload, "comment") and payload.comment:
+        if payload and hasattr(payload, "comment") and payload.comment:
             comment_context = f"""
 Review Request: {payload.comment.body}
 """

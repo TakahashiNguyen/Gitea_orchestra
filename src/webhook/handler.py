@@ -1,34 +1,42 @@
 """Gitea Webhook Handler.
 
 Handles incoming webhooks from Gitea with HMAC verification.
+Accepts both ``X-Gitea-Signature: sha256=<hex>`` and the raw ``<hex>``
+format that some Gitea versions send when the secret is set via API.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
 import re
+from dataclasses import dataclass
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+import structlog
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from pydantic import ValidationError
 
 from src.config import settings
 from src.observability.logging import get_logger
-from src.orchestra.router import HumanSelectionRequest, resume_human_selection
+from src.orchestra.locks import lock_registry
+from src.orchestra.router import HumanSelectionRequest, get_supervisor, resume_human_selection
 from src.orchestra.webhook_processor import process_webhook_event
 from src.webhook.models import (
     AnyPayload,
     IssueCommentPayload,
     PullRequestCommentPayload,
+    User,
     parse_webhook_payload,
 )
 
 logger = get_logger(__name__)
 
-router = APIRouter()
+# Constants for signature preview length in debug logs
+SIGNATURE_PREVIEW_SHORT = 16
+SIGNATURE_PREVIEW_LONG = 32
 
-# The only signature algorithm Gitea supports.
-_SIGNATURE_ALGORITHM: str = "sha256"
+router = APIRouter()
 
 
 async def verify_webhook_signature(
@@ -37,13 +45,26 @@ async def verify_webhook_signature(
 ) -> bytes:
     """Verify Gitea webhook HMAC signature.
 
-    Gitea sends the signature in the X-Gitea-Signature header as:
-    sha256=<hex_digest>
+    Gitea normally sends the signature as ``sha256=<hex_digest>``.
+    Some versions send just the raw hex digest without the ``sha256=``
+    prefix when the secret is set via API.
+
+    Args:
+        request: Incoming request (for the raw body).
+        x_gitea_signature: Value of the ``X-Gitea-Signature`` header.
+
+    Returns:
+        The raw request body once the signature is verified.
+
+    Raises:
+        HTTPException: 401 when the secret is configured but the
+            signature header is missing or invalid.
     """
     body = await request.body()
 
+    # No secret configured -> local dev, accept without verification.
     if not settings.GITEA_WEBHOOK_SECRET:
-        logger.warning("Webhook secret not configured, skipping verification")
+        logger.debug("Webhook secret not configured, skipping verification")
         return body
 
     if not x_gitea_signature:
@@ -53,33 +74,53 @@ async def verify_webhook_signature(
             detail="Missing webhook signature",
         )
 
-    # Parse signature
-    try:
-        algo, signature = x_gitea_signature.split("=", 1)
-    except ValueError:
-        logger.warning("Invalid signature format")
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid signature format",
-        ) from None
-
-    if algo != _SIGNATURE_ALGORITHM:
-        logger.warning("Unsupported signature algorithm", algorithm=algo)
+    # Parse signature: accept both "sha256=<hex>" and raw "<hex>"
+    if x_gitea_signature.startswith("sha256="):
+        signature = x_gitea_signature[7:]  # strip "sha256="
+    elif "=" in x_gitea_signature:
+        # Some other algorithm prefix - reject
+        logger.warning("Unsupported signature algorithm", prefix=x_gitea_signature.split("=")[0])
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Unsupported signature algorithm",
         )
+    else:
+        # Raw hex digest (no prefix)
+        signature = x_gitea_signature
 
-    # Compute expected signature
+    # Compute expected HMAC-SHA256
     expected_signature = hmac.new(
         settings.GITEA_WEBHOOK_SECRET.encode(),
         body,
         hashlib.sha256,
     ).hexdigest()
 
-    # Compare signatures (constant time comparison)
+    # Debug logging for signature verification failures
+    logger.info(
+        "Webhook signature verification",
+        received_signature=signature[:SIGNATURE_PREVIEW_SHORT] + "..."
+        if len(signature) > SIGNATURE_PREVIEW_SHORT
+        else signature,
+        expected_signature=expected_signature[:SIGNATURE_PREVIEW_SHORT] + "..."
+        if len(expected_signature) > SIGNATURE_PREVIEW_SHORT
+        else expected_signature,
+        body_length=len(body),
+        body_preview=body[:100].decode("utf-8", errors="replace") if body else "empty",
+        secret_configured=bool(settings.GITEA_WEBHOOK_SECRET),
+        secret_length=len(settings.GITEA_WEBHOOK_SECRET) if settings.GITEA_WEBHOOK_SECRET else 0,
+    )
+
+    # Constant-time comparison
     if not hmac.compare_digest(signature, expected_signature):
-        logger.warning("Invalid webhook signature")
+        logger.warning(
+            "Invalid webhook signature - mismatch",
+            received=signature[:SIGNATURE_PREVIEW_LONG] + "..."
+            if len(signature) > SIGNATURE_PREVIEW_LONG
+            else signature,
+            expected=expected_signature[:SIGNATURE_PREVIEW_LONG] + "..."
+            if len(expected_signature) > SIGNATURE_PREVIEW_LONG
+            else expected_signature,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid webhook signature",
@@ -142,6 +183,13 @@ def extract_trigger_command(body: str) -> str | None:
         "/abort",
         "/help",
         "/skill",
+        "/architect",
+        "/coder",
+        "/reviewer",
+        "/security",
+        "/devops",
+        "/hello_world",
+        "/hello",
     ]
     for cmd in slash_commands:
         if body.startswith(cmd):
@@ -152,6 +200,103 @@ def extract_trigger_command(body: str) -> str | None:
             return body[:end_idx].strip()
 
     return None
+
+
+@dataclass
+class _WebhookTaskParams:
+    """Parameters for background webhook processing."""
+
+    event_type: str
+    payload_dict: dict[str, Any]
+    trigger_command: str | None
+    delivery_id: str
+    lock: asyncio.Lock | None = None
+    lock_owner: str | None = None
+    lock_repo: str | None = None
+    lock_issue: int | None = None
+
+
+async def _process_webhook_background(params: _WebhookTaskParams) -> None:
+    """Background task to process webhook event.
+
+    This runs independently after returning 202 to the client.
+    Uses MCP Gitea for repo interactions instead of waiting.
+    """
+    logger = structlog.get_logger(__name__)
+
+    logger.info(
+        "Starting background webhook processing",
+        delivery_id=params.delivery_id,
+        event_type=params.event_type,
+    )
+
+    try:
+        payload = parse_webhook_payload(params.event_type, params.payload_dict)
+    except ValidationError as e:
+        logger.exception(
+            "Background: Payload validation failed",
+            error=str(e),
+            event_type=params.event_type,
+            delivery_id=params.delivery_id,
+        )
+        return
+
+    logger.info(
+        "Payload parsed successfully, calling process_webhook_event", delivery_id=params.delivery_id
+    )
+    try:
+        await process_webhook_event(
+            event_type=params.event_type,
+            payload=payload,
+            trigger_command=params.trigger_command,
+            delivery_id=params.delivery_id,
+        )
+        logger.info("Background webhook processing completed", delivery_id=params.delivery_id)
+    except Exception as e:
+        logger.exception(
+            "Background: Failed to process webhook event",
+            error=str(e),
+            delivery_id=params.delivery_id,
+        )
+    finally:
+        # Release deduplication lock
+        if (
+            params.lock is not None
+            and params.lock_owner
+            and params.lock_repo
+            and params.lock_issue is not None
+        ):
+            lock_registry.release(params.lock_owner, params.lock_repo, params.lock_issue)
+            logger.info("Lock released", delivery_id=params.delivery_id)
+
+
+def extract_repo_info(
+    payload: IssueCommentPayload | PullRequestCommentPayload,
+) -> tuple[str | None, str | None, int | None]:
+    """Extract owner, repo, and issue/PR number from a comment payload.
+
+    Returns (owner, repo, issue_number) where missing fields are None.
+    """
+    owner: str | None = None
+    repo: str | None = None
+    issue_number: int | None = None
+
+    if not payload.repository:
+        return None, None, None
+    repo_owner = payload.repository.owner
+    owner_val = repo_owner.login if isinstance(repo_owner, User) else str(repo_owner)
+    repo_name = payload.repository.name
+
+    if isinstance(payload, IssueCommentPayload):
+        owner, repo = owner_val, repo_name
+        if payload.issue:
+            issue_number = payload.issue.number
+    elif isinstance(payload, PullRequestCommentPayload):
+        owner, repo = owner_val, repo_name
+        if payload.pull_request:
+            issue_number = payload.pull_request.number
+
+    return owner, repo, issue_number
 
 
 def _parse_selection_command(command: str) -> dict[str, Any] | None:
@@ -205,7 +350,7 @@ async def _resume_orchestration(
     _delivery_id: str,
     selection: dict[str, Any],
     payload: AnyPayload,
-) -> dict[str, str | None]:
+) -> dict[str, str | bool | None]:
     """Resume orchestration with human selection.
 
     Uses the payload to derive a stable thread_id (issue/PR number)
@@ -244,17 +389,57 @@ async def _resume_orchestration(
         }
 
 
+async def _handle_selection_command(
+    trigger_command: str,
+    payload: AnyPayload,
+    delivery_id: str,
+    event_type: str,
+) -> dict[str, str | bool | None] | None:
+    """Handle human selection commands (/choose, /execute, /dry-run, /abort, /refine).
+
+    Returns a response dict if the command was handled, None otherwise.
+    """
+    # Check if it's a selection command
+    selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
+    if not any(trigger_command.startswith(cmd) for cmd in selection_commands):
+        return None
+
+    # Parse the selection command and resume the orchestration
+    selection = _parse_selection_command(trigger_command)
+    if not selection:
+        logger.info(
+            "Human selection command received but could not parse",
+            trigger=trigger_command,
+            delivery_id=delivery_id,
+        )
+        return {
+            "status": "accepted",
+            "event_type": event_type,
+            "delivery_id": delivery_id,
+            "trigger": trigger_command,
+            "note": "Selection command parsed but failed to resume",
+        }
+
+    # Call the resume endpoint to continue the LangGraph execution
+    # Pass payload to derive stable thread_id from issue/PR number
+    return await _resume_orchestration(delivery_id, selection, payload)
+
+
+# Handle both /webhook and /webhook/ to avoid 307 redirect losing request body
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
+@router.post("/", status_code=status.HTTP_202_ACCEPTED)
 async def handle_webhook(
     _request: Request,
+    background_tasks: BackgroundTasks,
     x_gitea_event: str | None = Header(None, alias="X-Gitea-Event"),
     x_gitea_delivery: str | None = Header(None, alias="X-Gitea-Delivery"),
+    x_gitea_signature: str | None = Header(None, alias="X-Gitea-Signature"),
     body: bytes = Depends(verify_webhook_signature),
-) -> dict[str, str | None]:
+) -> dict[str, str | bool | None]:
     """Handle incoming Gitea webhook.
 
     Returns 202 Accepted immediately to acknowledge receipt,
-    then processes the event asynchronously.
+    then processes the event asynchronously in background.
     """
     event_type = x_gitea_event or "unknown"
     delivery_id = x_gitea_delivery or "unknown"
@@ -263,6 +448,9 @@ async def handle_webhook(
         "Received webhook",
         event_type=event_type,
         delivery_id=delivery_id,
+        has_signature=bool(x_gitea_signature),
+        body_length=len(body),
+        webhook_secret_configured=bool(settings.GITEA_WEBHOOK_SECRET),
     )
 
     # Parse JSON payload
@@ -275,7 +463,7 @@ async def handle_webhook(
             detail="Invalid JSON payload",
         ) from e
 
-    # Parse payload based on event type
+    # Parse payload based on event type (validate early)
     try:
         payload = parse_webhook_payload(event_type, payload_dict)
     except ValidationError as e:
@@ -293,39 +481,52 @@ async def handle_webhook(
 
     # Check for trigger commands in comments
     trigger_command: str | None = None
+    owner: str | None = None
+    repo: str | None = None
+    issue_number: int | None = None
     if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload):
         trigger_command = extract_trigger_command(payload.comment.body)
         if not trigger_command:
             logger.info("No trigger command found in comment", comment_id=payload.comment.id)
             return {"status": "ignored", "reason": "no_trigger"}
 
-    # Check for human selection commands (/choose, /execute, /dry-run, /abort, /refine)
-    # These should resume an existing orchestration, not start a new one
-    selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
-    if trigger_command is not None and any(
-        trigger_command.startswith(cmd) for cmd in selection_commands
-    ):
-        # Parse the selection command and resume the orchestration
-        selection = _parse_selection_command(trigger_command)
-        if selection:
-            # Call the resume endpoint to continue the LangGraph execution
-            # Resume the graph execution with the human selection
-            # Pass payload to derive stable thread_id from issue/PR number
-            result = await _resume_orchestration(delivery_id, selection, payload)
-            return result
+        # Extract lock key (owner, repo, issue_number) from payload
+        owner, repo, issue_number = extract_repo_info(payload)
 
-        logger.info(
-            "Human selection command received but could not parse",
-            trigger=trigger_command,
-            delivery_id=delivery_id,
-        )
-        return {
-            "status": "accepted",
-            "event_type": event_type,
-            "delivery_id": delivery_id,
-            "trigger": trigger_command,
-            "note": "Selection command parsed but failed to resume",
-        }
+    # Try to acquire deduplication lock
+    lock = None
+    if owner and repo and issue_number is not None:
+        lock = await lock_registry.acquire(owner, repo, issue_number)
+        if lock is None:
+            logger.warning(
+                "Orchestra lock held, rejecting duplicate",
+                owner=owner,
+                repo=repo,
+                issue=issue_number,
+            )
+            # Post friendly comment (fire-and-forget)
+            _ = asyncio.create_task(_post_locked_comment(owner, repo, issue_number))  # noqa: RUF006
+            return {"status": "rejected", "reason": "orchestra_running"}
+
+    # Queue background processing - returns 202 immediately
+    task_params = _WebhookTaskParams(
+        event_type=event_type,
+        payload_dict=payload_dict,
+        trigger_command=trigger_command,
+        delivery_id=delivery_id,
+        lock=lock,
+        lock_owner=owner,
+        lock_repo=repo,
+        lock_issue=issue_number,
+    )
+    background_tasks.add_task(_process_webhook_background, task_params)
+    logger.info("Webhook queued for background processing", delivery_id=delivery_id)
+
+    # Handle human selection commands
+    if trigger_command is not None:
+        result = await _handle_selection_command(trigger_command, payload, delivery_id, event_type)
+        if result is not None:
+            return result
 
     # Process the webhook event asynchronously
     # In production, this would be queued to a background worker
@@ -349,7 +550,30 @@ async def handle_webhook(
     }
 
 
+async def _post_locked_comment(owner: str, repo: str, issue_number: int) -> None:
+    """Post a comment indicating orchestra is already running.
+
+    Best-effort: logs error but doesn't raise.
+    """
+    try:
+        supervisor = get_supervisor()
+        async with supervisor.gitea_client as client:
+            await client.create_issue_comment(
+                owner=owner,
+                repo=repo,
+                issue_number=issue_number,
+                body=(
+                    "⏳ Orchestra đang chạy trên issue/PR này. "
+                    "Vui lòng đợi hoàn tất hoặc thử lại sau."
+                ),
+            )
+    except Exception as e:
+        logger.warning("Failed to post lock comment", error=str(e))
+
+
+# Handle both /webhook/test and /webhook/test/ to avoid 307 redirect
 @router.get("/test", tags=["webhook"])
+@router.get("/test/", tags=["webhook"])
 async def test_webhook() -> dict[str, str]:
     """Test endpoint to verify webhook endpoint is reachable."""
     return {

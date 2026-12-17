@@ -48,6 +48,7 @@ class SolutionProposal(BaseModel):
     estimated_effort: str = "unknown"  # small, medium, large
     required_skills: list[str] = Field(default_factory=list)
     affected_files: list[str] = Field(default_factory=list)
+    changes_summary: str | None = None
 
     # Metadata
     confidence: float = Field(ge=0.0, le=1.0, default=0.7)

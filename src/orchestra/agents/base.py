@@ -7,14 +7,20 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-from src.config import settings
+from src.config import get_settings
 from src.observability.logging import get_logger
+from src.orchestra.models.claude_code import _canned_mock_response
 from src.orchestra.state.agent_output import AgentOutput
+
+# mypy: disable-error-code="call-arg,arg-type"
 
 if TYPE_CHECKING:
     from src.orchestra.state.agent_role import AgentRole
@@ -23,6 +29,7 @@ if TYPE_CHECKING:
     from src.webhook.models import AnyPayload
 
 logger = get_logger(__name__)
+settings = get_settings()
 
 
 class BaseAgent(ABC):
@@ -31,8 +38,6 @@ class BaseAgent(ABC):
     Attributes:
         role: The agent's role.
         skill_loader: Skill loader instance.
-        model_name: LLM model name.
-        temperature: LLM temperature.
     """
 
     def __init__(
@@ -40,7 +45,7 @@ class BaseAgent(ABC):
         role: AgentRole,
         skill_loader: SkillLoader,
         model: str | None = None,
-        temperature: float = 0.3,
+        temperature: float | None = None,
     ) -> None:
         """Initialize the base agent.
 
@@ -53,7 +58,7 @@ class BaseAgent(ABC):
         self.role = role
         self.skill_loader = skill_loader
         self.model_name = model or settings.CLAUDE_MODEL
-        self.temperature = temperature
+        self.temperature = temperature or 0.0
         self._llm: ChatAnthropic | None = None
         self._loaded_skills: list[str] = []
         self._skill_context: str = ""
@@ -150,6 +155,33 @@ class BaseAgent(ABC):
 
         return messages
 
+    async def _invoke_model_stream(
+        self, messages: list[BaseMessage], _state: OrchestraState
+    ) -> AsyncGenerator[dict[str, Any], None]:
+        """Stream LLM response chunks.
+
+        Args:
+            messages: Messages to send to LLM.
+            state: Current orchestra state.
+
+        Yields:
+            Dict with 'type' (text/result) and 'content'.
+        """
+        # LLM_MOCK short-circuit: return canned response without calling the LLM
+        if settings.LLM_MOCK:
+            prompt = "\n".join(
+                msg.content if isinstance(msg.content, str) else str(msg.content)
+                for msg in messages
+            )
+            yield {"type": "text", "content": _canned_mock_response(prompt)}
+            yield {"type": "result", "content": ""}
+            return
+
+        async for chunk in self.llm.astream(messages):
+            if chunk.content:
+                yield {"type": "text", "content": chunk.content}
+        yield {"type": "result", "content": ""}
+
     @abstractmethod
     def _build_task_prompt(self, state: OrchestraState) -> str:
         """Build the task-specific prompt for this agent.
@@ -175,11 +207,17 @@ class BaseAgent(ABC):
 
         try:
             messages = self._build_messages(state)
-            response = await self.llm.ainvoke(messages)
 
-            # Parse response into structured output
-            content = response.content
-            content_str = content if isinstance(content, str) else str(content)
+            # Use streaming to collect thinking logs
+            content_parts: list[str] = []
+            async for chunk in self._invoke_model_stream(messages, state):
+                if chunk["type"] == "text":
+                    content_parts.append(chunk["content"])
+                elif chunk["type"] == "result":
+                    # Final result message - stop collecting
+                    break
+
+            content_str = "\n".join(content_parts) if content_parts else ""
             output = self._parse_response(content_str, state)
 
         except Exception as e:

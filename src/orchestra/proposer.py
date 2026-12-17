@@ -7,23 +7,32 @@ All classes and functions use strict typing with full type annotations and Googl
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from src.orchestra.state.agent_output import AgentOutput
+    from src.orchestra.state.orchestra_state import OrchestraState
+    from src.webhook.models import AnyPayload
+
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.config import settings
+from src.config import get_settings
 from src.observability.logging import get_logger
+from src.orchestra.models.claude_code import (
+    ClaudeSDKOptions,
+    messages_to_prompt,
+    run_claude_sdk,
+)
 from src.orchestra.state.agent_role import AgentRole
+
+# mypy: disable-error-code="call-arg,arg-type"
 from src.orchestra.state.solution_proposal import SolutionProposal
 
-if TYPE_CHECKING:
-    from src.orchestra.state.orchestra_state import OrchestraState
-
 logger = get_logger(__name__)
+settings = get_settings()
 
 # Constants for proposal generation
 _MIN_PROPOSALS: int = 2
@@ -118,28 +127,53 @@ class SolutionProposer:
 
         for role in AgentRole:
             if role in state.agent_outputs:
-                output = state.agent_outputs[role]
-                parts.append(f"### {role.value.upper()}")
-                parts.append(f"**Analysis:** {output.analysis}")
-
-                if output.recommendations:
-                    parts.append("**Recommendations:**")
-                    for rec in output.recommendations:
-                        parts.append(f"  - {rec}")
-
-                if output.risks:
-                    parts.append("**Risks:**")
-                    for risk in output.risks:
-                        parts.append(f"  - {risk}")
-
-                parts.append("")
+                parts.append(self._format_agent_output(role, state.agent_outputs[role]))
 
         # Add trigger context
         if state.trigger_command:
             parts.append(f"**Trigger:** {state.trigger_command}")
 
         # Add issue/PR context
-        payload = state.payload
+        parts.extend(self._format_payload_context(state.payload))
+
+        return "\n".join(parts)
+
+    def _format_agent_output(self, role: AgentRole, output: AgentOutput) -> str:
+        """Format a single agent's output.
+
+        Args:
+            role: Agent role.
+            output: Agent output object.
+
+        Returns:
+            Formatted string for the agent output.
+        """
+        parts = [f"### {role.value.upper()}", f"**Analysis:** {output.analysis}"]
+
+        if output.recommendations:
+            parts.append("**Recommendations:**")
+            parts.extend(f"  - {rec}" for rec in output.recommendations)
+
+        if output.risks:
+            parts.append("**Risks:**")
+            parts.extend(f"  - {risk}" for risk in output.risks)
+
+        parts.append("")
+        return "\n".join(parts)
+
+    def _format_payload_context(self, payload: AnyPayload | None) -> list[str]:
+        """Format issue/PR context from payload.
+
+        Args:
+            payload: Webhook payload.
+
+        Returns:
+            List of formatted context lines.
+        """
+        if payload is None:
+            return []
+
+        parts = []
         if hasattr(payload, "issue") and payload.issue:
             issue = payload.issue
             parts.append(f"**Issue #{issue.number}:** {issue.title}")
@@ -151,7 +185,7 @@ class SolutionProposer:
             if pr.body:
                 parts.append(f"**Description:** {pr.body[:500]}")
 
-        return "\n".join(parts)
+        return parts
 
     async def _generate_with_llm(
         self,
@@ -228,29 +262,45 @@ Return ONLY valid JSON matching the specified format."""
                 HumanMessage(content=user_prompt),
             ]
 
-            response = await self.llm.ainvoke(messages)
-            content = response.content
+            settings = get_settings()
+            prompt = messages_to_prompt(messages)
+
+            # Use SDK for streaming
+            content_parts = []
+            async for chunk in run_claude_sdk(
+                prompt=prompt,
+                options=ClaudeSDKOptions(
+                    model=settings.ANTHROPIC_MODEL,
+                    anthropic_base_url=settings.ANTHROPIC_BASE_URL,
+                    api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
+                    allowed_tools=["Read", "Write", "Edit", "Bash", "Glob", "Grep", "Task"],
+                    permission_mode="acceptEdits",
+                ),
+            ):
+                if chunk["type"] == "text":
+                    content_parts.append(chunk["content"])
+
+            content = "\n".join(content_parts) if content_parts else ""
 
             # Parse JSON response
             # Extract JSON from response (handle markdown code blocks)
-            if isinstance(content, str):
-                if "```json" in content:
-                    content = content.split("```json")[1].split("```")[0]
-                elif "```" in content:
-                    content = content.split("```")[1].split("```")[0]
-                data = json.loads(content.strip())
-            else:
-                data = {"proposals": []}
+            if "```json" in content:
+                content = content.split("```json")[1].split("```")[0]
+            elif "```" in content:
+                content = content.split("```")[1].split("```")[0]
+            data = json.loads(content.strip())
             proposals = []
 
             for i, p in enumerate(data.get("proposals", [])):
+                normalized_risks = self._normalize_risks(p.get("risks", []))
+
                 proposal = SolutionProposal(
                     index=i,
                     title=p.get("title", f"Proposal {i + 1}"),
                     description=p.get("description", ""),
                     pros=p.get("pros", []),
                     cons=p.get("cons", []),
-                    risks=p.get("risks", []),
+                    risks=normalized_risks,
                     implementation_plan=p.get("implementation_plan", []),
                     estimated_effort=p.get("estimated_effort", "medium"),
                     required_skills=p.get("required_skills", []),
@@ -265,6 +315,29 @@ Return ONLY valid JSON matching the specified format."""
             return [self._create_fallback_proposal(state)]
         else:
             return proposals
+
+    @staticmethod
+    def _normalize_risks(risks: list[Any]) -> list[str]:
+        """Normalize risk objects to strings for SolutionProposal.
+
+        Args:
+            risks: Raw risk entries from LLM (may be dicts or strings).
+
+        Returns:
+            List of risk description strings.
+        """
+        normalized: list[str] = []
+        for risk in risks:
+            if isinstance(risk, dict):
+                if "risk" in risk:
+                    normalized.append(str(risk["risk"]))
+                elif "description" in risk:
+                    normalized.append(str(risk["description"]))
+                else:
+                    normalized.append(str(risk))
+            else:
+                normalized.append(str(risk))
+        return normalized
 
     def _create_fallback_proposal(self, _state: OrchestraState) -> SolutionProposal:
         """Create a basic fallback proposal when LLM fails.

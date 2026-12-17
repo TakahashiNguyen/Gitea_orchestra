@@ -30,3 +30,4 @@ class ExecutionResult(BaseModel):
     artifacts: dict[str, Any] = Field(default_factory=dict)
     execution_time_seconds: float = Field(default=0.0, ge=0.0)
     dry_run: bool = False
+    metadata: dict[str, Any] = Field(default_factory=dict)
