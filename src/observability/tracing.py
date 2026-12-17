@@ -73,10 +73,10 @@ def setup_tracing(
 
     # Auto-instrument libraries
     try:
-        FastAPIInstrumentor().instrument()  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
-        HTTPXClientInstrumentor().instrument()  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
-        RedisInstrumentor().instrument()  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
-        LoggingInstrumentor().instrument(set_logging_format=True)  # type: ignore[no-untyped-call]  # OpenTelemetry missing stubs
+        FastAPIInstrumentor().instrument()
+        HTTPXClientInstrumentor().instrument()
+        RedisInstrumentor().instrument()
+        LoggingInstrumentor().instrument(set_logging_format=True)
         structlog.get_logger(__name__).info("Auto-instrumentation enabled")
     except Exception as e:
         structlog.get_logger(__name__).warning(

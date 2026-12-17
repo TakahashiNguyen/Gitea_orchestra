@@ -372,7 +372,6 @@ jobs:
     name: E2E Tests
     runs-on: ubuntu-latest
     needs: [pre-pull-images]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
