@@ -167,12 +167,7 @@ class MinimalOrchestraState(BaseModel):
         # Convert proposals back to SolutionProposal objects
         proposals = []
         for p in self.proposals:
-            if isinstance(p, dict):
-                proposals.append(SolutionProposal(**p))
-            elif hasattr(p, "model_dump"):
-                proposals.append(p)
-            else:
-                proposals.append(SolutionProposal(**p.__dict__))
+            proposals.append(SolutionProposal(**p))
 
         return OrchestraState(
             event_type=self.event_type,

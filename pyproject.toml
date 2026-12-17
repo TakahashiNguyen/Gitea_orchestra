@@ -77,6 +77,11 @@ pretty = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 explicit_package_bases = true
+strict_equality = true
+disallow_any_generics = true
+no_implicit_reexport = true
+extra_checks = true
+warn_unreachable = true
 
 [tool.ruff]
 target-version = "py312"

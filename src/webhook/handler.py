@@ -9,7 +9,6 @@ import asyncio
 import hashlib
 import hmac
 import json
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,10 +19,9 @@ from pydantic import ValidationError
 from src.config import settings
 from src.observability.logging import get_logger
 from src.orchestra.locks import lock_registry
-from src.orchestra.router import HumanSelectionRequest, get_supervisor, resume_human_selection
+from src.orchestra.router import get_supervisor
 from src.orchestra.webhook_processor import process_webhook_event
 from src.webhook.models import (
-    AnyPayload,
     IssueCommentPayload,
     PullRequestCommentPayload,
     User,
@@ -278,174 +276,6 @@ def extract_repo_info(
     return owner, repo, issue_number
 
 
-def _parse_selection_command(command: str) -> dict[str, Any] | None:
-    """Parse a human selection command.
-
-    Supports:
-    - /choose <n>           -> select proposal n (1-based, as displayed to user)
-    - /choose <n> dry-run   -> select proposal n with dry-run
-    - /choose <n> execute   -> select proposal n with execute
-    - /choose <n> dryrun    -> select proposal n with dry-run (no hyphen alias)
-    - /execute <n>          -> execute proposal n
-    - /execute <n> dry-run  -> execute proposal n with dry-run
-    - /execute <n> dryrun   -> execute proposal n with dry-run (no hyphen alias)
-    - /dry-run <n>          -> dry-run proposal n
-    - /dry-run <n> dryrun   -> dry-run proposal n (redundant but accepted)
-    - /abort                -> abort orchestration
-    - /refine <text>        -> refine with feedback
-    """
-    stripped = command.strip()
-    # Use lowercase only for command matching, preserve original case for feedback
-    command_lower = stripped.lower()
-    result: dict[str, Any] | None = None
-
-    # /abort - exact match only (no trailing text except whitespace)
-    if re.match(r"^/abort\s*$", command_lower, re.IGNORECASE):
-        result = {"action": "abort", "index": None, "dry_run": False}
-
-    # /refine <text> - no index, has feedback (preserve original case in feedback)
-    elif re.match(r"^/refine(\s+.*)?$", command_lower, re.IGNORECASE):
-        parts = stripped.split(" ", 1)
-        feedback = parts[1] if len(parts) > 1 else ""
-        result = {"action": "refine", "index": None, "dry_run": False, "feedback": feedback}
-
-    # /choose <n> [dry-run|execute|dryrun]
-    match = re.match(r"^/choose\s+(\d+)(?:\s+(dry-run|execute|dryrun))?$", command)
-    if match and result is None:
-        index = int(match.group(1)) - 1  # UI is 1-based; graph is 0-based
-        if index < 0:
-            return None
-        option = match.group(2) or "execute"
-        result = {"action": "choose", "index": index, "dry_run": option in ("dry-run", "dryrun")}
-
-    # /execute <n> [dry-run|dryrun]
-    match = re.match(r"^/execute\s+(\d+)(?:\s+(dry-run|dryrun))?$", command)
-    if match and result is None:
-        index = int(match.group(1)) - 1  # UI is 1-based; graph is 0-based
-        if index < 0:
-            return None
-        option = match.group(2)
-        result = {"action": "execute", "index": index, "dry_run": option in ("dry-run", "dryrun")}
-
-    # /dry-run <n> - convert 1-based user input to 0-based internal
-    match = re.match(r"^/dry-run\s+(\d+)$", command, re.IGNORECASE)
-    if match and result is None:
-        index = int(match.group(1)) - 1  # UI is 1-based; graph is 0-based
-        if index < 0:
-            return None
-        result = {"action": "dry-run", "index": index, "dry_run": True}
-
-    return result
-
-
-def _get_state_identifier(payload: AnyPayload) -> str | None:
-    """Build the "owner/repo/type/number" identifier the resume endpoint expects.
-
-    Returns None when the payload has no issue/PR reference.
-    """
-    owner, repo, number = (
-        extract_repo_info(payload)
-        if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload)
-        else (None, None, None)
-    )
-    if not owner or not repo or number is None:
-        return None
-    ref_type = "pr" if isinstance(payload, PullRequestCommentPayload) else "issue"
-    return f"{owner}/{repo}/{ref_type}/{number}"
-
-
-async def _resume_orchestration(
-    _delivery_id: str,
-    selection: dict[str, Any],
-    payload: AnyPayload,
-) -> dict[str, str | bool | None]:
-    """Resume orchestration with human selection.
-
-    Uses the payload to derive the state identifier the resume endpoint expects
-    ("owner/repo/type/number") instead of the ephemeral webhook delivery_id.
-    """
-    identifier = _get_state_identifier(payload)
-    if identifier is None:
-        return {
-            "status": "error",
-            "delivery_id": None,
-            "trigger": selection["action"],
-            "note": "Cannot resume: payload has no issue/PR reference",
-        }
-
-    try:
-        request = HumanSelectionRequest(
-            delivery_id=identifier,
-            action=selection["action"],
-            index=selection.get("index"),
-            dry_run=selection.get("dry_run", False),
-        )
-        if selection.get("feedback"):
-            request.feedback = selection["feedback"]
-        result = await resume_human_selection(request)
-        return {
-            "status": "accepted",
-            "delivery_id": identifier,
-            "trigger": selection["action"],
-            "note": f"Orchestration resumed: {result}",
-        }
-    except HTTPException as e:
-        # Log but don't re-raise - return 202 with error info to avoid Gitea retry storms
-        logger.warning("HTTP error resuming orchestration", error=str(e), status_code=e.status_code)
-        return {
-            "status": "error",
-            "delivery_id": identifier,
-            "trigger": selection.get("action", "unknown"),
-            "note": f"Failed to resume: {e.detail}",
-        }
-    except Exception as e:
-        logger.exception("Failed to resume orchestration", error=str(e))
-        return {
-            "status": "error",
-            "delivery_id": identifier,
-            "trigger": selection["action"],
-            "note": f"Failed to resume: {e}",
-        }
-
-
-async def _handle_selection_command(
-    trigger_command: str,
-    payload: AnyPayload,
-    delivery_id: str,
-    event_type: str,
-) -> dict[str, str | bool | None] | None:
-    """Handle human selection commands (/choose, /execute, /dry-run, /abort, /refine).
-
-    Returns a response dict if the command was handled, None otherwise.
-    """
-    if trigger_command is None:
-        return None
-    # Check if it's a selection command
-    selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
-    if not any(trigger_command.startswith(cmd) for cmd in selection_commands):
-        return None
-
-    # Parse the selection command and resume the orchestration
-    selection = _parse_selection_command(trigger_command)
-    if not selection:
-        logger.info(
-            "Human selection command received but could not parse",
-            trigger=trigger_command,
-            delivery_id=delivery_id,
-        )
-        return {
-            "status": "accepted",
-            "event_type": event_type,
-            "delivery_id": delivery_id,
-            "trigger": trigger_command,
-            "note": "Selection command parsed but failed to resume",
-        }
-
-    # Call the resume endpoint to continue the LangGraph execution
-    # Pass payload to derive stable thread_id from issue/PR number
-    return await _resume_orchestration(delivery_id, selection, payload)
-
-
 # Handle both /webhook and /webhook/ to avoid 307 redirect losing request body
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 @router.post("/", status_code=status.HTTP_202_ACCEPTED)
@@ -520,24 +350,17 @@ async def handle_webhook(
         # Extract lock key (owner, repo, issue_number) from payload
         owner, repo, issue_number = extract_repo_info(payload)
 
-    # Handle human selection commands FIRST - these should bypass the lock
-    # because they are resuming an existing orchestration, not starting a new one.
+    # Human selection commands (/choose, /execute, /dry-run, /abort, /refine) resume an
+    # existing orchestration, so they bypass the lock but still go through the background
+    # task: process_webhook_event -> _handle_resume_command -> graph.ainvoke.
     selection_commands = ["/choose", "/execute", "/dry-run", "/abort", "/refine"]
     is_selection_command = trigger_command is not None and any(
         trigger_command.startswith(cmd) for cmd in selection_commands
     )
 
-    if is_selection_command:
-        # Human selection commands don't need the lock - they resume existing orchestrations
-        assert trigger_command is not None  # Type narrowing for mypy
-        result = await _handle_selection_command(trigger_command, payload, delivery_id, event_type)
-        if result is not None:
-            return result
-        # If selection command couldn't be handled, fall through to normal processing
-
     # Try to acquire deduplication lock for NEW orchestrations only
     lock = None
-    if owner and repo and issue_number is not None:
+    if not is_selection_command and owner and repo and issue_number is not None:
         lock = await lock_registry.acquire(owner, repo, issue_number)
         if lock is None:
             logger.warning(
