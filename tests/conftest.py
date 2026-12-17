@@ -329,3 +329,21 @@ def test_owner() -> str:
 def _reset_locks() -> None:
     """Reset lock registry before each test to avoid event loop conflicts."""
     lock_registry.reset()
+
+
+@pytest.fixture
+def sandbox_workspace(tmp_path: Path) -> Path:
+    """Create a temporary sandbox workspace for tests."""
+    workspace = tmp_path / "sandbox"
+    workspace.mkdir(parents=True, exist_ok=True)
+    return workspace
+
+
+@pytest.fixture(autouse=True)
+def _override_sandbox_workspace(sandbox_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Override sandbox workspace setting for all tests."""
+    monkeypatch.setenv("SANDBOX_WORKSPACE", str(sandbox_workspace))
+    # Re-import settings to pick up the new value
+    import src.config as config_module
+
+    config_module.settings.SANDBOX_WORKSPACE = str(sandbox_workspace)
