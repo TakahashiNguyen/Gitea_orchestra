@@ -10,12 +10,14 @@ This script automates the complete flow:
 6. Verifies the timer application files (index.html, script.js, style.css) are created and pushed
 """
 
+import argparse
 import asyncio
 import base64
 import logging
 import os
 import sys
 import time
+import traceback
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urljoin
@@ -33,6 +35,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Static default ports; override via CLI flags --gitea-port / --runner-port
+DEFAULT_GITEA_PORT = 32950
+DEFAULT_RUNNER_PORT = 32975
+# HTTP status code for a successful health check
+HTTP_OK = 200
+
 
 @dataclass
 class Config:
@@ -48,22 +56,50 @@ class Config:
     poll_interval: int = 10
 
 
-def load_config() -> Config:
-    """Load configuration from environment variables."""
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse CLI params; static ports default to the standard values."""
+    parser = argparse.ArgumentParser(description="Run the timer-application e2e flow")
+    parser.add_argument(
+        "--gitea-port",
+        type=int,
+        default=int(os.getenv("GITEA_HTTP_PORT", DEFAULT_GITEA_PORT)),
+        help="Gitea HTTP host port (static, default 32950)",
+    )
+    parser.add_argument(
+        "--runner-port",
+        type=int,
+        default=int(os.getenv("RUNNER_PORT", DEFAULT_RUNNER_PORT)),
+        help="Runner HTTP host port (static, default 32975)",
+    )
+    parser.add_argument(
+        "--timeout-seconds",
+        type=int,
+        default=900,
+        help="Per-phase timeout for pipeline waits (default 900s)",
+    )
+    return parser.parse_args(argv)
+
+
+def load_config(args: argparse.Namespace) -> Config:
+    """Load configuration from CLI args with environment fallbacks."""
+    gitea_url = f"http://localhost:{args.gitea_port}"
+    runner_port = args.runner_port
     return Config(
-        gitea_url=os.getenv("GITEA_URL", "http://localhost:32950"),
+        gitea_url=gitea_url,
         gitea_token=os.getenv("GITEA_RUNNER_TOKEN", ""),
         gitea_owner=os.getenv("GITEA_OWNER", "gitea_admin"),
         gitea_repo=os.getenv("GITEA_REPO", "ai-orchestra-demo"),
-        runner_webhook_url=os.getenv("RUNNER_WEBHOOK_URL", "http://localhost:32975/webhook"),
-        runner_health_url=os.getenv("RUNNER_HEALTH_URL", "http://localhost:32975/healthz"),
+        runner_webhook_url=f"http://localhost:{runner_port}/webhook",
+        runner_health_url=f"http://localhost:{runner_port}/healthz",
+        timeout_seconds=args.timeout_seconds,
     )
 
 
 class GiteaClient:
     """Client for interacting with Gitea API."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config) -> None:
+        """Store config and create the HTTP client."""
         self.config = config
         self.headers = {
             "Authorization": f"token {config.gitea_token}",
@@ -72,7 +108,8 @@ class GiteaClient:
         }
         self.client = httpx.AsyncClient(timeout=30.0, headers=self.headers)
 
-    async def close(self):
+    async def close(self) -> None:
+        """Close the underlying HTTP client."""
         await self.client.aclose()
 
     async def create_issue(self, title: str, body: str) -> dict[str, Any]:
@@ -123,20 +160,23 @@ class GiteaClient:
 class RunnerClient:
     """Client for interacting with the AI Orchestra Runner."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config) -> None:
+        """Store config and create the HTTP client."""
         self.config = config
         self.client = httpx.AsyncClient(timeout=30.0)
 
-    async def close(self):
+    async def close(self) -> None:
+        """Close the underlying HTTP client."""
         await self.client.aclose()
 
     async def health_check(self) -> bool:
         """Check if runner is healthy."""
         try:
             response = await self.client.get(self.config.runner_health_url)
-            return response.status_code == 200
         except Exception:
             return False
+        else:
+            return response.status_code == HTTP_OK
 
     async def wait_for_health(self, timeout: int = 60) -> None:
         """Wait for runner to become healthy."""
@@ -146,13 +186,14 @@ class RunnerClient:
                 logger.info("Runner is healthy")
                 return
             await asyncio.sleep(2)
-        raise TimeoutError("Runner health check timeout")
+        raise TimeoutError
 
 
 class E2ETest:
     """End-to-end test for timer application creation."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config) -> None:
+        """Store config and create API clients."""
         self.config = config
         self.gitea = GiteaClient(config)
         self.runner = RunnerClient(config)
@@ -179,7 +220,7 @@ class E2ETest:
 
             # Step 4: Wait for proposals to be generated
             logger.info("Step 4: Waiting for proposals...")
-            proposals_comment = await self._wait_for_proposals()
+            await self._wait_for_proposals()
 
             # Step 5: Send /choose 1
             logger.info("Step 5: Selecting proposal 1...")
@@ -187,7 +228,7 @@ class E2ETest:
 
             # Step 6: Wait for sandbox execution to complete
             logger.info("Step 6: Waiting for sandbox execution...")
-            result_comment = await self._wait_for_execution_result()
+            await self._wait_for_execution_result()
 
             # Step 7: Verify files were created and pushed
             logger.info("Step 7: Verifying timer application files...")
@@ -196,14 +237,12 @@ class E2ETest:
             logger.info("=" * 60)
             logger.info("E2E TEST PASSED!")
             logger.info("=" * 60)
-            return True
-
-        except Exception as e:
-            logger.error(f"E2E TEST FAILED: {e}")
-            import traceback
-
+        except Exception:
+            logger.exception("E2E TEST FAILED")
             traceback.print_exc()
             return False
+        else:
+            return True
         finally:
             await self.gitea.close()
             await self.runner.close()
@@ -250,7 +289,7 @@ This is a test of the AI Orchestra pipeline."""
 
             await asyncio.sleep(self.config.poll_interval)
 
-        raise TimeoutError("Timed out waiting for proposals")
+        raise TimeoutError
 
     async def _choose_proposal(self, proposal_number: int) -> None:
         """Send /choose command."""
@@ -280,7 +319,7 @@ This is a test of the AI Orchestra pipeline."""
 
             await asyncio.sleep(self.config.poll_interval)
 
-        raise TimeoutError("Timed out waiting for execution result")
+        raise TimeoutError
 
     async def _verify_files(self) -> None:
         """Verify timer application files exist and have correct content."""
@@ -309,14 +348,15 @@ This is a test of the AI Orchestra pipeline."""
                     logger.info(f"  ✓ All required content found in {file_path}")
 
             except httpx.HTTPStatusError as e:
-                if e.response.status_code == 404:
-                    raise AssertionError(f"File not found: {file_path}")
+                if e.response.status_code == 404:  # noqa: PLR2004  # Gitea returns 404 for missing file
+                    msg = f"File not found: {file_path}"
+                    raise AssertionError(msg) from e
                 raise
 
 
 async def main() -> int:
     """Main entry point."""
-    config = load_config()
+    config = load_config(parse_args())
 
     if not config.gitea_token:
         logger.error("GITEA_RUNNER_TOKEN not set in environment")
