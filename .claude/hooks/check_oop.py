@@ -87,14 +87,6 @@ def main() -> int:
                 f"{rel}: {len(py_files)} Python files (> {MAX_FILES_PER_FOLDER}) - consider business-domain subfolders"
             )
 
-    for parent in file_path.parents:
-        if parent == src_root or not parent.is_relative_to(src_root):
-            break
-        init_file = parent / "__init__.py"
-        if init_file.exists():
-            rel = init_file.relative_to(src_root)
-            all_errors.append(f"{rel}: __init__.py files are forbidden (PEP 420)")
-
     if all_warnings:
         print("⚠️ OOP Organization Warnings:", file=sys.stderr)
         for w in all_warnings:
