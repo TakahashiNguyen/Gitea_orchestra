@@ -14,6 +14,8 @@ from scripts.tui.docker import DockerManager  # noqa: E402
 from scripts.tui.env import EnvManager  # noqa: E402
 from src.config import Settings  # noqa: E402
 
+_WEBHOOK_SECRET_MIN_LEN = 32
+
 
 def _cfg(tmp_path: Path) -> TuiConfig:
     return TuiConfig(
@@ -40,6 +42,7 @@ def _cfg(tmp_path: Path) -> TuiConfig:
 
 
 def test_find_matching_project_by_name() -> None:
+    """Test finding matching project by name."""
     compose = Path("D:/Github/Gitea_orchestra/docker-compose.yml")
     projects = [
         {"Name": "takahashinguyen", "ConfigFiles": "/other/docker-compose.yml"},
@@ -54,6 +57,7 @@ def test_find_matching_project_by_name() -> None:
 
 
 def test_find_matching_project_by_config_file(tmp_path: Path) -> None:
+    """Test finding matching project by config file path."""
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("services: {}", encoding="utf-8")
     projects = [{"Name": "renamed-project", "ConfigFiles": str(compose)}]
@@ -63,6 +67,7 @@ def test_find_matching_project_by_config_file(tmp_path: Path) -> None:
 
 
 def test_find_matching_project_ignores_unrelated(tmp_path: Path) -> None:
+    """Test that unrelated projects are ignored."""
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("services: {}", encoding="utf-8")
     projects = [{"Name": "freellmapi", "ConfigFiles": "/srv/freellmapi/docker-compose.yml"}]
@@ -70,6 +75,7 @@ def test_find_matching_project_ignores_unrelated(tmp_path: Path) -> None:
 
 
 def test_sanitize_project_name() -> None:
+    """Test project name sanitization."""
     assert (
         DockerManager.sanitize_project_name(Path("D:/Github/Gitea_orchestra")) == "gitea_orchestra"
     )
@@ -77,6 +83,7 @@ def test_sanitize_project_name() -> None:
 
 
 def test_prepare_env_writes_only_declared_settings_keys(tmp_path: Path) -> None:
+    """Test that prepare env writes only declared settings keys."""
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
     env.write({"GITEA_ADMIN_USER": "stale", "GITEA_RUNNER_URL": "http://stale"})
@@ -87,7 +94,7 @@ def test_prepare_env_writes_only_declared_settings_keys(tmp_path: Path) -> None:
     env.write(values, remove=("GITEA_ADMIN_USER", "GITEA_RUNNER_URL"))
 
     assert values["GITEA_SECRET_KEY"] == existing_secret  # reused, not regenerated
-    assert len(values["GITEA_WEBHOOK_SECRET"]) >= 32
+    assert len(values["GITEA_WEBHOOK_SECRET"]) >= _WEBHOOK_SECRET_MIN_LEN
     assert values["GITEA_ROOT_URL"] == "http://localhost:3000/"
     assert set(values) <= set(Settings.model_fields)
 
@@ -97,6 +104,7 @@ def test_prepare_env_writes_only_declared_settings_keys(tmp_path: Path) -> None:
 
 
 def test_prepare_env_includes_anthropic_keys(tmp_path: Path) -> None:
+    """Test that prepare env includes anthropic keys."""
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
 
@@ -117,6 +125,7 @@ def test_prepare_env_includes_anthropic_keys(tmp_path: Path) -> None:
 
 
 def test_prepare_env_omits_anthropic_keys_when_unset(tmp_path: Path) -> None:
+    """Test that prepare env omits anthropic keys when unset."""
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
 
@@ -127,6 +136,7 @@ def test_prepare_env_omits_anthropic_keys_when_unset(tmp_path: Path) -> None:
 
 
 def test_prepare_env_reuses_existing_anthropic_values(tmp_path: Path) -> None:
+    """Test that prepare env reuses existing anthropic values."""
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
     env.write(
@@ -142,6 +152,7 @@ def test_prepare_env_reuses_existing_anthropic_values(tmp_path: Path) -> None:
 
 
 def test_prepare_env_includes_mcp_keys(tmp_path: Path) -> None:
+    """Test that prepare env includes MCP keys."""
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
 
@@ -163,6 +174,7 @@ def test_prepare_env_includes_mcp_keys(tmp_path: Path) -> None:
 
 
 def test_prepare_env_omits_mcp_keys_when_unset(tmp_path: Path) -> None:
+    """Test that prepare env omits MCP keys when unset."""
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
 
@@ -173,6 +185,7 @@ def test_prepare_env_omits_mcp_keys_when_unset(tmp_path: Path) -> None:
 
 
 def test_prepare_env_reuses_existing_mcp_values(tmp_path: Path) -> None:
+    """Test that prepare env reuses existing MCP values."""
     cfg = _cfg(tmp_path)
     env = EnvManager(cfg.env_file)
     env.write(

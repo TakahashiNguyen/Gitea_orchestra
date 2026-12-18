@@ -396,7 +396,7 @@ async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: s
             "active": True,
         },
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body = await resp.text()
         raise WebhookRegistrationError(resp.status, body)
     print(f"Webhook registered at {webhook_url}")
@@ -406,7 +406,6 @@ async def _trigger_webhook_delivery(
     api: APIRequestContext,
     owner: str,
     repo: str,
-    event_type: str = "issue_comment",
 ) -> None:
     """Manually trigger webhook delivery from Gitea to the runner.
 
@@ -415,7 +414,7 @@ async def _trigger_webhook_delivery(
     """
     # Get webhook ID
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/hooks")
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         print("Failed to get webhooks for manual trigger")
         return
     hooks = await resp.json()
@@ -439,7 +438,7 @@ async def _trigger_webhook_delivery(
         f"/api/v1/repos/{owner}/{repo}/hooks/{webhook_id}/test",
         data={},  # Empty body for test
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body = await resp.text()
         print(f"Failed to trigger test webhook: {resp.status} - {body}")
     else:
@@ -454,7 +453,7 @@ async def _create_issue_via_api(
         f"/api/v1/repos/{owner}/{repo}/issues",
         data={"title": title, "body": body},
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise IssueCreationError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -468,7 +467,7 @@ async def _post_comment_via_api(
         f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}/comments",
         data={"body": body},
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise CommentPostingError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -479,7 +478,7 @@ async def _get_issue_comments_via_api(
 ) -> list[dict[str, Any]]:
     """Get all comments on an issue."""
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}/comments")
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise CommentsFetchError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -490,7 +489,7 @@ async def _get_pull_requests(
 ) -> list[dict[str, Any]]:
     """Get all pull requests for a repo."""
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/pulls", params={"state": state})
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise PRFetchError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -502,12 +501,12 @@ async def _wait_for_orchestra_response(
     repo: str,
     issue_number: int,
     expected_keywords: list[str],
-    timeout: int = 300,
-    poll_interval: int = 5,
 ) -> dict[str, Any] | None:
     """Wait for orchestra bot to respond with expected keywords in a comment."""
     start_time = time.time()
     last_comment_count = 0
+    timeout = 300
+    poll_interval = 5
 
     while time.time() - start_time < timeout:
         comments = await _get_issue_comments_via_api(api, owner, repo, issue_number)
@@ -534,7 +533,8 @@ async def _wait_for_orchestra_response(
         elapsed = int(time.time() - start_time)
         if elapsed % 30 == 0:
             print(
-                f"Waiting for orchestra response... {elapsed}s elapsed, {len(comments)} comments so far"
+                f"Waiting for orchestra response... {elapsed}s elapsed, "
+                f"{len(comments)} comments so far"
             )
         await asyncio.sleep(poll_interval)
 
@@ -575,7 +575,7 @@ async def test_orchestra_health_check(
 ) -> None:
     """Test that the orchestra runner health endpoint works."""
     resp = await runner_api_context.get("/healthz")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     data = await resp.json()
     assert data["status"] == "healthy"
     assert data["service"] == "ai-orchestra-runner"
@@ -588,7 +588,7 @@ async def test_orchestra_webhook_test_endpoint(
 ) -> None:
     """Test that the webhook test endpoint works."""
     resp = await runner_api_context.get("/webhook/test")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     data = await resp.json()
     assert data["status"] == "ok"
     assert "Webhook endpoint is reachable" in data["message"]
@@ -601,7 +601,7 @@ async def test_gitea_accessible(
 ) -> None:
     """Test that Gitea is accessible and demo repo exists."""
     resp = await api_context.get(f"/api/v1/repos/{ADMIN_USER}/{DEMO_REPO}")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     repo_data = await resp.json()
     assert repo_data["name"] == DEMO_REPO
     assert repo_data["owner"]["login"] == ADMIN_USER
@@ -614,7 +614,7 @@ async def test_webhook_registered(
 ) -> None:
     """Test that webhook is registered for the demo repo."""
     resp = await api_context.get(f"/api/v1/repos/{ADMIN_USER}/{DEMO_REPO}/hooks")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     hooks = await resp.json()
 
     webhook_found = False

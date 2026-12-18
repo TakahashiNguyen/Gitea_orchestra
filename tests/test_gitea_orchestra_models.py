@@ -7,11 +7,6 @@ from datetime import datetime
 import pytest
 from pydantic import ValidationError
 
-# Test constants
-ISSUE_NUMBER = 42
-PR_NUMBER = 5
-COMMENT_ISSUE_NUMBER = 42
-
 from src.gitea_orchestra.models import (
     AgentAction,
     AgentState,
@@ -23,6 +18,11 @@ from src.gitea_orchestra.models import (
     PRState,
     PullRequest,
 )
+
+# Test constants
+ISSUE_NUMBER = 42
+PR_NUMBER = 5
+COMMENT_ISSUE_NUMBER = 42
 
 
 class TestIssueState:
@@ -72,7 +72,7 @@ class TestIssue:
         )
 
         assert issue.id == 1
-        assert issue.number == 42
+        assert issue.number == ISSUE_NUMBER
         assert issue.title == "Test Issue"
         assert issue.body is None
         assert issue.state == IssueState.OPEN
@@ -137,7 +137,7 @@ class TestPullRequest:
         )
 
         assert pr.id == 1
-        assert pr.number == 5
+        assert pr.number == PR_NUMBER
         assert pr.title == "Test PR"
         assert pr.body is None
         assert pr.state == PRState.OPEN
@@ -306,7 +306,7 @@ class TestIssueComment:
         )
 
         assert comment.id == 1
-        assert comment.issue_number == 42
+        assert comment.issue_number == COMMENT_ISSUE_NUMBER
         assert comment.author == "testuser"
         assert comment.body == "Test comment"
         assert comment.created_at == now

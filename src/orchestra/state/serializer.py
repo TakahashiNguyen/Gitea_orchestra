@@ -12,12 +12,9 @@ import hashlib
 import hmac
 import json
 import re
-from typing import TYPE_CHECKING
 
 from src.config import settings
-
-if TYPE_CHECKING:
-    from src.orchestra.state.serialization import MinimalOrchestraState
+from src.orchestra.state.serialization import MinimalOrchestraState
 
 
 class StateSerializer:
@@ -136,9 +133,6 @@ class StateSerializer:
             # Parse JSON
             json_str = json_bytes.decode("utf-8")
             data = json.loads(json_str)
-
-            # Import here to avoid circular import
-            from src.orchestra.state.serialization import MinimalOrchestraState
 
             return MinimalOrchestraState(**data)
 

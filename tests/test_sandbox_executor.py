@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
+
+_DEFAULT_TIMEOUT = 300
 
 
 @pytest.fixture
@@ -92,7 +95,7 @@ class TestExecutorInit:
         with patch("src.orchestra.sandbox.executor.settings.SANDBOX_WORKSPACE", str(tmp_path)):
             ex = SandboxExecutor()
             assert ex.runsc_path == "/usr/local/bin/runsc"  # shutil.which mocked
-            assert ex.default_timeout == 300
+            assert ex.default_timeout == _DEFAULT_TIMEOUT
             assert ex.default_memory == "512M"
             assert ex.default_cpus == 1.0
 
@@ -118,8 +121,6 @@ class TestPathValidator:
         with pytest.raises(ValueError, match="escapes sandbox workspace"):
             path_validator.resolve_safe_path("/etc/passwd")
         # Windows absolute path check only relevant on Windows; sandbox runs Linux
-        import sys
-
         if sys.platform == "win32":
             with pytest.raises(ValueError, match="escapes sandbox workspace"):
                 path_validator.resolve_safe_path(r"C:\Windows\System32")

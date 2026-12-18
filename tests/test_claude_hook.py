@@ -35,7 +35,7 @@ class TestClaudeHook:
                 "/claude-webhook/simulate", content=body, headers=headers
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "ok"
         assert data["event_type"] == "issues"
@@ -170,13 +170,13 @@ class TestClaudeHook:
                 "/claude-webhook/simulate", content=body, headers=headers
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         assert response.json()["ai_response"] == "fix: the off-by-one"
         assert "Explain this bug" in mock_cli.await_args.args[0]
 
     @pytest.mark.asyncio
     async def test_simulate_cli_failure(
-        self, async_client, sample_issue_payload, webhook_headers
+        self, async_client: object, sample_issue_payload: dict, webhook_headers: object
     ) -> None:
         """CLI failures surface as 502, not 500."""
         headers = webhook_headers(sample_issue_payload)
@@ -192,11 +192,13 @@ class TestClaudeHook:
                 "/claude-webhook/simulate", content=body, headers=headers
             )
 
-        assert response.status_code == 502
+        assert response.status_code == HTTP_BAD_GATEWAY
         assert "Claude CLI failed" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_simulate_invalid_signature(self, async_client, sample_issue_payload) -> None:
+    async def test_simulate_invalid_signature(
+        self, async_client: object, sample_issue_payload: dict
+    ) -> None:
         """Unsigned or badly authenticated events are rejected before reaching the CLI."""
         headers = {
             "X-Gitea-Event": "issues",
@@ -212,14 +214,14 @@ class TestClaudeHook:
                 "/claude-webhook/simulate", content=body, headers=headers
             )
 
-        assert response.status_code == 401
+        assert response.status_code == HTTP_UNAUTHORIZED
         mock_cli.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_reachability_endpoint(self, async_client) -> None:
+    async def test_reachability_endpoint(self, async_client: object) -> None:
         """GET /test reports reachability and CLI presence without calling it."""
         response = await async_client.get("/claude-webhook/test")
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "ok"
         assert "claude_cli_available" in data

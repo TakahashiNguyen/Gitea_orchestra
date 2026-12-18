@@ -109,7 +109,6 @@ class WorkflowExecutor:
 
             # Complete
             await self._complete_workflow(state)
-            return True
 
         except Exception as e:
             logger.exception("Workflow execution failed", issue_id=self.issue_id, error=str(e))
@@ -118,9 +117,8 @@ class WorkflowExecutor:
             self.state_manager.update_state(self.issue_id, state)
             return False
 
-    async def _run_architect_phase(self, state: WorkflowState) -> bool:
-        """Run Architect phase."""
-        logger.info("Starting Architect phase", issue_id=self.issue_id)
+        else:
+            return True
 
         state.start_phase(AgentRole.ARCHITECT)
         self.state_manager.update_state(self.issue_id, state)
@@ -401,7 +399,8 @@ class WorkflowExecutor:
                 body=(
                     "✅ **Orchestra Workflow Complete**\n\n"
                     f"All phases passed for issue #{self.issue_id}.\n"
-                    "The feature branch is ready. Please create a PR from `develop` to `main` to merge."
+                    "The feature branch is ready. Please create a PR from `develop`\n"
+                    "to `main` to merge."
                 ),
             )
 

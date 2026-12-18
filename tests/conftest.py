@@ -14,6 +14,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+import src.config as config_module
+
 # Set test environment variables before any imports
 os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-anthropic-key-32-chars-long")
@@ -52,9 +54,10 @@ def _get_compose_port(service: str, container_port: int) -> int | None:
     # Output format: "0.0.0.0:32917"
     try:
         host_port = int(result.stdout.strip().split(":")[-1])
-        return host_port
     except (ValueError, IndexError):
         return None
+    else:
+        return host_port
 
 
 def _resolve_gitea_host() -> str:
@@ -288,10 +291,9 @@ def webhook_headers() -> callable:
 @pytest.fixture
 def webhook_headers_raw() -> callable:
     """Generate webhook headers with raw hex HMAC signature (no sha256= prefix)."""
-    from src.config import settings as app_settings
 
     def _headers(payload: dict) -> dict[str, str]:
-        secret = app_settings.GITEA_WEBHOOK_SECRET
+        secret = settings.GITEA_WEBHOOK_SECRET
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
@@ -340,7 +342,5 @@ def sandbox_workspace(tmp_path: Path) -> Path:
 def _override_sandbox_workspace(sandbox_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Override sandbox workspace setting for all tests."""
     monkeypatch.setenv("SANDBOX_WORKSPACE", str(sandbox_workspace))
-    # Re-import settings to pick up the new value
-    import src.config as config_module
 
     config_module.settings.SANDBOX_WORKSPACE = str(sandbox_workspace)

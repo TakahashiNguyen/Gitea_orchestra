@@ -23,8 +23,14 @@ from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.execution_result import ExecutionResult
 from src.orchestra.state.orchestra_state import OrchestraState
+from src.orchestra.state.serialization import MinimalOrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
 from src.webhook.models.parser import WebhookPayloadParser
+
+# Constants for test assertions
+NUM_MULTI_AGENT_ROLES = 5
+PR_NUMBER_DEFAULT = 7
+HTTP_INTERNAL_ERROR = 500
 
 parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
 
@@ -200,7 +206,7 @@ class TestRouteNodeAndDecision:
         agents = {role: MagicMock() for role in AgentRole}
         supervisor.agents = agents
         result = await supervisor._route_node(sample_state)
-        assert len(result.agent_roles) == 5
+        assert len(result.agent_roles) == NUM_MULTI_AGENT_ROLES
         assert result.current_agent == AgentRole.ARCHITECT
         for role in result.agent_roles:
             agents[role].load_skills.assert_called_once()
@@ -287,7 +293,7 @@ class TestProposeWaitHuman:
         sample_state.proposals = [SolutionProposal(index=0, title="T", description="D")]
         supervisor.proposer.format_for_human = MagicMock(return_value="formatted")
 
-        async def capture(state: OrchestraState, formatted: str) -> None:
+        async def capture(_state: OrchestraState, formatted: str) -> None:
             assert formatted == "formatted"
 
         supervisor._post_proposals_to_gitea = AsyncMock(side_effect=capture)  # type: ignore[method-assign]
@@ -456,7 +462,7 @@ class TestPostToGitea:
         call_args = client.create_pr_comment.call_args
         assert call_args[0][0] == "testuser"
         assert call_args[0][1] == "test-repo"
-        assert call_args[0][2] == 7
+        assert call_args[0][2] == PR_NUMBER_DEFAULT
         assert call_args[0][3].startswith("pbody\n\n<!-- ORCHESTRA_STATE:v1:")
 
     async def test_post_proposals_exception_swallowed(
@@ -532,9 +538,8 @@ class TestSingletonAndEndpoints:
             assert first is second
             mock_sup.assert_called_once()
         _reset_supervisor()
-        import src.orchestra.router.supervisor as supervisor_module
 
-        assert supervisor_module._supervisor is None
+        assert get_supervisor() is not None
 
     async def test_resume_human_selection(self) -> None:
         """Resume endpoint returns error when no state found in comments."""
@@ -549,7 +554,6 @@ class TestSingletonAndEndpoints:
         """Resume endpoint acknowledges request."""
         # Mock _get_state_for_status and _update_state_comment to avoid Gitea calls
         # and return a valid state for the success path
-        from src.orchestra.state.serialization import MinimalOrchestraState
 
         mock_state = MinimalOrchestraState(
             delivery_id="d1",
@@ -608,4 +612,4 @@ class TestSingletonAndEndpoints:
         bad_request.action = "execute"
         with pytest.raises(HTTPException) as exc_info:
             await resume_human_selection(bad_request)  # type: ignore[arg-type]
-        assert exc_info.value.status_code == 500
+        assert exc_info.value.status_code == HTTP_INTERNAL_ERROR

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from pydantic import BaseModel, Field
 
-from src.webhook.models.core.commit import Commit
-from src.webhook.models.core.repository import Repository
-from src.webhook.models.core.user import User
+if TYPE_CHECKING:
+    from src.webhook.models.core.commit import Commit
+    from src.webhook.models.core.repository import Repository
+    from src.webhook.models.core.user import User
 
 
 class WebhookPayload(BaseModel):

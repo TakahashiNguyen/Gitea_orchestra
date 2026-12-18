@@ -13,7 +13,13 @@ import hashlib
 import hmac
 import json
 import shutil
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import logging
+
+    from src.observability.logging import LoggingConfig
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from pydantic import ValidationError
@@ -25,6 +31,7 @@ from src.orchestra.models.claude_code import ClaudeSDKError, run_claude_cli
 from src.orchestra.state.new_models.slash_command import SlashCommand, parse_slash_command
 from src.orchestra.state.new_models.state_manager import StateManager
 from src.orchestra.state.new_models.workflow_state import WorkflowConfig, WorkflowStatus
+from src.orchestra.workflow_executor import WorkflowExecutor
 from src.webhook.models.parser import WebhookPayloadParser
 from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
 from src.webhook.models.payloads.issues_payload import IssuesPayload
@@ -45,6 +52,19 @@ claude_hook_router = APIRouter()
 # Service names
 _SERVICE_NAME_WEBHOOK: str = "gitea-orchestra"
 _SERVICE_NAME_CLAUDE_HOOK: str = "ai-orchestra-runner"
+
+
+@dataclass
+class WebhookContext:
+    """Context data for webhook processing."""
+
+    delivery_id: str
+    owner: str
+    repo: str
+    issue_number: int
+    comment_id: int
+    comment_author: str
+
 
 # Replace parse_webhook_payload calls
 parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
@@ -163,12 +183,7 @@ class WebhookHandler:
         event_type: str,
         _payload_dict: dict[str, Any],
         trigger_command: SlashCommand,
-        delivery_id: str,
-        owner: str,
-        repo: str,
-        issue_number: int,
-        comment_id: int,
-        comment_author: str,
+        context: WebhookContext,
     ) -> None:
         """Background task to process webhook event.
 
@@ -178,20 +193,15 @@ class WebhookHandler:
             event_type: Gitea event type.
             payload_dict: Raw webhook payload.
             trigger_command: Parsed slash command.
-            delivery_id: Gitea delivery ID.
-            owner: Repository owner.
-            repo: Repository name.
-            issue_number: Issue number.
-            comment_id: Comment ID.
-            comment_author: Comment author username.
+            context: Webhook processing context.
         """
         logger = LoggingConfig.get_logger(__name__)
 
         logger.info(
             "Starting background webhook processing",
-            delivery_id=delivery_id,
+            delivery_id=context.delivery_id,
             event_type=event_type,
-            issue_id=issue_number,
+            issue_id=context.issue_number,
             role=trigger_command.role.value,
             action=trigger_command.action,
         )
@@ -201,17 +211,20 @@ class WebhookHandler:
 
         # Check idempotency
         idempotency_key = WebhookHandler.generate_idempotency_key(
-            issue_number, comment_id, trigger_command.raw_command
+            context.issue_number, context.comment_id, trigger_command.raw_command
         )
-        if state_manager.check_idempotency(issue_number, idempotency_key):
-            logger.info("Duplicate request detected (idempotency), skipping", issue_id=issue_number)
+        if state_manager.check_idempotency(context.issue_number, idempotency_key):
+            logger.info(
+                "Duplicate request detected (idempotency), skipping",
+                issue_id=context.issue_number,
+            )
             return
 
         # Acquire file lock
-        lock = state_manager.acquire_lock(issue_number, trigger_command.role)
+        lock = state_manager.acquire_lock(context.issue_number, trigger_command.role)
         if lock is None:
             logger.warning(
-                "Could not acquire lock, another workflow running", issue_id=issue_number
+                "Could not acquire lock, another workflow running", issue_id=context.issue_number
             )
             # Could post comment here via MCP
             return
@@ -226,7 +239,7 @@ class WebhookHandler:
             )
 
             state = state_manager.init_workflow(
-                issue_id=issue_number,
+                issue_id=context.issue_number,
                 idempotency_key=idempotency_key,
                 config=config,
             )
@@ -234,86 +247,88 @@ class WebhookHandler:
             # Update state with repo info
             state.metadata.update(
                 {
-                    "owner": owner,
-                    "repo": repo,
-                    "delivery_id": delivery_id,
-                    "comment_id": comment_id,
-                    "comment_author": comment_author,
+                    "owner": context.owner,
+                    "repo": context.repo,
+                    "delivery_id": context.delivery_id,
+                    "comment_id": context.comment_id,
+                    "comment_author": context.comment_author,
                     "trigger_command": trigger_command.raw_command,
                 }
             )
 
             # Start the first phase based on trigger command
-            state_manager.update_state(issue_number, state)
+            state_manager.update_state(context.issue_number, state)
 
             # TODO: Execute the role workflow
             # This will be implemented in the workflow executor
-            logger.info("Workflow initialized, ready for role execution", issue_id=issue_number)
+            logger.info(
+                "Workflow initialized, ready for role execution",
+                issue_id=context.issue_number,
+            )
 
         except Exception as e:
             logger.exception(
                 "Background: Failed to process webhook event",
                 error=str(e),
-                delivery_id=delivery_id,
-                issue_id=issue_number,
+                delivery_id=context.delivery_id,
+                issue_id=context.issue_number,
             )
         finally:
             # Release lock
             state_manager.release_lock(lock)
-            logger.info("Lock released", delivery_id=delivery_id, issue_id=issue_number)
+            logger.info(
+                "Lock released",
+                delivery_id=context.delivery_id,
+                issue_id=context.issue_number,
+            )
 
     @staticmethod
     async def _process_approval_command(
         trigger_command: SlashCommand,
-        delivery_id: str,
-        owner: str,
-        repo: str,
-        issue_number: int,
-        comment_id: int,
-        comment_author: str,
+        context: WebhookContext,
     ) -> None:
         """Background task to handle approval/rejection commands.
 
         Args:
             trigger_command: Parsed slash command (approve/reject).
-            delivery_id: Gitea delivery ID.
-            owner: Repository owner.
-            repo: Repository name.
-            issue_number: Issue number.
-            comment_id: Comment ID.
-            comment_author: Comment author username.
+            context: Webhook processing context.
         """
         logger = LoggingConfig.get_logger(__name__)
 
         logger.info(
             "Processing approval command",
-            delivery_id=delivery_id,
-            issue_id=issue_number,
+            delivery_id=context.delivery_id,
+            issue_id=context.issue_number,
             role=trigger_command.role.value,
             action=trigger_command.action,
-            author=comment_author,
+            author=context.comment_author,
         )
 
         state_manager = StateManager()
 
         # Get current state
-        state = state_manager.get_state(issue_number)
+        state = state_manager.get_state(context.issue_number)
         if not state:
-            logger.error("No workflow state found for approval", issue_id=issue_number)
+            logger.error("No workflow state found for approval", issue_id=context.issue_number)
             return
 
         # Check if workflow is awaiting approval for this role
         if state.status != WorkflowStatus.AWAITING_APPROVAL:
             logger.warning(
-                "Workflow not awaiting approval", issue_id=issue_number, status=state.status.value
+                "Workflow not awaiting approval",
+                issue_id=context.issue_number,
+                status=state.status.value,
             )
             # Post comment via MCP
             async with GiteaMCPClient().connect() as mcp_client:
                 await mcp_client.comment_issue(
-                    owner=owner,
-                    repo=repo,
-                    number=issue_number,
-                    body=f"⚠️ Cannot {trigger_command.action}: workflow is not awaiting approval (status: {state.status.value})",
+                    owner=context.owner,
+                    repo=context.repo,
+                    number=context.issue_number,
+                    body=(
+                        f"⚠️ Cannot {trigger_command.action}: workflow is not awaiting "
+                        f"approval (status: {state.status.value})"
+                    ),
                 )
             return
 
@@ -326,58 +341,147 @@ class WebhookHandler:
             )
             async with GiteaMCPClient().connect() as mcp_client:
                 await mcp_client.comment_issue(
-                    owner=owner,
-                    repo=repo,
-                    number=issue_number,
-                    body=f"⚠️ Cannot {trigger_command.action}: workflow is awaiting approval for {current_role_str}, not {trigger_command.role.value}",
+                    owner=context.owner,
+                    repo=context.repo,
+                    number=context.issue_number,
+                    body=(
+                        f"⚠️ Cannot {trigger_command.action}: workflow is awaiting "
+                        f"approval for {current_role_str}, not {trigger_command.role.value}"
+                    ),
                 )
             return
 
         if trigger_command.action == "approve":
             # Grant approval and continue workflow
             state.complete_phase(trigger_command.role)
-            state_manager.update_state(issue_number, state)
+            state_manager.update_state(context.issue_number, state)
 
             async with GiteaMCPClient().connect() as mcp_client:
                 await mcp_client.comment_issue(
-                    owner=owner,
-                    repo=repo,
-                    number=issue_number,
-                    body=f"✅ **{trigger_command.role.value.capitalize()} phase approved**\n\nContinuing workflow...",
+                    owner=context.owner,
+                    repo=context.repo,
+                    number=context.issue_number,
+                    body=(
+                        f"✅ **{trigger_command.role.value.capitalize()} phase approved**\n\n"
+                        f"Continuing workflow..."
+                    ),
                 )
 
             # Resume workflow execution
-            from src.orchestra.workflow_executor import WorkflowExecutor
-
             async def resume() -> None:
                 await WorkflowExecutor.run_workflow(
-                    issue_number, owner, repo, trigger_command.role, "continue"
+                    context.issue_number,
+                    context.owner,
+                    context.repo,
+                    trigger_command.role,
+                    "continue",
                 )
 
-            asyncio.create_task(resume())
+            task = asyncio.create_task(resume())
+            _ = task  # Store reference to prevent task being garbage collected
 
         elif trigger_command.action == "reject":
             # Reject and fail workflow
             state.status = WorkflowStatus.FAILED
-            state.error = f"Phase {trigger_command.role.value} rejected by {comment_author}"
-            state_manager.update_state(issue_number, state)
+            state.error = f"Phase {trigger_command.role.value} rejected by {context.comment_author}"
+            state_manager.update_state(context.issue_number, state)
 
             async with GiteaMCPClient().connect() as mcp_client:
                 await mcp_client.comment_issue(
-                    owner=owner,
-                    repo=repo,
-                    number=issue_number,
-                    body=f"❌ **{trigger_command.role.value.capitalize()} phase rejected**\n\nWorkflow stopped. Reason: {trigger_command.args or 'No reason provided'}",
+                    owner=context.owner,
+                    repo=context.repo,
+                    number=context.issue_number,
+                    body=(
+                        f"❌ **{trigger_command.role.value.capitalize()} phase rejected**\n\n"
+                        f"Workflow stopped. Reason: {trigger_command.args or 'No reason provided'}"
+                    ),
                 )
 
 
 # ---- Webhook endpoints (prefix /webhook) ----
 
 
+def _extract_comment_author(comment: object) -> str:
+    """Extract author login from a comment object."""
+    comment_user = comment.user
+    if comment_user:
+        if isinstance(comment_user, dict):
+            return comment_user.get("login", "unknown")
+        return comment_user.login
+    return "unknown"
+
+
+def _extract_repo_info(payload: IssueCommentPayload) -> tuple[str, str, int | None]:
+    """Extract owner, repo, and issue number from payload."""
+    owner: str = ""
+    repo: str = ""
+    issue_number: int | None = None
+    if payload.repository:
+        repo_owner = payload.repository.owner
+        if repo_owner:
+            if isinstance(repo_owner, dict):
+                owner = repo_owner.get("login", "")
+            elif hasattr(repo_owner, "login"):
+                owner = repo_owner.login
+            else:
+                owner = str(repo_owner)
+        repo = payload.repository.name or ""
+    if payload.issue:
+        issue_number = payload.issue.number
+    return owner, repo, issue_number
+
+
+# Global actions that trigger approval handling
+_GLOBAL_ACTIONS: frozenset[str] = frozenset({"approve", "reject", "status", "cancel"})
+
+
+def _parse_and_validate_payload(
+    event_type: str, body: bytes, logger: logging.Logger
+) -> tuple[dict[str, Any], IssueCommentPayload] | None:
+    """Parse JSON payload and validate it is an IssueCommentPayload.
+
+    Returns (payload_dict, payload) on success, or None if parsing/validation failed
+    (an HTTPException is raised) or the payload type/action is wrong.
+    """
+    try:
+        payload_dict = json.loads(body.decode("utf-8"))
+    except json.JSONDecodeError as e:
+        logger.exception("Invalid JSON payload", error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid JSON payload",
+        ) from e
+
+    if not isinstance(payload_dict, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Payload must be an object, got {type(payload_dict).__name__}",
+        )
+
+    try:
+        payload = parse_webhook_payload(event_type, payload_dict)
+    except (ValidationError, TypeError) as e:
+        logger.exception("Payload validation failed", error=str(e), event_type=event_type)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid payload for event {event_type}",
+        ) from e
+
+    if not isinstance(payload, IssueCommentPayload):
+        logger.info("Payload is not IssueCommentPayload", payload_type=type(payload).__name__)
+        return None
+
+    if payload.action != "created":
+        logger.info("Ignoring non-created action", action=payload.action)
+        return None
+
+    return payload_dict, payload
+
+
 @webhook_router.post("", status_code=status.HTTP_200_OK)
 @webhook_router.post("/", status_code=status.HTTP_200_OK)
 async def handle_webhook(
-    request: Request,
+    _request: Request,
     background_tasks: BackgroundTasks,
     x_gitea_event: str | None = Header(None, alias="X-Gitea-Event"),
     x_gitea_delivery: str | None = Header(None, alias="X-Gitea-Delivery"),
@@ -410,68 +514,32 @@ async def handle_webhook(
         body_length=len(body),
     )
 
-    # Parse JSON payload
-    try:
-        payload_dict = json.loads(body.decode("utf-8"))
-    except json.JSONDecodeError as e:
-        logger.exception("Invalid JSON payload", error=str(e))
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid JSON payload",
-        ) from e
-
-    if not isinstance(payload_dict, dict):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Payload must be an object, got {type(payload_dict).__name__}",
-        )
-
     # Only process issue_comment events
     if event_type != "issue_comment":
         logger.info("Ignoring non-issue_comment event", event_type=event_type)
         return {"status": "ignored", "reason": "not_issue_comment"}
 
-    # Validate payload
-    try:
-        payload = parse_webhook_payload(event_type, payload_dict)
-    except (ValidationError, TypeError) as e:
-        logger.exception("Payload validation failed", error=str(e), event_type=event_type)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid payload for event {event_type}",
-        ) from e
-
-    if not isinstance(payload, IssueCommentPayload):
-        logger.info("Payload is not IssueCommentPayload", payload_type=type(payload).__name__)
+    # Parse and validate payload
+    parsed = _parse_and_validate_payload(event_type, body, logger)
+    if parsed is None:
+        # Log already done inside _parse_and_validate_payload for non-created / wrong type
         return {"status": "ignored", "reason": "not_issue_comment_payload"}
 
-    # Only process 'created' action
-    if payload.action != "created":
-        logger.info("Ignoring non-created action", action=payload.action)
-        return {"status": "ignored", "reason": "not_created_action"}
+    payload_dict, payload = parsed
 
     # Extract comment info
     comment = payload.comment
     comment_body = comment.body or ""
     comment_id = comment.id
-    comment_user = comment.user
-    if comment_user:
-        if isinstance(comment_user, dict):
-            comment_author = comment_user.get("login", "unknown")
-        else:
-            comment_author = comment_user.login
-    else:
-        comment_author = "unknown"
+    comment_author = _extract_comment_author(comment)
 
-    # Check whitelist
-    if not WebhookHandler.is_allowed_user(comment_author):
-        logger.info("User not in whitelist, ignoring", user=comment_author)
-        return {"status": "ignored", "reason": "user_not_allowed"}
-
-    # Anti-loop: skip bot users
-    if WebhookHandler.is_bot_user(comment_author):
-        logger.info("Ignoring event from bot user", user=comment_author)
-        return {"status": "ignored", "reason": "bot_user"}
+    # Check whitelist and anti-loop
+    is_allowed = WebhookHandler.is_allowed_user(comment_author)
+    is_bot = WebhookHandler.is_bot_user(comment_author)
+    if not is_allowed or is_bot:
+        reason = "bot_user" if is_bot else "user_not_allowed"
+        logger.info("User not allowed or is bot, ignoring", user=comment_author, reason=reason)
+        return {"status": "ignored", "reason": reason}
 
     # Parse slash command
     trigger_command = parse_slash_command(comment_body)
@@ -480,66 +548,14 @@ async def handle_webhook(
         return {"status": "ignored", "reason": "no_valid_command"}
 
     # Extract repo info
-    owner: str = ""
-    repo: str = ""
-    issue_number: int | None = None
-
-    if payload.repository:
-        repo_owner = payload.repository.owner
-        if repo_owner:
-            if isinstance(repo_owner, dict):
-                owner = repo_owner.get("login", "")
-            elif hasattr(repo_owner, "login"):
-                owner = repo_owner.login
-            else:
-                owner = str(repo_owner)
-        repo = payload.repository.name or ""
-
-    if payload.issue:
-        issue_number = payload.issue.number
+    owner, repo, issue_number = _extract_repo_info(payload)
 
     if not owner or not repo or issue_number is None:
         logger.warning("Missing repo/issue info in payload")
         return {"status": "error", "reason": "missing_repo_info"}
 
-    # Handle global approval/rejection commands
-    global_actions = {"approve", "reject", "status", "cancel"}
-    if trigger_command.action in global_actions:
-        # Queue approval handling instead of normal workflow
-        background_tasks.add_task(
-            WebhookHandler._process_approval_command,
-            trigger_command=trigger_command,
-            delivery_id=delivery_id,
-            owner=owner,
-            repo=repo,
-            issue_number=issue_number,
-            comment_id=comment_id,
-            comment_author=comment_author,
-        )
-        logger.info(
-            "Approval command queued", delivery_id=delivery_id, action=trigger_command.action
-        )
-        return {
-            "status": "accepted",
-            "event_type": event_type,
-            "delivery_id": delivery_id,
-            "trigger": trigger_command.raw_command,
-        }
-
-    logger.info(
-        "Valid slash command received",
-        issue_id=issue_number,
-        role=trigger_command.role.value,
-        action=trigger_command.action,
-        author=comment_author,
-    )
-
-    # Queue background processing - returns 200 immediately
-    background_tasks.add_task(
-        WebhookHandler._process_webhook_background,
-        event_type=event_type,
-        _payload_dict=payload_dict,
-        trigger_command=trigger_command,
+    # Build shared context
+    context = WebhookContext(
         delivery_id=delivery_id,
         owner=owner,
         repo=repo,
@@ -547,8 +563,43 @@ async def handle_webhook(
         comment_id=comment_id,
         comment_author=comment_author,
     )
-    logger.info("Webhook queued for background processing", delivery_id=delivery_id)
 
+    # Handle global approval/rejection commands
+    if trigger_command.action in _GLOBAL_ACTIONS:
+        # Queue approval handling instead of normal workflow
+        background_tasks.add_task(
+            WebhookHandler._process_approval_command,
+            trigger_command=trigger_command,
+            context=context,
+        )
+        logger.info(
+            "Approval command queued", delivery_id=delivery_id, action=trigger_command.action
+        )
+    else:
+        logger.info(
+            "Valid slash command received",
+            issue_id=issue_number,
+            role=trigger_command.role.value,
+            action=trigger_command.action,
+            author=comment_author,
+        )
+        # Queue background processing - returns 200 immediately
+        background_tasks.add_task(
+            WebhookHandler._process_webhook_background,
+            event_type=event_type,
+            _payload_dict=payload_dict,
+            trigger_command=trigger_command,
+            context=context,
+        )
+        logger.info("Webhook queued for background processing", delivery_id=delivery_id)
+
+    return _accepted_response(event_type, delivery_id, trigger_command)
+
+
+def _accepted_response(
+    event_type: str, delivery_id: str, trigger_command: SlashCommand
+) -> dict[str, str | bool | None]:
+    """Build an accepted status response dict."""
     return {
         "status": "accepted",
         "event_type": event_type,

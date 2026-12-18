@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from src.webhook.models.core.commit import Commit
-from src.webhook.models.core.user import User
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.webhook.models.core.commit import Commit
+    from src.webhook.models.core.user import User
+
 from src.webhook.models.core.webhook_payload import WebhookPayload
 
 

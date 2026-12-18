@@ -5,6 +5,8 @@ from __future__ import annotations
 from src.orchestra.state.serialization import MinimalOrchestraState
 from src.orchestra.state.serializer import StateSerializer
 
+_EXPECTED_PROPOSAL_COUNT = 2
+
 
 class TestMinimalOrchestraState:
     """Test MinimalOrchestraState model."""
@@ -24,7 +26,7 @@ class TestMinimalOrchestraState:
         )
         assert state.delivery_id == "test-123"
         assert state.event_type == "issue_comment"
-        assert len(state.proposals) == 2
+        assert len(state.proposals) == _EXPECTED_PROPOSAL_COUNT
 
     def test_encode_decode_roundtrip(self) -> None:
         """Test encode/decode roundtrip preserves data."""

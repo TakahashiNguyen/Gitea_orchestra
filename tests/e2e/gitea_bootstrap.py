@@ -34,6 +34,8 @@ ADMIN_EMAIL: Final[str] = os.getenv("GITEA_ADMIN_EMAIL", "admin@example.com")
 DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
 TOKEN_NAME: Final[str] = os.getenv("GITEA_TOKEN_NAME", "ai-orchestra-runner")
 
+_HTTP_BAD_REQUEST = 400
+
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 
@@ -60,9 +62,10 @@ def _get_compose_port(service: str, container_port: int) -> int | None:
     # Output format: "0.0.0.0:32917"
     try:
         host_port = int(result.stdout.strip().split(":")[-1])
-        return host_port
     except (ValueError, IndexError):
         return None
+    else:
+        return host_port
 
 
 def _resolve_gitea_url() -> str:
@@ -134,7 +137,7 @@ async def _create_access_token(api: APIRequestContext) -> str:
         headers={"Authorization": _basic_auth_header()},
         data={"name": TOKEN_NAME, "scopes": ["all"]},
     )
-    if resp.status >= 400:
+    if resp.status >= _HTTP_BAD_REQUEST:
         raise GiteaBootstrapError(resp.status, await resp.text())
     token_payload = await resp.json()
     token_sha1 = token_payload.get("sha1", "")
@@ -154,7 +157,7 @@ async def _create_demo_repo(api: APIRequestContext) -> None:
         headers={"Authorization": _basic_auth_header()},
         data={"name": DEMO_REPO, "auto_init": True},
     )
-    if resp.status >= 400:
+    if resp.status >= _HTTP_BAD_REQUEST:
         raise GiteaBootstrapError(resp.status, await resp.text())
     print(f"Demo repository '{DEMO_REPO}' created successfully")
 
