@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from src.orchestra.router.supervisor import MultiAgentSupervisor
     from src.orchestra.state.serialization import MinimalOrchestraState
-    from src.webhook.models import AnyPayload
+    from src.webhook.models.types import AnyPayload
 
 from src.observability.logging import get_logger
 from src.orchestra.state.serializer import StateSerializer
@@ -230,7 +230,7 @@ async def process_webhook_event(
         delivery_id: Unique delivery identifier for tracking.
     """
     # Import here to avoid circular import
-    from src.orchestra.router import get_supervisor  # noqa: PLC0415  # circular import avoidance
+    from src.orchestra.router.supervisor import get_supervisor  # noqa: PLC0415  # circular import avoidance
     from src.orchestra.state.orchestra_state import OrchestraState  # noqa: PLC0415  # circular import avoidance
 
     supervisor = get_supervisor()

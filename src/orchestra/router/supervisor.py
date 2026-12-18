@@ -26,17 +26,16 @@ from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.serialization import MinimalOrchestraState
 from src.orchestra.state.thinking_log_entry import ThinkingLogEntry
 from src.skills.loader import SkillLoader
-from src.webhook.models import (
-    AnyPayload,
-    IssueCommentPayload,
-    IssuesPayload,
-    PullRequestCommentPayload,
-    PullRequestPayload,
-)
-from src.webhook.models.core.user import User
+from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
+from src.webhook.models.payloads.issues_payload import IssuesPayload
+from src.webhook.models.payloads.pull_request_comment_payload import PullRequestCommentPayload
+from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
 
 if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph as CompiledGraph
+
+    from src.webhook.models.core.user import User
+    from src.webhook.models.types import AnyPayload
 
 logger = get_logger(__name__)
 

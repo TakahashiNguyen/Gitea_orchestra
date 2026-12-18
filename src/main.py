@@ -22,7 +22,7 @@ from src.config import settings
 from src.observability.logging import LoggingConfig
 from src.observability.metrics import MetricsConfig
 from src.observability.tracing import TracingConfig
-from src.orchestra.router import router
+from src.orchestra.router.endpoints import router
 from src.webhook.webhook import claude_hook_router, webhook_router
 
 if TYPE_CHECKING:

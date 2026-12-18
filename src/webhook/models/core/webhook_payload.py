@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from src.webhook.models.core import Commit, Repository, User
+from src.webhook.models.core.commit import Commit
+from src.webhook.models.core.repository import Repository
+from src.webhook.models.core.user import User
 
 
 class WebhookPayload(BaseModel):

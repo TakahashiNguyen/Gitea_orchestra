@@ -7,17 +7,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-import src.orchestra.router as router_module
-from src.orchestra.router import (
-    MultiAgentSupervisor,
+from src.orchestra.router.endpoints import (
     StatusResponse,
-    _reset_supervisor,
-    get_supervisor,
     get_status,
     health_check,
     resume_human_selection,
 )
-from src.orchestra.router import HumanSelectionRequest
+from src.orchestra.router.models import HumanSelectionRequest
+from src.orchestra.router.supervisor import (
+    MultiAgentSupervisor,
+    _reset_supervisor,
+    get_supervisor,
+)
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.execution_result import ExecutionResult
@@ -559,7 +560,7 @@ class TestSingletonAndEndpoints:
         )
 
         with (
-            patch("src.orchestra.router.get_supervisor") as mock_get_sup,
+            patch("src.orchestra.router.supervisor.get_supervisor") as mock_get_sup,
             patch(
                 "src.orchestra.router.endpoints._get_state_for_status",
                 return_value=mock_state.to_orchestra_state(),
