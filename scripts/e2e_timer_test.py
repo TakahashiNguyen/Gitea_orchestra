@@ -336,18 +336,24 @@ This is a test of the AI Orchestra pipeline."""
         raise TimeoutError
 
     async def _verify_files(self) -> None:
-        """Verify timer application files exist and have correct content on the PR branch."""
+        """Verify timer application files exist and have reasonable content on the PR branch.
+
+        Note: Exact class/function names vary by LLM proposal. We verify
+        structural markers and minimum sizes to ensure files aren't stubs.
+        """
         required_files = {
-            "index.html": ["Timer", "timer-container", "timer-display", "Start", "Pause", "Reset"],
-            "script.js": [
-                "startTimer",
-                "pauseTimer",
-                "resetTimer",
-                "formatTime",
-                "localStorage",
-                "elapsedTime",
-            ],
-            "style.css": ["timer-container", "timer-display", "controls", ".btn"],
+            "index.html": {
+                "min_size": 500,
+                "required": ["Start", "Pause", "Reset", "script.js"],
+            },
+            "script.js": {
+                "min_size": 500,
+                "required": ["function main", "localStorage", "main()"],
+            },
+            "style.css": {
+                "min_size": 500,
+                "required": ["--primary", "btn"],  # CSS custom prop + button class
+            },
         }
 
         # Find the latest PR from orchestra (head ref starts with "ai-orchestra/")
@@ -365,16 +371,29 @@ This is a test of the AI Orchestra pipeline."""
         pr_ref = orchestra_pr["head"]["ref"]
         logger.info(f"Verifying files on PR branch: {pr_ref}")
 
-        for file_path, required_strings in required_files.items():
+        for file_path, spec in required_files.items():
             try:
                 content = await self.gitea.get_file_content(file_path, ref=pr_ref)
-                logger.info(f"✓ {file_path} exists ({len(content)} bytes)")
+                size = len(content)
+                logger.info(f"✓ {file_path} exists ({size} bytes)")
 
-                missing = [s for s in required_strings if s not in content]
+                if size < spec["min_size"]:
+                    msg = (
+                        f"{file_path} too small ({size} < {spec['min_size']} bytes) — likely a stub"
+                    )
+                    logger.error(msg)
+                    raise AssertionError(msg)
+
+                # LLM output can inject arbitrary whitespace inside tokens,
+                # so match against whitespace-stripped content.
+                normalized = "".join(content.split())
+                missing = [s for s in spec["required"] if "".join(s.split()) not in normalized]
                 if missing:
-                    logger.warning(f"  Missing expected content in {file_path}: {missing}")
-                else:
-                    logger.info(f"  ✓ All required content found in {file_path}")
+                    msg = f"Missing expected content in {file_path}: {missing}"
+                    logger.error(msg)
+                    raise AssertionError(msg)
+
+                logger.info(f"  ✓ All required content found in {file_path}")
 
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 404:  # noqa: PLR2004  # Gitea returns 404 for missing file
