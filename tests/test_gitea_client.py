@@ -1,17 +1,26 @@
 """Tests for Gitea client facade."""
 
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
 
+from src.gitea_client.base import GiteaBaseClient
 from src.gitea_client.client import GiteaClient
 from src.gitea_client.errors import GiteaAPIError
 from src.gitea_client.params.issues_list import ListIssuesParams
 from src.gitea_client.params.prs_list import ListPRsParams
 
+TWO = 2
 
-def _patch_request(subclient, status_code=200, json_data=None, raise_status_error=False):
+
+def _patch_request(
+    subclient: GiteaBaseClient,
+    status_code: int = 200,
+    json_data: dict[str, Any] | list[dict[str, Any]] | None = None,
+    raise_status_error: bool = False,
+) -> patch:
     """Patch the httpx request on a subclient and return the mock."""
     mock_response = MagicMock()
     mock_response.status_code = status_code
@@ -28,17 +37,17 @@ class TestGiteaClient:
     """Tests for GiteaClient facade."""
 
     @pytest.fixture
-    def client(self):
+    def client(self) -> GiteaClient:
         """Create a GiteaClient instance."""
         return GiteaClient(base_url="http://localhost:3000", token="test-token")
 
-    def test_client_initialization(self, client):
+    def test_client_initialization(self, client: GiteaClient) -> None:
         """Test client initialization propagates settings to subclients."""
         assert client.issues.base_url == "http://localhost:3000"
         assert client.issues.token == "test-token"
 
     @pytest.mark.asyncio
-    async def test_create_issue_comment_success(self, client):
+    async def test_create_issue_comment_success(self, client: GiteaClient) -> None:
         """Test posting a comment successfully."""
         async with client:
             with _patch_request(
@@ -50,7 +59,7 @@ class TestGiteaClient:
                 assert result["body"] == "Test comment"
 
     @pytest.mark.asyncio
-    async def test_create_issue_comment_failure(self, client):
+    async def test_create_issue_comment_failure(self, client: GiteaClient) -> None:
         """Test posting a comment with failure."""
         async with client:
             with _patch_request(client.issues, status_code=404, raise_status_error=True):
@@ -60,7 +69,7 @@ class TestGiteaClient:
                 assert "Gitea API error: 404" in str(exc_info.value)
 
     @pytest.mark.asyncio
-    async def test_get_repo_success(self, client):
+    async def test_get_repo_success(self, client: GiteaClient) -> None:
         """Test getting repository successfully."""
         async with client:
             with _patch_request(
@@ -74,7 +83,7 @@ class TestGiteaClient:
                 assert result["name"] == "test-repo"
 
     @pytest.mark.asyncio
-    async def test_get_repo_not_found(self, client):
+    async def test_get_repo_not_found(self, client: GiteaClient) -> None:
         """Test getting repository not found."""
         async with client:
             with _patch_request(client.files, status_code=404, raise_status_error=True):
@@ -84,7 +93,7 @@ class TestGiteaClient:
                 assert "Gitea API error: 404" in str(exc_info.value)
 
     @pytest.mark.asyncio
-    async def test_get_issue_success(self, client):
+    async def test_get_issue_success(self, client: GiteaClient) -> None:
         """Test getting issue successfully."""
         async with client:
             with _patch_request(
@@ -98,7 +107,7 @@ class TestGiteaClient:
                 assert result["title"] == "Test Issue"
 
     @pytest.mark.asyncio
-    async def test_list_issues_success(self, client):
+    async def test_list_issues_success(self, client: GiteaClient) -> None:
         """Test listing issues successfully."""
         async with client:
             with _patch_request(
@@ -112,11 +121,11 @@ class TestGiteaClient:
                 params = ListIssuesParams(owner="owner", repo="repo", state="open")
                 result = await client.issues.list_issues(params)
 
-                assert len(result) == 2
+                assert len(result) == TWO
                 assert result[0]["title"] == "Issue 1"
 
     @pytest.mark.asyncio
-    async def test_get_pr_success(self, client):
+    async def test_get_pr_success(self, client: GiteaClient) -> None:
         """Test getting pull request successfully."""
         async with client:
             with _patch_request(
@@ -130,7 +139,7 @@ class TestGiteaClient:
                 assert result["title"] == "Test PR"
 
     @pytest.mark.asyncio
-    async def test_list_prs_success(self, client):
+    async def test_list_prs_success(self, client: GiteaClient) -> None:
         """Test listing pull requests successfully."""
         async with client:
             with _patch_request(
@@ -144,11 +153,11 @@ class TestGiteaClient:
                 params = ListPRsParams(owner="owner", repo="repo", state="open")
                 result = await client.pulls.list_prs(params)
 
-                assert len(result) == 2
+                assert len(result) == TWO
                 assert result[0]["title"] == "PR 1"
 
     @pytest.mark.asyncio
-    async def test_client_context_manager(self):
+    async def test_client_context_manager(self) -> None:
         """Test client works as async context manager."""
         client = GiteaClient(base_url="http://localhost:3000", token="test-token")
 
@@ -161,7 +170,7 @@ class TestGiteaClient:
         assert client.files._client.is_closed
 
     @pytest.mark.asyncio
-    async def test_client_without_context_manager_raises(self, client):
+    async def test_client_without_context_manager_raises(self, client: GiteaClient) -> None:
         """Test that using client without context manager raises error."""
         with pytest.raises(RuntimeError, match="Client not initialized"):
             _ = client.issues.client

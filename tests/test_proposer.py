@@ -12,22 +12,26 @@ from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
 from src.orchestra.state.trigger_type import TriggerType
 from src.webhook.models.core.issue import Issue
-from src.webhook.models.payloads.issues_payload import IssuesPayload
 from src.webhook.models.core.repository import Repository
 from src.webhook.models.core.user import User
+from src.webhook.models.payloads.issues_payload import IssuesPayload
+
+PROPOSER_TEMPERATURE = 0.4
+FALLBACK_CONFIDENCE = 0.6
+EXPECTED_PROPOSAL_COUNT = 2
 
 
 class TestSolutionProposer:
     """Tests for SolutionProposer."""
 
     @pytest.fixture
-    def proposer(self):
+    def proposer(self) -> SolutionProposer:
         """Create a SolutionProposer instance."""
         # Explicitly set model to avoid depending on env
         return SolutionProposer(model="claude-sonnet-5-5")
 
     @pytest.fixture
-    def sample_state(self):
+    def sample_state(self) -> OrchestraState:
         """Create a sample OrchestraState."""
         # Create minimal payload with all required fields
         now = datetime.now()
@@ -114,15 +118,17 @@ class TestSolutionProposer:
 
         return state
 
-    def test_proposer_initialization(self, proposer):
+    def test_proposer_initialization(self, proposer: SolutionProposer) -> None:
         """Test SolutionProposer initialization."""
         assert proposer is not None
         # Code default is "claude-sonnet-5-5"; local .env overrides to "auto"
         assert proposer.model_name == "claude-sonnet-5-5"
-        assert proposer.temperature == 0.4
+        assert proposer.temperature == PROPOSER_TEMPERATURE
 
     @pytest.mark.asyncio
-    async def test_generate_proposals(self, proposer, sample_state):
+    async def test_generate_proposals(
+        self, proposer: SolutionProposer, sample_state: OrchestraState
+    ) -> None:
         """Test generating proposals from agent outputs."""
         with patch.object(proposer, "_generate_with_llm", new_callable=AsyncMock) as mock_llm:
             mock_llm.return_value = [
@@ -156,12 +162,14 @@ class TestSolutionProposer:
 
             proposals = await proposer.generate_proposals(sample_state)
 
-            assert len(proposals) == 2
+            assert len(proposals) == EXPECTED_PROPOSAL_COUNT
             assert all(isinstance(p, SolutionProposal) for p in proposals)
             assert proposals[0].title == "Microservices with FastAPI"
 
     @pytest.mark.asyncio
-    async def test_generate_proposals_llm_failure(self, proposer, sample_state):
+    async def test_generate_proposals_llm_failure(
+        self, proposer: SolutionProposer, sample_state: OrchestraState
+    ) -> None:
         """Test generating proposals when LLM fails - falls back to conservative proposal."""
         # Patch the internal _generate_with_llm method to raise an exception
         with patch.object(proposer, "_generate_with_llm", new_callable=AsyncMock) as mock_llm:
@@ -174,7 +182,7 @@ class TestSolutionProposer:
             assert all(isinstance(p, SolutionProposal) for p in proposals)
             assert proposals[0].title == "Conservative Implementation"
 
-    def test_format_for_human(self, proposer):
+    def test_format_for_human(self, proposer: SolutionProposer) -> None:
         """Test formatting proposals for human review."""
         proposals = [
             SolutionProposal(
@@ -203,7 +211,7 @@ class TestSolutionProposer:
         assert "src/" in formatted
         assert "/choose" in formatted
 
-    def test_format_for_human_multiple(self, proposer):
+    def test_format_for_human_multiple(self, proposer: SolutionProposer) -> None:
         """Test formatting multiple proposals."""
         proposals = [
             SolutionProposal(
@@ -241,18 +249,22 @@ class TestSolutionProposer:
         assert "Small" in formatted  # Capitalized in output
         assert "Large" in formatted  # Capitalized in output
 
-    def test_create_fallback_proposal(self, proposer, sample_state):
+    def test_create_fallback_proposal(
+        self, proposer: SolutionProposer, sample_state: OrchestraState
+    ) -> None:
         """Test fallback proposal creation."""
         fallback = proposer._create_fallback_proposal(sample_state)
 
         assert isinstance(fallback, SolutionProposal)
         assert fallback.title == "Conservative Implementation"
-        assert fallback.confidence == 0.6
+        assert fallback.confidence == FALLBACK_CONFIDENCE
         assert len(fallback.pros) > 0
         assert len(fallback.cons) > 0
         assert len(fallback.risks) > 0
 
-    def test_create_alternative_proposals(self, proposer, sample_state):
+    def test_create_alternative_proposals(
+        self, proposer: SolutionProposer, sample_state: OrchestraState
+    ) -> None:
         """Test alternative proposal creation."""
         existing = [
             SolutionProposal(

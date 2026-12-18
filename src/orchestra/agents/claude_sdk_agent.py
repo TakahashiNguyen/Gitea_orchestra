@@ -11,6 +11,7 @@ import contextlib
 import json
 import os
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -38,26 +39,35 @@ class ClaudeSDKAgent:
         repo: Repository name.
     """
 
-    def __init__(
-        self,
-        role: AgentRole,
-        issue_id: int,
-        mcp_client: GiteaMCPClient,
-        working_dir: Path,
-        mode: Literal["propose", "apply"] = "propose",
-        owner: str = "",
-        repo: str = "",
-    ) -> None:
-        self.role = role
-        self.issue_id = issue_id
-        self.mcp_client = mcp_client
-        self.working_dir = working_dir
-        self.mode = mode
-        self.owner = owner
-        self.repo = repo
+    @dataclass(frozen=True)
+    class Config:
+        """Configuration for ClaudeSDKAgent initialization."""
+
+        role: AgentRole
+        issue_id: int
+        mcp_client: GiteaMCPClient
+        working_dir: Path
+        mode: Literal["propose", "apply"] = "propose"
+        owner: str = ""
+        repo: str = ""
+
+    def __init__(self, config: Config) -> None:
+        """Initialize the agent with configuration.
+
+        Args:
+            config: Agent configuration containing role, issue_id, mcp_client,
+                working_dir, mode, owner, and repo.
+        """
+        self.role = config.role
+        self.issue_id = config.issue_id
+        self.mcp_client = config.mcp_client
+        self.working_dir = config.working_dir
+        self.mode = config.mode
+        self.owner = config.owner
+        self.repo = config.repo
 
         # Filter MCP tools for this role and mode
-        self.mcp_client.filter_tools_for_role(role.value, mode)
+        self.mcp_client.filter_tools_for_role(config.role.value, config.mode)
 
         # Load system prompt
         self.system_prompt = self._load_system_prompt()
@@ -314,9 +324,9 @@ Post security review on PR via MCP.
         finally:
             # Cleanup temp files
             with contextlib.suppress(OSError):
-                os.unlink(system_prompt_file)
+                Path(system_prompt_file).unlink()
             with contextlib.suppress(OSError):
-                os.unlink(mcp_config_file)
+                Path(mcp_config_file).unlink()
 
     def _generate_mcp_config(self) -> dict[str, Any]:
         """Generate MCP config for Claude CLI with allowed tools for this role/mode.

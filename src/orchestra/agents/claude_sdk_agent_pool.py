@@ -29,6 +29,13 @@ class ClaudeSDKAgentPool:
     """
 
     def __init__(self, issue_id: int, mcp_client: GiteaMCPClient, sandbox_base: Path) -> None:
+        """Initialize the agent pool.
+
+        Args:
+            issue_id: The issue ID being worked on.
+            mcp_client: Gitea MCP client for tool access.
+            sandbox_base: Base sandbox directory.
+        """
         self.issue_id = issue_id
         self.mcp_client = mcp_client
         self.sandbox_base = sandbox_base
@@ -54,4 +61,14 @@ class ClaudeSDKAgentPool:
             Configured ClaudeSDKAgent instance.
         """
         wd = working_dir or self.sandbox_base / "workspace"
-        return ClaudeSDKAgent(role, self.issue_id, self.mcp_client, wd, mode, owner, repo)
+        return ClaudeSDKAgent(
+            ClaudeSDKAgent.Config(
+                role=role,
+                issue_id=self.issue_id,
+                mcp_client=self.mcp_client,
+                working_dir=wd,
+                mode=mode,
+                owner=owner,
+                repo=repo,
+            )
+        )

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import ClassVar
 
 from src.orchestra.state.new_models.workflow_state import AgentRole
 
@@ -52,8 +53,8 @@ class SlashCommandParser:
         re.IGNORECASE,
     )
 
-    VALID_ROLES = {r.value for r in AgentRole}
-    VALID_ACTIONS = {
+    VALID_ROLES: ClassVar[set[str]] = {r.value for r in AgentRole}
+    VALID_ACTIONS: ClassVar[dict[AgentRole | str, set[str]]] = {
         AgentRole.ARCHITECT: {"analyze", "propose", "revise"},
         AgentRole.CODER: {"implement", "plan", "fix"},
         AgentRole.REVIEWER: {"review", "approve", "request-changes"},

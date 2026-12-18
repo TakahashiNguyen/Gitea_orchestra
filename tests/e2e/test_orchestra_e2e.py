@@ -1,4 +1,4 @@
-"""End-to-end test for AI Orchestra full flow: issue comment -> orchestra -> PR creation -> response.
+"""End-to-end test for AI Orchestra: issue comment -> orchestra -> PR -> response.
 
 This test:
 1. Starts docker compose services (Gitea + AI Orchestra Runner)
@@ -38,6 +38,7 @@ class PortResolutionError(E2EError):
     """Failed to resolve port from docker compose."""
 
     def __init__(self, service: str, project_name: str, stdout: str, stderr: str) -> None:
+        """Initialize with the service name, compose project and command output."""
         super().__init__(
             f"Failed to resolve {service} port from docker compose project "
             f"'{project_name}': stdout={stdout}, stderr={stderr}"
@@ -48,6 +49,7 @@ class WebhookRegistrationError(E2EError):
     """Failed to register webhook."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to register webhook: {status} - {body}")
 
 
@@ -55,6 +57,7 @@ class IssueCreationError(E2EError):
     """Failed to create issue."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to create issue: {status} - {body}")
 
 
@@ -404,10 +407,6 @@ async def _trigger_webhook_delivery(
     This is a workaround for CI where Gitea's queue workers may not
     process webhooks in time. Uses Gitea's webhook test delivery API.
     """
-    import base64
-    import hmac
-    import hashlib
-
     # Get webhook ID
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/hooks")
     if resp.status >= 400:

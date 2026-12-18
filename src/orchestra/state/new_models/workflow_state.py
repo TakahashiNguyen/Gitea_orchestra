@@ -281,7 +281,8 @@ class HistoryEvent(BaseModel):
     """Immutable event log entry."""
 
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    event_type: str  # "phase_start", "phase_complete", "approval_requested", "approval_granted", "error", "cleanup"
+    event_type: str
+    # phase_start, phase_complete, approval_requested, approval_granted, error, cleanup
     role: AgentRole | None = None
     message: str
     metadata: dict[str, Any] = Field(default_factory=dict)

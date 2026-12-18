@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import time
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from src.observability.logging import LoggingConfig
 from src.orchestra.state.new_models.workflow_state import (
     AgentRole,
     HistoryEvent,
+    ProposalType,
     WorkflowConfig,
     WorkflowState,
     WorkflowStatus,
@@ -35,6 +37,13 @@ class FileLock:
     """File-based lock for inter-process synchronization."""
 
     def __init__(self, lock_path: Path, timeout: float = 30.0, poll_interval: float = 0.1) -> None:
+        """Initialize the file lock.
+
+        Args:
+            lock_path: Path to the lock file.
+            timeout: Maximum time to wait for lock acquisition.
+            poll_interval: Interval between lock acquisition attempts.
+        """
         self.lock_path = lock_path
         self.timeout = timeout
         self.poll_interval = poll_interval
@@ -46,16 +55,17 @@ class FileLock:
         start_time = time.time()
         while time.time() - start_time < self.timeout:
             try:
-                self._lock_file = open(self.lock_path, "w")
+                self._lock_file = self.lock_path.open("w")
                 fcntl.flock(self._lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 self._lock_file.write(str(os.getpid()))
                 self._lock_file.flush()
-                return True
             except OSError:
                 if self._lock_file:
                     self._lock_file.close()
                     self._lock_file = None
                 time.sleep(self.poll_interval)
+            else:
+                return True
         return False
 
     def release(self) -> None:
@@ -68,8 +78,10 @@ class FileLock:
             self.lock_path.unlink(missing_ok=True)
 
     def __enter__(self) -> FileLock:
+        """Enter the lock context."""
         if not self.acquire():
-            raise TimeoutError(f"Could not acquire lock {self.lock_path} within {self.timeout}s")
+            msg = f"Could not acquire lock {self.lock_path} within {self.timeout}s"
+            raise TimeoutError(msg)
         return self
 
     def __exit__(
@@ -78,6 +90,7 @@ class FileLock:
         exc_val: BaseException | None,
         exc_tb: object | None,
     ) -> None:
+        """Exit the lock context."""
         self.release()
 
 
@@ -96,6 +109,11 @@ class StateManager:
     """Manages file-based workflow state persistence."""
 
     def __init__(self, base_path: str | None = None) -> None:
+        """Initialize the state manager.
+
+        Args:
+            base_path: Base directory for state files. Defaults to ORCHESTRA_STATE_PATH.
+        """
         self.base_path = Path(base_path or settings.ORCHESTRA_STATE_PATH)
         self.base_path.mkdir(parents=True, exist_ok=True)
 
@@ -167,7 +185,7 @@ class StateManager:
         state_file = self._state_file(issue_id)
         state_file.parent.mkdir(parents=True, exist_ok=True)
         temp_file = state_file.with_suffix(".tmp")
-        with open(temp_file, "w") as f:
+        with temp_file.open("w") as f:
             json.dump(state.model_dump(mode="json"), f, indent=2, default=str)
         temp_file.replace(state_file)
 
@@ -176,7 +194,7 @@ class StateManager:
         state_file = self._state_file(issue_id)
         if not state_file.exists():
             return None
-        with open(state_file) as f:
+        with state_file.open() as f:
             data = json.load(f)
         return WorkflowState.model_validate(data)
 
@@ -202,7 +220,7 @@ class StateManager:
         """Write context.md."""
         context_file = self._context_file(issue_id)
         context_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(context_file, "w") as f:
+        with context_file.open("w") as f:
             f.write(content)
 
     def read_context(self, issue_id: int) -> str:
@@ -210,7 +228,7 @@ class StateManager:
         context_file = self._context_file(issue_id)
         if not context_file.exists():
             return ""
-        with open(context_file) as f:
+        with context_file.open() as f:
             return f.read()
 
     def append_context(self, issue_id: int, content: str) -> None:
@@ -218,30 +236,30 @@ class StateManager:
         current = self.read_context(issue_id)
         self._write_context(issue_id, current + "\n\n---\n\n" + content)
 
-    def _write_proposal(self, issue_id: int, role: AgentRole, proposal: Any) -> None:
+    def _write_proposal(self, issue_id: int, role: AgentRole, proposal: ProposalType) -> None:
         """Write proposal JSON."""
         proposal_file = self._proposal_file(issue_id, role)
         proposal_file.parent.mkdir(parents=True, exist_ok=True)
         temp_file = proposal_file.with_suffix(".tmp")
-        with open(temp_file, "w") as f:
+        with temp_file.open("w") as f:
             json.dump(proposal.model_dump(mode="json"), f, indent=2, default=str)
         temp_file.replace(proposal_file)
 
-    def read_proposal(self, issue_id: int, role: AgentRole) -> Any | None:
+    def read_proposal(self, issue_id: int, role: AgentRole) -> ProposalType | None:
         """Read proposal JSON."""
         proposal_file = self._proposal_file(issue_id, role)
         if not proposal_file.exists():
             return None
-        with open(proposal_file) as f:
+        with proposal_file.open() as f:
             data = json.load(f)
         # Return raw dict - caller should validate with appropriate model
-        return data
+        return data  # type: ignore[no-any-return]
 
     def _append_history(self, issue_id: int, event: HistoryEvent) -> None:
         """Append to history/events.jsonl."""
         history_file = self._history_file(issue_id)
         history_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(history_file, "a") as f:
+        with history_file.open("a") as f:
             f.write(json.dumps(event.model_dump(mode="json"), default=str) + "\n")
 
     def read_history(self, issue_id: int) -> list[HistoryEvent]:
@@ -250,9 +268,9 @@ class StateManager:
         if not history_file.exists():
             return []
         events = []
-        with open(history_file) as f:
-            for line in f:
-                line = line.strip()
+        with history_file.open() as f:
+            for raw_line in f:
+                line = raw_line.strip()
                 if line:
                     data = json.loads(line)
                     events.append(HistoryEvent.model_validate(data))
@@ -304,12 +322,9 @@ class StateManager:
             archive_dir.mkdir(exist_ok=True)
             timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
             archive_path = archive_dir / f"{issue_id}_{timestamp}"
-            import shutil
 
             shutil.move(str(issue_dir), str(archive_path))
         else:
-            import shutil
-
             shutil.rmtree(issue_dir)
 
     def list_active_workflows(self) -> list[int]:

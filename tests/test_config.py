@@ -5,9 +5,6 @@ import os
 import sys
 from unittest.mock import patch
 
-import pytest
-from pydantic import ValidationError
-
 
 class TestConfig:
     """Tests for config module."""

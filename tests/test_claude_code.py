@@ -13,10 +13,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+from src.orchestra.models.claude_code import ClaudeSDKError as ClaudeCLIError
 from src.orchestra.models.claude_code import (
-    ClaudeSDKError as ClaudeCLIError,
-)
-from src.orchestra.models.claude_code import (
+    ClaudeSDKOptions,
     messages_to_prompt,
     run_claude_cli,
     run_claude_sdk,
@@ -105,7 +104,7 @@ class TestRunClaudeCli:
         """LLM_MOCK=true short-circuits the CLI and returns canned text."""
         mock_get_settings.return_value.LLM_MOCK = True
 
-        async def _stream(prompt: str, *, options=None) -> list[dict]:
+        async def _stream(prompt: str, *, options: ClaudeSDKOptions | None = None) -> list[dict]:
             out = []
             async for msg in run_claude_sdk(prompt, options=options):
                 out.append(msg)

@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
-import hmac
 import hashlib
+import hmac
 import json
 import os
 import subprocess
@@ -13,7 +12,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
-from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 # Set test environment variables before any imports
@@ -77,8 +75,8 @@ from src.orchestra.locks import lock_registry  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
     from playwright.async_api import Browser, BrowserContext, Page
-    from playwright.async_api import async_playwright as _async_playwright
 
 try:
     from playwright.async_api import Browser, BrowserContext, Page, async_playwright
@@ -270,7 +268,6 @@ def sample_issue_payload() -> dict:
 @pytest.fixture
 def webhook_headers() -> callable:
     """Generate webhook headers with valid HMAC signature for a given payload."""
-    from src.config import settings as app_settings
 
     def _headers(payload: dict) -> dict[str, str]:
         # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no "sha256=" prefix).

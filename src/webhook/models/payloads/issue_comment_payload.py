@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from src.webhook.models.core.comment import Comment
-from src.webhook.models.core.issue import Issue
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.webhook.models.core.comment import Comment
+    from src.webhook.models.core.issue import Issue
+    from src.webhook.models.enums.action_type import ActionType
+
 from src.webhook.models.core.webhook_payload import WebhookPayload
-from src.webhook.models.enums.action_type import ActionType
 
 
 class IssueCommentPayload(WebhookPayload):

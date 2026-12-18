@@ -256,7 +256,7 @@ class ExecutionScriptGenerator:
         # Pattern 1: filepath before code block (AgentContributions format)
         pattern1 = r"```(\w+):?([^\n]*)\n(.*?)\n```"
         matches1 = re.findall(pattern1, text, re.DOTALL)
-        for lang, raw_file_path, code in matches1:
+        for _lang, raw_file_path, code in matches1:
             clean_path = raw_file_path.strip()
             if clean_path and code.strip():
                 code_files[clean_path] = code.strip()

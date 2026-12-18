@@ -29,9 +29,9 @@ from src.webhook.models.parser import WebhookPayloadParser
 from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
 from src.webhook.models.payloads.issues_payload import IssuesPayload
 from src.webhook.models.payloads.pull_request_comment_payload import PullRequestCommentPayload
+from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
 
 logger = LoggingConfig.get_logger(__name__)
-from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
 
 if TYPE_CHECKING:
     from src.webhook.models.types import AnyPayload
@@ -161,7 +161,7 @@ class WebhookHandler:
     @staticmethod
     async def _process_webhook_background(
         event_type: str,
-        payload_dict: dict[str, Any],
+        _payload_dict: dict[str, Any],
         trigger_command: SlashCommand,
         delivery_id: str,
         owner: str,
@@ -538,7 +538,7 @@ async def handle_webhook(
     background_tasks.add_task(
         WebhookHandler._process_webhook_background,
         event_type=event_type,
-        payload_dict=payload_dict,
+        _payload_dict=payload_dict,
         trigger_command=trigger_command,
         delivery_id=delivery_id,
         owner=owner,

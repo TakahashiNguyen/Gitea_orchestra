@@ -37,6 +37,13 @@ class WorkflowExecutor:
     """Executes the sequential role workflow."""
 
     def __init__(self, issue_id: int, owner: str, repo: str) -> None:
+        """Initialize the workflow executor.
+
+        Args:
+            issue_id: The issue ID.
+            owner: Repository owner.
+            repo: Repository name.
+        """
         self.issue_id = issue_id
         self.owner = owner
         self.repo = repo

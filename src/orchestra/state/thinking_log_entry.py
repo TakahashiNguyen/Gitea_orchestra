@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 from pydantic import BaseModel, Field
 
-from src.orchestra.state.agent_role import AgentRole  # required at runtime by Pydantic v2
+from src.orchestra.state.agent_role import AgentRole  # required at runtime by Pydantic v2  # noqa: TC001
 
 
 class ThinkingLogEntry(BaseModel):

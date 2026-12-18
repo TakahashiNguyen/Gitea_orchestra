@@ -47,6 +47,11 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
+_MSG_ORCHESTRA_SANDBOX_TTL: str = "ORCHESTRA_SANDBOX_TTL_DAYS must be at least 1"
+_MSG_ORCHESTRA_MAX_JOBS: str = "ORCHESTRA_MAX_CONCURRENT_JOBS must be between 1 and 50"
+_MSG_ORCHESTRA_JOB_TIMEOUT: str = "ORCHESTRA_JOB_TIMEOUT_SECONDS must be between 60 and 86400"
+_MSG_ORCHESTRA_REQUIRE_APPROVAL: str = "ORCHESTRA_REQUIRE_APPROVAL missing roles"
+_MSG_ORCHESTRA_REQUIRE_APPROVAL_DETAIL: str = "ORCHESTRA_REQUIRE_APPROVAL missing roles: "
 
 
 # Named constants for configuration validation.
@@ -71,6 +76,16 @@ _MAX_RETRIES: int = 10
 _MIN_RETRY_DELAY: float = 0.1
 _MAX_RETRY_DELAY: float = 60.0
 _VALID_LOG_FORMATS: frozenset[str] = frozenset({"json", "console"})
+
+# Orchestra-specific validation constants
+_ORCHESTRA_MIN_SANDBOX_TTL_DAYS: int = 1
+_ORCHESTRA_MIN_MAX_JOBS: int = 1
+_ORCHESTRA_MAX_MAX_JOBS: int = 50
+_ORCHESTRA_MIN_JOB_TIMEOUT: int = 60
+_ORCHESTRA_MAX_JOB_TIMEOUT: int = 86400
+_ORCHESTRA_REQUIRED_ROLES: frozenset[str] = frozenset(
+    {"architect", "coder", "reviewer", "devops", "security"}
+)
 
 
 class Settings(BaseSettings):
@@ -600,36 +615,33 @@ class Settings(BaseSettings):
     @classmethod
     def validate_orchestra_sandbox_ttl(cls, v: int) -> int:
         """Validate sandbox TTL is positive."""
-        if v < 1:
-            raise SettingsValidationError("ORCHESTRA_SANDBOX_TTL_DAYS must be at least 1")
+        if v < _ORCHESTRA_MIN_SANDBOX_TTL_DAYS:
+            raise SettingsValidationError(_MSG_ORCHESTRA_SANDBOX_TTL)
         return v
 
     @field_validator("ORCHESTRA_MAX_CONCURRENT_JOBS")
     @classmethod
     def validate_orchestra_max_jobs(cls, v: int) -> int:
         """Validate max concurrent jobs range."""
-        if not 1 <= v <= 50:
-            raise SettingsValidationError("ORCHESTRA_MAX_CONCURRENT_JOBS must be between 1 and 50")
+        if not _ORCHESTRA_MIN_MAX_JOBS <= v <= _ORCHESTRA_MAX_MAX_JOBS:
+            raise SettingsValidationError(_MSG_ORCHESTRA_MAX_JOBS)
         return v
 
     @field_validator("ORCHESTRA_JOB_TIMEOUT_SECONDS")
     @classmethod
     def validate_orchestra_job_timeout(cls, v: int) -> int:
         """Validate job timeout range."""
-        if not 60 <= v <= 86400:
-            raise SettingsValidationError(
-                "ORCHESTRA_JOB_TIMEOUT_SECONDS must be between 60 and 86400"
-            )
+        if not _ORCHESTRA_MIN_JOB_TIMEOUT <= v <= _ORCHESTRA_MAX_JOB_TIMEOUT:
+            raise SettingsValidationError(_MSG_ORCHESTRA_JOB_TIMEOUT)
         return v
 
     @field_validator("ORCHESTRA_REQUIRE_APPROVAL")
     @classmethod
     def validate_orchestra_require_approval(cls, v: dict[str, bool]) -> dict[str, bool]:
         """Validate require_approval has all required roles."""
-        required_roles = {"architect", "coder", "reviewer", "devops", "security"}
-        if not required_roles.issubset(v.keys()):
-            missing = required_roles - v.keys()
-            raise SettingsValidationError(f"ORCHESTRA_REQUIRE_APPROVAL missing roles: {missing}")
+        if not _ORCHESTRA_REQUIRED_ROLES.issubset(v.keys()):
+            missing = _ORCHESTRA_REQUIRED_ROLES - v.keys()
+            raise SettingsValidationError(_MSG_ORCHESTRA_REQUIRE_APPROVAL_DETAIL + str(missing))
         return v
 
     @property

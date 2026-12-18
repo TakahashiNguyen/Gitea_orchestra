@@ -1,6 +1,7 @@
 """Tests for skills module."""
 
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -8,12 +9,14 @@ import pytest
 from src.skills.loader import SkillLoader
 from src.skills.registry import SkillRegistry
 
+EXPECTED_SKILL_COUNT = 2
+
 
 class TestSkillLoader:
     """Tests for SkillLoader."""
 
     @pytest.fixture
-    def temp_skills_dir(self):
+    def temp_skills_dir(self) -> Iterator[Path]:
         """Create a temporary skills directory structure."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)
@@ -53,12 +56,12 @@ def another_tool(value: int) -> int:
 
             yield skills_dir
 
-    def test_skill_loader_initialization(self, temp_skills_dir):
+    def test_skill_loader_initialization(self, temp_skills_dir: Path) -> None:
         """Test SkillLoader initialization."""
         loader = SkillLoader(skills_dir=temp_skills_dir)
         assert loader.skills_dir == temp_skills_dir
 
-    def test_skill_loader_loads_skills(self, temp_skills_dir):
+    def test_skill_loader_loads_skills(self, temp_skills_dir: Path) -> None:
         """Test SkillLoader loads skills."""
         loader = SkillLoader(skills_dir=temp_skills_dir)
         skills = loader.load_all()
@@ -67,7 +70,7 @@ def another_tool(value: int) -> int:
         assert skills["test-skill"].metadata.name == "test-skill"
         assert skills["test-skill"].metadata.version == "1.0.0"
 
-    def test_skill_loader_loads_tools(self, temp_skills_dir):
+    def test_skill_loader_loads_tools(self, temp_skills_dir: Path) -> None:
         """Test SkillLoader loads tools from skill."""
         loader = SkillLoader(skills_dir=temp_skills_dir)
         loader.load_all()
@@ -78,7 +81,7 @@ def another_tool(value: int) -> int:
         assert hasattr(skill.tools_module, "test_tool")
         assert hasattr(skill.tools_module, "another_tool")
 
-    def test_skill_loader_get_skills_for_agent(self, temp_skills_dir):
+    def test_skill_loader_get_skills_for_agent(self, temp_skills_dir: Path) -> None:
         """Test getting skills for specific agent role."""
         loader = SkillLoader(skills_dir=temp_skills_dir)
         loader.load_all()
@@ -91,7 +94,7 @@ def another_tool(value: int) -> int:
         skills = loader.get_skills_for_agent("security", categories=["test"])
         assert "test-skill" not in skills
 
-    def test_skill_loader_invalid_skill(self, temp_skills_dir):
+    def test_skill_loader_invalid_skill(self, temp_skills_dir: Path) -> None:
         """Test loading non-existent skill."""
         loader = SkillLoader(skills_dir=temp_skills_dir)
         loader.load_all()
@@ -99,7 +102,7 @@ def another_tool(value: int) -> int:
         skill = loader.get_skill("non-existent")
         assert skill is None
 
-    def test_skill_loader_missing_tools_file(self, temp_skills_dir):
+    def test_skill_loader_missing_tools_file(self, temp_skills_dir: Path) -> None:
         """Test skill without tools.py."""
         # Create skill without tools.py
         skill_dir = temp_skills_dir / "no-tools-skill"
@@ -118,7 +121,7 @@ description: Skill without tools
         assert skill is not None
         assert skill.tools_module is None
 
-    def test_skill_loader_format_skills_for_prompt(self, temp_skills_dir):
+    def test_skill_loader_format_skills_for_prompt(self, temp_skills_dir: Path) -> None:
         """Test formatting skills for prompt."""
         loader = SkillLoader(skills_dir=temp_skills_dir)
         loader.load_all()
@@ -131,13 +134,13 @@ description: Skill without tools
 class TestSkillRegistry:
     """Tests for SkillRegistry."""
 
-    def test_registry_initialization(self):
+    def test_registry_initialization(self) -> None:
         """Test SkillRegistry initialization."""
         registry = SkillRegistry()
         # Registry uses loader internally
         assert registry.loader is not None
 
-    def test_registry_initialize(self):
+    def test_registry_initialize(self) -> None:
         """Test registry initialization loads skills."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)
@@ -157,7 +160,7 @@ description: Test skill
             assert "test-skill" in skills
             assert skills["test-skill"].name == "test-skill"
 
-    def test_get_skill(self):
+    def test_get_skill(self) -> None:
         """Test getting a skill by name."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)
@@ -178,7 +181,7 @@ description: Test skill
             assert skill is not None
             assert skill.metadata.name == "test-skill"
 
-    def test_get_nonexistent_skill(self):
+    def test_get_nonexistent_skill(self) -> None:
         """Test getting non-existent skill returns None."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)
@@ -189,7 +192,7 @@ description: Test skill
             skill = registry.get_skill("non-existent")
             assert skill is None
 
-    def test_list_skills(self):
+    def test_list_skills(self) -> None:
         """Test listing all skills with filters."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)
@@ -213,20 +216,20 @@ compatible_agents: ["architect"]
             registry.initialize()
 
             skills = registry.list_skills()
-            assert len(skills) == 2
+            assert len(skills) == EXPECTED_SKILL_COUNT
 
             # Filter by category
             skills = registry.list_skills(category="test")
-            assert len(skills) == 2
+            assert len(skills) == EXPECTED_SKILL_COUNT
 
             # Filter by agent
             skills = registry.list_skills(agent="architect")
-            assert len(skills) == 2
+            assert len(skills) == EXPECTED_SKILL_COUNT
 
             skills = registry.list_skills(agent="security")
             assert len(skills) == 0
 
-    def test_search_skills(self):
+    def test_search_skills(self) -> None:
         """Test searching skills by query."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)
@@ -254,7 +257,7 @@ tags: [test, unit]
             results = registry.search_skills("nonexistent")
             assert len(results) == 0
 
-    def test_get_skills_for_context(self):
+    def test_get_skills_for_context(self) -> None:
         """Test getting skills for a specific context."""
         with tempfile.TemporaryDirectory() as tmpdir:
             skills_dir = Path(tmpdir)

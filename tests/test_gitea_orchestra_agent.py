@@ -9,7 +9,6 @@ import pytest
 
 from src.gitea_orchestra.agent import GiteaOrchestraAgent
 from src.gitea_orchestra.models import (
-    AgentAction,
     AgentState,
     Issue,
     IssueState,
@@ -21,7 +20,7 @@ class TestGiteaOrchestraAgent:
     """Tests for GiteaOrchestraAgent."""
 
     @pytest.fixture
-    def mock_mcp_client(self):
+    def mock_mcp_client(self) -> MagicMock:
         """Create a mock MCP client."""
         client = MagicMock()
         client.get_tools = MagicMock(return_value=[])
@@ -32,7 +31,7 @@ class TestGiteaOrchestraAgent:
         return client
 
     @pytest.fixture
-    def sample_issue(self):
+    def sample_issue(self) -> Issue:
         """Create a sample issue."""
         return Issue(
             id=1,
@@ -49,7 +48,7 @@ class TestGiteaOrchestraAgent:
             url="http://gitea/owner/repo/issues/42",
         )
 
-    def test_agent_initialization(self, mock_mcp_client):
+    def test_agent_initialization(self, mock_mcp_client: MagicMock) -> None:
         """Test agent initialization."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -64,7 +63,7 @@ class TestGiteaOrchestraAgent:
             assert isinstance(agent.state, AgentState)
             assert "ai-" in agent._system_prompt
 
-    def test_build_system_prompt(self, mock_mcp_client):
+    def test_build_system_prompt(self, mock_mcp_client: MagicMock) -> None:
         """Test system prompt building."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -80,7 +79,7 @@ class TestGiteaOrchestraAgent:
             assert "branch" in agent._system_prompt
 
     @pytest.mark.asyncio
-    async def test_process_issue(self, mock_mcp_client, sample_issue):
+    async def test_process_issue(self, mock_mcp_client: MagicMock, sample_issue: Issue) -> None:
         """Test processing an issue."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -127,7 +126,7 @@ class TestGiteaOrchestraAgent:
             assert actions[0].payload["tool"] == "test_tool"
 
     @pytest.mark.asyncio
-    async def test_handle_tool_call(self, mock_mcp_client, sample_issue):
+    async def test_handle_tool_call(self, mock_mcp_client: MagicMock, sample_issue: Issue) -> None:
         """Test handling a tool call."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -149,7 +148,9 @@ class TestGiteaOrchestraAgent:
             assert action.payload["arguments"]["title"] == "Test PR"
 
     @pytest.mark.asyncio
-    async def test_handle_tool_call_unknown(self, mock_mcp_client, sample_issue):
+    async def test_handle_tool_call_unknown(
+        self, mock_mcp_client: MagicMock, sample_issue: Issue
+    ) -> None:
         """Test handling a tool call with unknown name."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -169,7 +170,9 @@ class TestGiteaOrchestraAgent:
             assert action.payload["tool"] == "unknown_tool"
 
     @pytest.mark.asyncio
-    async def test_create_proposal_pr(self, mock_mcp_client, sample_issue):
+    async def test_create_proposal_pr(
+        self, mock_mcp_client: MagicMock, sample_issue: Issue
+    ) -> None:
         """Test creating a proposal PR."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -192,7 +195,7 @@ class TestGiteaOrchestraAgent:
             mock_mcp_client.create_pull_request.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_comment_on_issue(self, mock_mcp_client, sample_issue):
+    async def test_comment_on_issue(self, mock_mcp_client: MagicMock, sample_issue: Issue) -> None:
         """Test commenting on an issue."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -213,7 +216,7 @@ class TestGiteaOrchestraAgent:
                 body="Test comment",
             )
 
-    def test_parse_repository_valid(self, mock_mcp_client):
+    def test_parse_repository_valid(self, mock_mcp_client: MagicMock) -> None:
         """Test parsing valid repository format."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -228,7 +231,7 @@ class TestGiteaOrchestraAgent:
             assert owner == "owner"
             assert repo == "repo"
 
-    def test_parse_repository_invalid_no_slash(self, mock_mcp_client):
+    def test_parse_repository_invalid_no_slash(self, mock_mcp_client: MagicMock) -> None:
         """Test parsing invalid repository format (no slash)."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -241,7 +244,7 @@ class TestGiteaOrchestraAgent:
             with pytest.raises(ValueError, match="Invalid repository format"):
                 agent._parse_repository("invalid")
 
-    def test_parse_repository_invalid_empty_parts(self, mock_mcp_client):
+    def test_parse_repository_invalid_empty_parts(self, mock_mcp_client: MagicMock) -> None:
         """Test parsing invalid repository format (empty parts)."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"

@@ -89,11 +89,12 @@ line-length = 100
 
 [tool.ruff.lint]
 select = [
-    "E", "F", "W", "I", "UP", 
-    "ANN", "D", "TID", "C4", 
-    "B", "SIM", "ARG", "PTH", 
-    "ERA", "PL", "TRY", "NPY", 
-    "TCH", "RUF"
+    "E", "F", "W", "I", "UP",
+    "ANN", "D", "TID", "C4",
+    "B", "SIM", "ARG", "PTH",
+    "ERA", "PL", "TRY", "NPY",
+    "TCH", "RUF",
+    "FLY",  # Chặn comment noqa để buộc sửa lỗi
 ]
 
 [tool.ruff.lint.pydocstyle]

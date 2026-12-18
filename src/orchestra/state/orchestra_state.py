@@ -11,19 +11,19 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, Field
 
-from src.orchestra.state.agent_output import AgentOutput  # required at runtime by Pydantic v2
-from src.orchestra.state.agent_role import AgentRole  # required at runtime by Pydantic v2
+from src.orchestra.state.agent_output import AgentOutput  # required at runtime by Pydantic v2  # noqa: TC001
+from src.orchestra.state.agent_role import AgentRole  # required at runtime by Pydantic v2  # noqa: TC001
 from src.orchestra.state.execution_result import (
-    ExecutionResult,  # required at runtime by Pydantic v2
+    ExecutionResult,  # required at runtime by Pydantic v2  # noqa: TC001
 )
 from src.orchestra.state.solution_proposal import (
-    SolutionProposal,  # required at runtime by Pydantic v2
+    SolutionProposal,  # required at runtime by Pydantic v2  # noqa: TC001
 )
 from src.orchestra.state.state_merger import StateMerger
 from src.orchestra.state.thinking_log_entry import (
-    ThinkingLogEntry,  # required at runtime by Pydantic v2
+    ThinkingLogEntry,  # required at runtime by Pydantic v2  # noqa: TC001
 )
-from src.webhook.models.types import AnyPayload  # required at runtime by Pydantic v2
+from src.webhook.models.types import AnyPayload  # required at runtime by Pydantic v2  # noqa: TC001
 
 
 class OrchestraState(BaseModel):

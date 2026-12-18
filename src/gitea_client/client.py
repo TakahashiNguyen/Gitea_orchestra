@@ -5,9 +5,9 @@ Unified client combining all Gitea API operations.
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, Any
 
-from src.gitea_client.base import GiteaBaseClient
 from src.gitea_client.files import GiteaFilesClient
 from src.gitea_client.issues import GiteaIssuesClient
 from src.gitea_client.pulls import GiteaPullsClient
@@ -15,6 +15,8 @@ from src.gitea_client.users import GiteaUsersClient
 
 if TYPE_CHECKING:
     from types import TracebackType
+
+    from src.gitea_client.base import GiteaBaseClient
 
 
 class GiteaClient:
@@ -65,15 +67,14 @@ class GiteaClient:
             initialized.append(self.files)
             await self.users.__aenter__()
             initialized.append(self.users)
-            return self
         except Exception:
             # Rollback: clean up already initialized clients
             for client in reversed(initialized):
-                try:
+                with contextlib.suppress(Exception):
                     await client.__aexit__(None, None, None)
-                except Exception:
-                    pass
             raise
+        else:
+            return self
 
     async def __aexit__(
         self,

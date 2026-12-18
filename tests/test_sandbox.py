@@ -1,6 +1,4 @@
-"""
-Tests for sandbox module.
-"""
+"""Tests for sandbox module."""
 
 import tempfile
 from pathlib import Path
@@ -8,32 +6,23 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.orchestra.sandbox.executor import SandboxExecutor as BaseSandboxExecutor
-from src.orchestra.sandbox.main_executor import SandboxExecutor as MainSandboxExecutor
-from src.orchestra.sandbox.plan import ExecutionPlanGenerator
-from src.orchestra.sandbox.script_generator import ExecutionScriptGenerator
-from src.orchestra.sandbox.runner import SandboxRunner
 from src.orchestra.sandbox.cleanup import SandboxCleanup
-from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState
+from src.orchestra.sandbox.plan import ExecutionPlanGenerator
+from src.orchestra.sandbox.runner import SandboxRunner
+from src.orchestra.sandbox.script_generator import ExecutionScriptGenerator
 from src.orchestra.state.solution_proposal import SolutionProposal
-from src.webhook.models.payloads.issues_payload import IssuesPayload
-from src.webhook.models.core.issue import Issue
-from src.webhook.models.core.repository import Repository
-from src.webhook.models.core.user import User
-from src.webhook.models.core.label import Label
 
 
 class TestExecutionPlanGenerator:
     """Tests for ExecutionPlanGenerator."""
 
     @pytest.fixture
-    def generator(self):
+    def generator(self) -> ExecutionPlanGenerator:
         """Create an ExecutionPlanGenerator instance."""
         return ExecutionPlanGenerator()
 
     @pytest.fixture
-    def sample_proposal(self):
+    def sample_proposal(self) -> SolutionProposal:
         """Create a sample proposal."""
         return SolutionProposal(
             index=0,
@@ -47,7 +36,9 @@ class TestExecutionPlanGenerator:
             implementation_plan=["Setup environment", "Implement API", "Write tests", "Validate"],
         )
 
-    def test_generate_plan(self, generator, sample_proposal):
+    def test_generate_plan(
+        self, generator: ExecutionPlanGenerator, sample_proposal: SolutionProposal
+    ) -> None:
         """Test generating execution plan from proposal."""
         plan = generator.generate(sample_proposal, None)
 
@@ -55,7 +46,9 @@ class TestExecutionPlanGenerator:
         assert len(plan) > 0
         assert all("step" in step for step in plan)
 
-    def test_step_to_commands(self, generator, sample_proposal):
+    def test_step_to_commands(
+        self, generator: ExecutionPlanGenerator, sample_proposal: SolutionProposal
+    ) -> None:
         """Test converting step to shell commands."""
         commands = generator._step_to_commands("Create file", sample_proposal)
 
@@ -67,12 +60,12 @@ class TestExecutionScriptGenerator:
     """Tests for ExecutionScriptGenerator."""
 
     @pytest.fixture
-    def generator(self):
+    def generator(self) -> ExecutionScriptGenerator:
         """Create an ExecutionScriptGenerator instance."""
         return ExecutionScriptGenerator()
 
     @pytest.fixture
-    def sample_proposal(self):
+    def sample_proposal(self) -> SolutionProposal:
         """Create a sample proposal."""
         return SolutionProposal(
             index=0,
@@ -87,11 +80,16 @@ class TestExecutionScriptGenerator:
         )
 
     @pytest.fixture
-    def sample_state(self):
+    def sample_state(self) -> MagicMock:
         """Create a sample state."""
         return MagicMock()
 
-    def test_generate_script(self, generator, sample_proposal, sample_state):
+    def test_generate_script(
+        self,
+        generator: ExecutionScriptGenerator,
+        sample_proposal: SolutionProposal,
+        sample_state: MagicMock,
+    ) -> None:
         """Test generating execution script."""
         with tempfile.TemporaryDirectory() as tmpdir:
             repo_path = Path(tmpdir) / "repo"
@@ -104,7 +102,7 @@ class TestExecutionScriptGenerator:
             assert "set -euo pipefail" in script
             assert "Setup environment" in script
 
-    def test_generate_dry_run_script(self, generator, sample_proposal, sample_state):
+    def test_generate_dry_run_script(self, generator, sample_proposal, sample_state) -> None:
         """Test generating dry-run script."""
         with tempfile.TemporaryDirectory() as tmpdir:
             repo_path = Path(tmpdir) / "repo"
@@ -126,7 +124,7 @@ class TestSandboxRunner:
         return SandboxRunner()
 
     @pytest.mark.asyncio
-    async def test_runner_run_success(self, runner):
+    async def test_runner_run_success(self, runner) -> None:
         """Test runner run success."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir)
@@ -151,7 +149,7 @@ class TestSandboxRunner:
                 mock_subprocess.assert_called()
 
     @pytest.mark.asyncio
-    async def test_runner_run_dry_run(self, runner):
+    async def test_runner_run_dry_run(self, runner) -> None:
         """Test runner run in dry-run mode."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir)
@@ -184,7 +182,7 @@ class TestSandboxCleanup:
         return SandboxCleanup()
 
     @pytest.mark.asyncio
-    async def test_cleanup_on_success(self, cleanup):
+    async def test_cleanup_on_success(self, cleanup) -> None:
         """Test cleanup on success removes sandbox."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir) / "sandbox"
@@ -196,7 +194,7 @@ class TestSandboxCleanup:
             assert not sandbox_dir.exists()
 
     @pytest.mark.asyncio
-    async def test_cleanup_on_failure_keep(self, cleanup):
+    async def test_cleanup_on_failure_keep(self, cleanup) -> None:
         """Test cleanup on failure keeps sandbox when configured."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir) / "sandbox"
@@ -210,7 +208,7 @@ class TestSandboxCleanup:
             assert sandbox_dir.exists()
 
     @pytest.mark.asyncio
-    async def test_cleanup_on_failure_remove(self, cleanup):
+    async def test_cleanup_on_failure_remove(self, cleanup) -> None:
         """Test cleanup on failure removes sandbox when not configured to keep."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir) / "sandbox"
