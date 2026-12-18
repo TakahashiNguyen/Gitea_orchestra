@@ -1,51 +1,60 @@
 """Tests for webhook handler."""
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from collections.abc import Callable
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from httpx import AsyncClient
+
+# HTTP Status Codes
+HTTP_OK = 200
+HTTP_UNAUTHORIZED = 401
 
 
 class TestWebhookHandler:
     """Tests for webhook handler endpoints."""
 
     @pytest.mark.asyncio
-    async def test_health_endpoint(self, async_client):
+    async def test_health_endpoint(self, async_client: AsyncClient) -> None:
         """Test health check endpoint."""
         response = await async_client.get("/healthz")
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "healthy"
         assert data["service"] == "ai-orchestra-runner"
         assert data["version"] == "1.0.0"
 
     @pytest.mark.asyncio
-    async def test_ready_endpoint(self, async_client):
+    async def test_ready_endpoint(self, async_client: AsyncClient) -> None:
         """Test readiness check endpoint."""
         response = await async_client.get("/readyz")
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "ready"
         assert data["service"] == "ai-orchestra-runner"
 
     @pytest.mark.asyncio
-    async def test_metrics_endpoint(self, async_client):
+    async def test_metrics_endpoint(self, async_client: AsyncClient) -> None:
         """Test Prometheus metrics endpoint."""
         response = await async_client.get("/metrics")
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         assert "text/plain" in response.headers.get("content-type", "")
 
     @pytest.mark.asyncio
-    async def test_webhook_test_endpoint(self, async_client):
+    async def test_webhook_test_endpoint(self, async_client: AsyncClient) -> None:
         """Test webhook test endpoint."""
         response = await async_client.get("/webhook/test")
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "ok"
         assert "Webhook endpoint is reachable" in data["message"]
 
     @pytest.mark.asyncio
-    async def test_webhook_valid_hmac(self, async_client, webhook_headers):
+    async def test_webhook_valid_hmac(
+        self, async_client: AsyncClient, webhook_headers: Callable[[dict[str, Any]], dict[str, str]]
+    ) -> None:
         """Test webhook with a valid HMAC signature (sha256= prefix)."""
         payload = {
             "action": "created",
@@ -164,7 +173,7 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["event_type"] == "issue_comment"
@@ -172,7 +181,11 @@ class TestWebhookHandler:
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_valid_raw_hex(self, async_client, webhook_headers_raw):
+    async def test_webhook_valid_raw_hex(
+        self,
+        async_client: AsyncClient,
+        webhook_headers_raw: Callable[[dict[str, Any]], dict[str, str]],
+    ) -> None:
         """Test webhook with a valid raw hex HMAC signature (no prefix)."""
         payload = {
             "action": "created",
@@ -289,7 +302,7 @@ class TestWebhookHandler:
         ) as mock_process:
             response = await async_client.post("/webhook", content=body, headers=headers)
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["event_type"] == "issue_comment"
@@ -297,7 +310,7 @@ class TestWebhookHandler:
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_invalid_signature(self, async_client):
+    async def test_webhook_invalid_signature(self, async_client: AsyncClient) -> None:
         """Test webhook with an invalid HMAC signature."""
         payload = {
             "action": "created",
@@ -416,11 +429,11 @@ class TestWebhookHandler:
             "/webhook", content=body, headers=headers, follow_redirects=False
         )
 
-        assert response.status_code == 401
+        assert response.status_code == HTTP_UNAUTHORIZED
         assert "Invalid webhook signature" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_webhook_missing_signature(self, async_client):
+    async def test_webhook_missing_signature(self, async_client: AsyncClient) -> None:
         """Test webhook with a missing signature header."""
         payload = {
             "action": "created",
@@ -538,11 +551,13 @@ class TestWebhookHandler:
             "/webhook", content=body, headers=headers, follow_redirects=False
         )
 
-        assert response.status_code == 401
+        assert response.status_code == HTTP_UNAUTHORIZED
         assert "Missing webhook signature" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_webhook_bot_user_filtered(self, async_client, webhook_headers):
+    async def test_webhook_bot_user_filtered(
+        self, async_client: AsyncClient, webhook_headers: Callable[[dict[str, Any]], dict[str, str]]
+    ) -> None:
         """Test that bot users are filtered out."""
         # Create an issue_comment payload with bot user
         bot_payload = {
@@ -662,14 +677,14 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "ignored"
         assert data["reason"] == "bot_user"
         mock_process.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_webhook_invalid_json(self, async_client):
+    async def test_webhook_invalid_json(self, async_client: AsyncClient) -> None:
         """Test webhook with invalid JSON."""
         headers = {
             "X-Gitea-Event": "issues",
@@ -683,11 +698,13 @@ class TestWebhookHandler:
             "/webhook", content=body, headers=headers, follow_redirects=False
         )
 
-        assert response.status_code == 401  # Invalid signature is checked first
+        assert response.status_code == HTTP_UNAUTHORIZED  # Invalid signature is checked first
         assert "Invalid webhook signature" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_webhook_comment_without_trigger(self, async_client, webhook_headers):
+    async def test_webhook_comment_without_trigger(
+        self, async_client: AsyncClient, webhook_headers: Callable[[dict[str, Any]], dict[str, str]]
+    ) -> None:
         """Test issue comment webhook without trigger command."""
         payload = {
             "action": "created",
@@ -806,14 +823,16 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "ignored"
         assert data["reason"] == "no_valid_command"
         mock_process.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_webhook_comment_with_trigger(self, async_client, webhook_headers):
+    async def test_webhook_comment_with_trigger(
+        self, async_client: AsyncClient, webhook_headers: Callable[[dict[str, Any]], dict[str, str]]
+    ) -> None:
         """Test issue comment webhook with trigger command."""
         payload = {
             "action": "created",
@@ -932,14 +951,16 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "/orchestra coder implement feature"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_comment_with_choose_command(self, async_client, webhook_headers):
+    async def test_webhook_comment_with_choose_command(
+        self, async_client: AsyncClient, webhook_headers: Callable[[dict[str, Any]], dict[str, str]]
+    ) -> None:
         """Test issue comment webhook with /choose command."""
         payload = {
             "action": "created",
@@ -1058,14 +1079,18 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "/orchestra architect propose"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_comment_with_execute_command(self, async_client, webhook_headers):
+    async def test_webhook_comment_with_execute_command(
+        self,
+        async_client: AsyncClient,
+        webhook_headers: Callable[[dict[str, Any]], dict[str, str]],
+    ) -> None:
         """Test issue comment webhook with /execute command."""
         payload = {
             "action": "created",
@@ -1184,14 +1209,18 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "/orchestra coder implement"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_comment_with_dry_run_command(self, async_client, webhook_headers):
+    async def test_webhook_comment_with_dry_run_command(
+        self,
+        async_client: AsyncClient,
+        webhook_headers: Callable[[dict[str, Any]], dict[str, str]],
+    ) -> None:
         """Test issue comment webhook with /dry-run command."""
         payload = {
             "action": "created",
@@ -1310,14 +1339,16 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "/orchestra coder plan"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_comment_with_abort_command(self, async_client, webhook_headers):
+    async def test_webhook_comment_with_abort_command(
+        self, async_client: AsyncClient, webhook_headers: Callable[[dict[str, Any]], dict[str, str]]
+    ) -> None:
         """Test issue comment webhook with /abort command."""
         payload = {
             "action": "created",
@@ -1436,14 +1467,16 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "/orchestra architect cancel"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_comment_with_refine_command(self, async_client, webhook_headers):
+    async def test_webhook_comment_with_refine_command(
+        self, async_client: AsyncClient, webhook_headers: Callable[[dict[str, Any]], dict[str, str]]
+    ) -> None:
         """Test issue comment webhook with /refine command."""
         payload = {
             "action": "created",
@@ -1562,7 +1595,7 @@ class TestWebhookHandler:
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 200
+        assert response.status_code == HTTP_OK
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"].startswith("/orchestra coder fix")

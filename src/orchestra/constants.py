@@ -7,6 +7,7 @@ NEVER hardcoded here, never in system prompts, never passed into gVisor sandbox.
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 # =============================================================================
@@ -34,10 +35,11 @@ REQUIRE_APPROVAL: dict[str, bool] = {
     "security": False,
 }
 
+
 # =============================================================================
 # PATHS
 # =============================================================================
-SANDBOX_BASE_PATH = Path("/tmp/orchestra-sandbox")
+SANDBOX_BASE_PATH = Path(tempfile.gettempdir()) / "orchestra-sandbox"
 SANDBOX_TTL_DAYS = 7
 STATE_PATH = Path(".agent-workflow")
 DOCS_PATH = Path("docs")

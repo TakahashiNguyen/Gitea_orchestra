@@ -13,6 +13,7 @@ Usage:
 
 from __future__ import annotations
 
+import tempfile
 from functools import lru_cache
 from typing import Annotated
 
@@ -390,7 +391,7 @@ class Settings(BaseSettings):
     ORCHESTRA_SANDBOX_BASE_PATH: Annotated[
         str,
         Field(
-            default="/tmp/orchestra-sandbox",
+            default_factory=lambda: f"{tempfile.gettempdir()}/orchestra-sandbox",
             description="Base path for sandbox workspaces",
         ),
     ]
