@@ -2,29 +2,16 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hook_post_edit.py\"",
-            "timeout": 120
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/check_oop.py\""
           },
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hook_check_oop_rules.py\"",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hook_guard_env.py\"",
-            "timeout": 5
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/run_qa.py\"",
+            "timeout": 120
           }
         ]
       }
@@ -35,7 +22,6 @@
       "Bash(python -m pytest:*)",
       "Bash(python -m ruff:*)",
       "Bash(python -m mypy:*)",
-      "Bash(playwright:*)",
       "Bash(git:*)"
     ]
   }
