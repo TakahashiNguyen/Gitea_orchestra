@@ -9,13 +9,17 @@ import pytest
 
 from src.orchestra.models.claude_code import ClaudeSDKError
 
+HTTP_OK = 200
+HTTP_BAD_GATEWAY = 502
+HTTP_UNAUTHORIZED = 401
+
 
 class TestClaudeHook:
     """Gitea -> Claude CLI round-trip tests for the hook server."""
 
     @pytest.mark.asyncio
     async def test_simulate_round_trip(
-        self, async_client, sample_issue_payload, webhook_headers
+        self, async_client: object, sample_issue_payload: dict, webhook_headers: object
     ) -> None:
         """A signed Gitea event is forwarded to the CLI and its reply is returned."""
         headers = webhook_headers(sample_issue_payload)
@@ -43,7 +47,9 @@ class TestClaudeHook:
         assert "Test issue body" in called_with
 
     @pytest.mark.asyncio
-    async def test_simulate_issue_comment(self, async_client, webhook_headers) -> None:
+    async def test_simulate_issue_comment(
+        self, async_client: object, webhook_headers: object
+    ) -> None:
         """Comment payloads are reduced to the comment body for the CLI."""
         payload = {
             "action": "created",

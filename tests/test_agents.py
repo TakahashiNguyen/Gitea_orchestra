@@ -21,6 +21,9 @@ from src.webhook.models.core.repository import Repository
 from src.webhook.models.core.user import User
 from src.webhook.models.payloads.issues_payload import IssuesPayload
 
+DEFAULT_CONFIDENCE: float = 0.8
+HIGH_CONFIDENCE: float = 0.9
+
 
 class TestBaseAgent:
     """Tests for base agent functionality."""
@@ -176,7 +179,7 @@ class TestBaseAgent:
 
         # Create an async iterator that yields the expected chunks
         async def mock_invoke_model_stream(
-            messages: list[object], state: object
+            _messages: list[object], _state: object
         ) -> AsyncIterator[dict[str, str]]:
             yield {"type": "text", "content": "Test analysis response"}
             yield {"type": "result", "content": ""}
@@ -210,7 +213,7 @@ class TestBaseAgent:
 class TestAgentRoleEnum:
     """Tests for AgentRole enum."""
 
-    def test_agent_roles_exist(self):
+    def test_agent_roles_exist(self) -> None:
         """Test all agent roles exist."""
         assert AgentRole.ARCHITECT.value == "architect"
         assert AgentRole.CODER.value == "coder"
@@ -218,7 +221,7 @@ class TestAgentRoleEnum:
         assert AgentRole.SECURITY.value == "security"
         assert AgentRole.DEVOPS.value == "devops"
 
-    def test_agent_role_from_string(self):
+    def test_agent_role_from_string(self) -> None:
         """Test creating AgentRole from string."""
         assert AgentRole("architect") == AgentRole.ARCHITECT
         assert AgentRole("coder") == AgentRole.CODER
@@ -226,7 +229,7 @@ class TestAgentRoleEnum:
         assert AgentRole("security") == AgentRole.SECURITY
         assert AgentRole("devops") == AgentRole.DEVOPS
 
-    def test_invalid_role_raises(self):
+    def test_invalid_role_raises(self) -> None:
         """Test invalid role raises ValueError."""
         with pytest.raises(ValueError):
             AgentRole("invalid")
@@ -235,31 +238,31 @@ class TestAgentRoleEnum:
 class TestAgentOutput:
     """Tests for AgentOutput model."""
 
-    def test_valid_agent_output(self):
+    def test_valid_agent_output(self) -> None:
         """Test creating valid agent output."""
         output = AgentOutput(
             role=AgentRole.ARCHITECT,
             analysis="Design proposal",
-            confidence=0.9,
+            confidence=HIGH_CONFIDENCE,
             metadata={"key": "value"},
         )
 
         assert output.role == AgentRole.ARCHITECT
         assert output.analysis == "Design proposal"
-        assert output.confidence == 0.9
+        assert output.confidence == HIGH_CONFIDENCE
         assert output.metadata == {"key": "value"}
 
-    def test_agent_output_defaults(self):
+    def test_agent_output_defaults(self) -> None:
         """Test agent output with defaults."""
         output = AgentOutput(role=AgentRole.CODER, analysis="Code implementation")
 
-        assert output.confidence == 0.8  # default
+        assert output.confidence == DEFAULT_CONFIDENCE  # default
         assert output.metadata == {}  # default
         assert output.recommendations == []
         assert output.risks == []
         assert output.artifacts == {}
 
-    def test_agent_output_confidence_validation(self):
+    def test_agent_output_confidence_validation(self) -> None:
         """Test confidence must be between 0 and 1."""
         with pytest.raises(ValidationError):
             AgentOutput(role=AgentRole.ARCHITECT, analysis="Test", confidence=1.5)

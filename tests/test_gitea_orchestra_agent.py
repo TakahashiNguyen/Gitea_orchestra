@@ -15,6 +15,8 @@ from src.gitea_orchestra.models import (
     MCPToolResult,
 )
 
+SAMPLE_ISSUE_NUMBER = 42
+
 
 class TestGiteaOrchestraAgent:
     """Tests for GiteaOrchestraAgent."""
@@ -260,7 +262,7 @@ class TestGiteaOrchestraAgent:
             with pytest.raises(ValueError, match="Invalid repository format"):
                 agent._parse_repository("owner/")
 
-    def test_mark_processed(self, mock_mcp_client):
+    def test_mark_processed(self, mock_mcp_client: MagicMock) -> None:
         """Test marking issue as processed."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"
@@ -270,12 +272,12 @@ class TestGiteaOrchestraAgent:
 
             agent = GiteaOrchestraAgent(mcp_client=mock_mcp_client)
 
-            agent.mark_processed(42)
+            agent.mark_processed(SAMPLE_ISSUE_NUMBER)
 
-            assert 42 in agent.state.processed_issues
+            assert SAMPLE_ISSUE_NUMBER in agent.state.processed_issues
             assert agent.state.last_poll is not None
 
-    def test_is_processed(self, mock_mcp_client):
+    def test_is_processed(self, mock_mcp_client: MagicMock) -> None:
         """Test checking if issue is processed."""
         with patch("src.gitea_orchestra.agent.settings") as mock_settings:
             mock_settings.anthropic_api_key = "test-key"

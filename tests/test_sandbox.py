@@ -102,7 +102,12 @@ class TestExecutionScriptGenerator:
             assert "set -euo pipefail" in script
             assert "Setup environment" in script
 
-    def test_generate_dry_run_script(self, generator, sample_proposal, sample_state) -> None:
+    def test_generate_dry_run_script(
+        self,
+        generator: ExecutionScriptGenerator,
+        sample_proposal: SolutionProposal,
+        sample_state: MagicMock,
+    ) -> None:
         """Test generating dry-run script."""
         with tempfile.TemporaryDirectory() as tmpdir:
             repo_path = Path(tmpdir) / "repo"
@@ -119,12 +124,12 @@ class TestSandboxRunner:
     """Tests for SandboxRunner."""
 
     @pytest.fixture
-    def runner(self):
+    def runner(self) -> SandboxRunner:
         """Create a SandboxRunner instance."""
         return SandboxRunner()
 
     @pytest.mark.asyncio
-    async def test_runner_run_success(self, runner) -> None:
+    async def test_runner_run_success(self, runner: SandboxRunner) -> None:
         """Test runner run success."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir)
@@ -149,7 +154,7 @@ class TestSandboxRunner:
                 mock_subprocess.assert_called()
 
     @pytest.mark.asyncio
-    async def test_runner_run_dry_run(self, runner) -> None:
+    async def test_runner_run_dry_run(self, runner: SandboxRunner) -> None:
         """Test runner run in dry-run mode."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir)
@@ -177,12 +182,12 @@ class TestSandboxCleanup:
     """Tests for SandboxCleanup."""
 
     @pytest.fixture
-    def cleanup(self):
+    def cleanup(self) -> SandboxCleanup:
         """Create a SandboxCleanup instance."""
         return SandboxCleanup()
 
     @pytest.mark.asyncio
-    async def test_cleanup_on_success(self, cleanup) -> None:
+    async def test_cleanup_on_success(self, cleanup: SandboxCleanup) -> None:
         """Test cleanup on success removes sandbox."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir) / "sandbox"
@@ -194,7 +199,7 @@ class TestSandboxCleanup:
             assert not sandbox_dir.exists()
 
     @pytest.mark.asyncio
-    async def test_cleanup_on_failure_keep(self, cleanup) -> None:
+    async def test_cleanup_on_failure_keep(self, cleanup: SandboxCleanup) -> None:
         """Test cleanup on failure keeps sandbox when configured."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir) / "sandbox"
@@ -208,7 +213,7 @@ class TestSandboxCleanup:
             assert sandbox_dir.exists()
 
     @pytest.mark.asyncio
-    async def test_cleanup_on_failure_remove(self, cleanup) -> None:
+    async def test_cleanup_on_failure_remove(self, cleanup: SandboxCleanup) -> None:
         """Test cleanup on failure removes sandbox when not configured to keep."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sandbox_dir = Path(tmpdir) / "sandbox"

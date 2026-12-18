@@ -14,6 +14,7 @@ Requires: docker compose up -d before running (or use the CI workflow)
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+import httpx
 import pytest
 from playwright.async_api import APIRequestContext, async_playwright
 
@@ -65,6 +67,7 @@ class CommentPostingError(E2EError):
     """Failed to post comment."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to post comment: {status} - {body}")
 
 
@@ -72,6 +75,7 @@ class CommentsFetchError(E2EError):
     """Failed to fetch comments."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to get comments: {status} - {body}")
 
 
@@ -79,6 +83,7 @@ class PRFetchError(E2EError):
     """Failed to fetch pull requests."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to get PRs: {status} - {body}")
 
 
@@ -90,6 +95,10 @@ WEBHOOK_SECRET: Final[str] = os.getenv("GITEA_WEBHOOK_SECRET", "test-webhook-sec
 RUNNER_TOKEN: Final[str] = os.getenv("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
 # Internal network URL for webhook registration (Gitea container -> Runner container)
 RUNNER_WEBHOOK_URL: Final[str] = "http://ai-orchestra-runner:5678"
+
+# HTTP status codes
+HTTP_OK: Final[int] = 200
+HTTP_BAD_REQUEST: Final[int] = 400
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
@@ -198,8 +207,6 @@ def _resolve_runner_url() -> str:
 
 def _basic_auth_header() -> str:
     """Build Basic auth header for API calls."""
-    import base64
-
     return "Basic " + base64.b64encode(f"{ADMIN_USER}:{ADMIN_PASSWORD}".encode()).decode()
 
 
@@ -250,19 +257,18 @@ class HTTPTimeoutError(E2EError):
     """HTTP endpoint timeout."""
 
     def __init__(self, url: str) -> None:
+        """Initialize with the URL that timed out."""
         super().__init__(f"Timeout waiting for {url}")
 
 
 def _wait_for_http_ready(url: str, timeout: int = 60) -> None:
     """Wait for HTTP endpoint to be ready."""
-    import httpx
-
     # Initial delay to let the service fully start after container healthcheck passes
     time.sleep(2)
     for _ in range(timeout):
         try:
             resp = httpx.get(url, timeout=5)
-            if resp.status_code == 200:
+            if resp.status_code == HTTP_OK:
                 return
         except Exception:
             pass
@@ -321,7 +327,7 @@ def docker_compose_services() -> Generator[None, None, None]:
 
 
 @pytest.fixture
-async def api_context(docker_compose_services: None) -> AsyncGenerator[APIRequestContext, None]:
+async def api_context(_docker_compose_services: None) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Gitea API calls."""
     gitea_url = _resolve_gitea_url()
     async with async_playwright() as pw:
@@ -338,7 +344,7 @@ async def api_context(docker_compose_services: None) -> AsyncGenerator[APIReques
 
 @pytest.fixture
 async def runner_api_context(
-    docker_compose_services: None,
+    _docker_compose_services: None,
 ) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Runner API calls."""
     runner_url = _resolve_runner_url()
@@ -364,7 +370,7 @@ async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: s
     """Ensure webhook is registered for the repository."""
     # Check existing webhooks
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/hooks")
-    if resp.status < 400:
+    if resp.status < HTTP_OK:
         hooks = await resp.json()
         webhook_exists = any(
             "ai-orchestra" in hook.get("config", {}).get("url", "")
