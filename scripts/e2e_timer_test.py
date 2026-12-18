@@ -156,6 +156,16 @@ class GiteaClient:
         content = base64.b64decode(data["content"]).decode("utf-8")
         return content
 
+    async def list_open_pulls(self) -> list[dict[str, Any]]:
+        """List open pull requests in the repository."""
+        url = urljoin(
+            self.config.gitea_url,
+            f"/api/v1/repos/{self.config.gitea_owner}/{self.config.gitea_repo}/pulls",
+        )
+        response = await self.client.get(url, params={"state": "open"})
+        response.raise_for_status()
+        return response.json()
+
 
 class RunnerClient:
     """Client for interacting with the AI Orchestra Runner."""
@@ -326,7 +336,7 @@ This is a test of the AI Orchestra pipeline."""
         raise TimeoutError
 
     async def _verify_files(self) -> None:
-        """Verify timer application files exist and have correct content."""
+        """Verify timer application files exist and have correct content on the PR branch."""
         required_files = {
             "index.html": ["Timer", "timer-container", "timer-display", "Start", "Pause", "Reset"],
             "script.js": [
@@ -340,9 +350,24 @@ This is a test of the AI Orchestra pipeline."""
             "style.css": ["timer-container", "timer-display", "controls", ".btn"],
         }
 
+        # Find the latest PR from orchestra (head ref starts with "ai-orchestra/")
+        prs = await self.gitea.list_open_pulls()
+        orchestra_pr = None
+        for pr in prs:
+            head_ref = pr.get("head", {}).get("ref", "")
+            if head_ref.startswith("ai-orchestra/"):
+                orchestra_pr = pr
+                break
+
+        if not orchestra_pr:
+            raise AssertionError("No AI Orchestra PR found to verify files on")
+
+        pr_ref = orchestra_pr["head"]["ref"]
+        logger.info(f"Verifying files on PR branch: {pr_ref}")
+
         for file_path, required_strings in required_files.items():
             try:
-                content = await self.gitea.get_file_content(file_path)
+                content = await self.gitea.get_file_content(file_path, ref=pr_ref)
                 logger.info(f"✓ {file_path} exists ({len(content)} bytes)")
 
                 missing = [s for s in required_strings if s not in content]
@@ -353,7 +378,7 @@ This is a test of the AI Orchestra pipeline."""
 
             except httpx.HTTPStatusError as e:
                 if e.response.status_code == 404:  # noqa: PLR2004  # Gitea returns 404 for missing file
-                    msg = f"File not found: {file_path}"
+                    msg = f"File not found on {pr_ref}: {file_path}"
                     raise AssertionError(msg) from e
                 raise
 
