@@ -400,6 +400,16 @@ async def _load_settings() -> Settings:
         os.environ.setdefault("GITEA_ROOT_URL", DEFAULT_GITEA_URL + "/")
         os.environ.setdefault("GITEA_WEBHOOK_SECRET", "a" * 32)
         os.environ.setdefault("GITEA_RUNNER_TOKEN", "initial-token-for-setup")
+        os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-for-setup")
+        return Settings()
+    except SettingsValidationError as e:
+        # SettingsValidationError is a ValueError subclass, so it won't be caught by ValidationError
+        logger.warning("Settings validation failed (including auth), using defaults", error=str(e))
+        os.environ.setdefault("GITEA_ROOT_URL", DEFAULT_GITEA_URL + "/")
+        os.environ.setdefault("GITEA_WEBHOOK_SECRET", "a" * 32)
+        os.environ.setdefault("GITEA_RUNNER_TOKEN", "initial-token-for-setup")
+        os.environ.setdefault("ANTHROPIC_API_KEY", "test-key-for-setup")
+        os.environ.setdefault("ANTHROPIC_AUTH_TOKEN", "test-token-for-setup")
         return Settings()
 
 
@@ -429,7 +439,8 @@ async def _wait_and_verify_gitea(gitea_url: str) -> None:
 
 def _get_initial_token(settings: Settings) -> str | None:
     """Get initial token for authentication."""
-    return settings.GITEA_TOKEN or settings.GITEA_RUNNER_TOKEN
+    # GITEA_TOKEN was removed in favor of GITEA_RUNNER_TOKEN
+    return settings.GITEA_RUNNER_TOKEN
 
 
 async def _create_admin_and_token(auth: AdminAuth) -> str:

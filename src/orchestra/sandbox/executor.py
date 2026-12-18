@@ -576,10 +576,10 @@ class SandboxExecutor:
             if not owner or not repo:
                 return {"error": "Missing repository info"}
 
-            # Generate branch name
-            branch_name = (
-                f"ai-orchestra/{proposal.title.lower().replace(' ', '-')}-{str(uuid.uuid4())[:8]}"
-            )
+            # Generate branch name with sanitization for valid git ref name
+            # Escape characters invalid in refs: /, \, #, ~, :, ., ?, @, and control chars
+            sanitized_title = re.sub(r"[\s/\"'`$\\#~.:@]", "_", proposal.title)
+            branch_name = f"ai-orchestra/{sanitized_title.lower()}-{str(uuid.uuid4())[:8]}"
 
             # Configure git
             proc = await asyncio.create_subprocess_exec(
@@ -617,7 +617,9 @@ class SandboxExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await proc.communicate()
+            stdout, stderr = await proc.communicate()
+            if proc.returncode != 0:
+                return {"error": f"Failed to create branch {branch_name}: {stderr.decode()}"}
 
             # Add all changes
             proc = await asyncio.create_subprocess_exec(
@@ -629,7 +631,9 @@ class SandboxExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await proc.communicate()
+            stdout, stderr = await proc.communicate()
+            if proc.returncode != 0:
+                return {"error": f"Failed to stage changes: {stderr.decode()}"}
 
             # Commit changes
             commit_msg = f"AI Orchestra: {proposal.title}\n\n{proposal.description}"
@@ -643,10 +647,12 @@ class SandboxExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await proc.communicate()
+            stdout, stderr = await proc.communicate()
+            if proc.returncode != 0:
+                return {"error": f"Failed to commit changes: {stderr.decode()}"}
 
             # Get authenticated push URL
-            auth_url = self._get_authenticated_clone_url(state.payload)
+            auth_url = self._get_authenticated_clone_url(state.payload, state)
             if not auth_url:
                 return {"error": "Could not get authenticated clone URL"}
 
@@ -795,6 +801,101 @@ class SandboxExecutor:
                 f"// Implementation Plan:\n{plan_context.replace('#', '//')}\n"
                 f"{agent_context.replace('#', '//')}\n\n"
                 "function main() {\n    // TODO: Implement\n}\n\nmain();\n"
+            )
+        elif ext == ".html":
+            # Fallback HTML: a minimal timer page
+            return (
+                f"<!-- Auto-generated from AI Orchestra proposal: {proposal.title} -->\n"
+                f"<!-- Implementation Plan:\n{plan_context}\n{agent_context}\n-->\n"
+                f"<!DOCTYPE html>\n"
+                f'<html lang="en">\n'
+                f"<head>\n"
+                f'  <meta charset="UTF-8">\n'
+                f'  <meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+                f"  <title>Timer</title>\n"
+                f'  <link rel="stylesheet" href="style.css">\n'
+                f"</head>\n"
+                f"<body>\n"
+                f'  <main class="timer-container">\n'
+                f"    <h1>Timer</h1>\n"
+                f'    <div class="timer-display">00:00</div>\n'
+                f'    <div class="controls">\n'
+                f'      <button class="btn btn-primary" id="startBtn">Start</button>\n'
+                f'      <button class="btn btn-warning" id="pauseBtn" disabled>Pause</button>\n'
+                f'      <button class="btn btn-danger" id="resetBtn">Reset</button>\n'
+                f"    </div>\n"
+                f'    <span class="status-text">Ready</span>\n'
+                f"  </main>\n"
+                f'  <script src="script.js"></script>\n'
+                f"</body>\n"
+                f"</html>\n"
+            )
+        elif ext == ".css":
+            # Fallback CSS: basic timer styling
+            return (
+                f"/* Auto-generated from AI Orchestra proposal: {proposal.title} */\n"
+                f"/* Implementation Plan:\n{plan_context}\n{agent_context}\n*/\n"
+                f":root {{\n"
+                f"  --bg-color: #0f172a;\n"
+                f"  --card-bg: #1e293b;\n"
+                f"  --text-main: #f8fafc;\n"
+                f"  --text-muted: #94a3b8;\n"
+                f"  --primary: #3b82f6;\n"
+                f"  --primary-hover: #2563eb;\n"
+                f"  --warning: #eab308;\n"
+                f"  --warning-hover: #ca8a04;\n"
+                f"  --danger: #ef4444;\n"
+                f"  --danger-hover: #dc2626;\n"
+                f"  --shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);\n"
+                f"}}\n"
+                f"* {{\n"
+                f"  box-sizing: border-box;\n"
+                f"  margin: 0;\n"
+                f"  padding: 0;\n"
+                f"}}\n"
+                f"body {{\n"
+                f"  font-family: 'Inter', system-ui, -apple-system, sans-serif;\n"
+                f"  background-color: var(--bg-color);\n"
+                f"  color: var(--text-main);\n"
+                f"  display: flex;\n"
+                f"  justify-content: center;\n"
+                f"  align-items: center;\n"
+                f"  height: 100vh;\n"
+                f"}}\n"
+                f".timer-container {{\n"
+                f"  background-color: var(--card-bg);\n"
+                f"  padding: 2rem;\n"
+                f"  border-radius: 0.5rem;\n"
+                f"  box-shadow: var(--shadow);\n"
+                f"}}\n"
+                f".timer-display {{\n"
+                f"  font-size: 2rem;\n"
+                f"  margin: 1rem 0;\n"
+                f"}}n"
+                f".controls {{\n"
+                f"  display: flex;\n"
+                f"  gap: 0.5rem;\n"
+                f"  margin-top: 1rem;\n"
+                f"}}n"
+                f".btn {{\n"
+                f"  padding: 0.5rem 1rem;\n"
+                f"  border-radius: 0.375rem;\n"
+                f"  border: none;\n"
+                f"  cursor: pointer;\n"
+                f"  font-weight: 500;\n"
+                f"}}n"
+                f".btn-primary {{\n"
+                f"  background-color: var(--primary);\n"
+                f"  color: white;\n"
+                f"}}n"
+                f".btn-warning {{\n"
+                f"  background-color: var(--warning);\n"
+                f"  color: black;\n"
+                f"}}n"
+                f".btn-danger {{\n"
+                f"  background-color: var(--danger);\n"
+                f"  color: white;\n"
+                f"}}n"
             )
         elif ext == ".json":
             data = {

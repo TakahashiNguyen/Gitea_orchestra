@@ -218,12 +218,14 @@ class MultiAgentSupervisor:
             repo = payload.repository
             owner = self._get_owner_login(repo.owner) if repo.owner else ""
             clone_url = str(repo.clone_url) if repo.clone_url else ""
+            default_branch = getattr(repo, "default_branch", "main")
             return {
                 "owner": owner,
                 "name": repo.name,
                 "full_name": repo.full_name,
                 "clone_url": clone_url,
                 "html_url": repo.html_url,
+                "default_branch": default_branch,
             }
         return {}
 
@@ -714,12 +716,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 if (
@@ -753,12 +750,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 result = state.execution_result
@@ -821,12 +813,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 body = (
@@ -865,12 +852,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 body = (
@@ -932,12 +914,7 @@ class MultiAgentSupervisor:
             return None
 
         repo_owner = payload.repository.owner
-        if isinstance(repo_owner, User):
-            owner: str = repo_owner.login
-        elif repo_owner:
-            owner = str(repo_owner)
-        else:
-            owner = ""
+        owner = self._get_owner_login(repo_owner)
         repo: str = payload.repository.name or ""
 
         issue_number = 0

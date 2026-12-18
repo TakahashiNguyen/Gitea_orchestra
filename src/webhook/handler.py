@@ -314,10 +314,17 @@ async def handle_webhook(
             detail="Invalid JSON payload",
         ) from e
 
+    if not isinstance(payload_dict, dict):
+        # Pydantic's model() accepts a dict; a list or other type will raise TypeError
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Payload must be an object, got {type(payload_dict).__name__}",
+        )
+
     # Parse payload based on event type (validate early)
     try:
         payload = parse_webhook_payload(event_type, payload_dict)
-    except ValidationError as e:
+    except (ValidationError, TypeError) as e:
         logger.exception("Payload validation failed", error=str(e), event_type=event_type)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

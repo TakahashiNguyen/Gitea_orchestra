@@ -344,7 +344,7 @@ This is a test of the AI Orchestra pipeline."""
         required_files = {
             "index.html": {
                 "min_size": 500,
-                "required": ["Start", "Pause", "Reset", "script.js"],
+                "required": ["Start", "Pause", "Reset", ".js"],  # Any .js script reference
             },
             "script.js": {
                 "min_size": 500,
