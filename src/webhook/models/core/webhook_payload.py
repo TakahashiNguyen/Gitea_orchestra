@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 from pydantic import BaseModel, Field
 
-if TYPE_CHECKING:
-    from src.webhook.models.core.commit import Commit
-    from src.webhook.models.core.repository import Repository
-    from src.webhook.models.core.user import User
+from src.webhook.models.core.commit import (  # noqa: TC001  # required at runtime by Pydantic v2
+    Commit,
+)
+from src.webhook.models.core.repository import (  # noqa: TC001  # required at runtime by Pydantic v2
+    Repository,
+)
+from src.webhook.models.core.user import User  # noqa: TC001  # required at runtime by Pydantic v2
 
 
 class WebhookPayload(BaseModel):

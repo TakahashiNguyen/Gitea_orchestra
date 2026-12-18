@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from src.orchestra.state.agent_role import AgentRole
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.skills.loader import SkillLoader
-    from src.webhook.models import AnyPayload
+    from src.webhook.models.types import AnyPayload
 
 logger = get_logger(__name__)
 settings = get_settings()

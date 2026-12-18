@@ -19,6 +19,7 @@ from src.orchestra.state.execution_result import (
 from src.orchestra.state.solution_proposal import (
     SolutionProposal,  # required at runtime by Pydantic v2  # noqa: TC001
 )
+from src.orchestra.state.state_merger import StateMerger
 from src.orchestra.state.thinking_log_entry import (
     ThinkingLogEntry,  # required at runtime by Pydantic v2  # noqa: TC001
 )
@@ -54,48 +55,60 @@ class OrchestraState(BaseModel):
     """
 
     # Input - use merge functions so resume can overwrite without a LangGraph conflict
-    event_type: Annotated[str, Any] = ""
-    payload: Annotated[AnyPayload | None, Any] = None
-    trigger_command: Annotated[str | None, Any] = None
-    delivery_id: Annotated[str, Any] = ""
+    event_type: Annotated[str, StateMerger.merge_str] = ""
+    payload: Annotated[AnyPayload | None, StateMerger.merge_any_payload] = None
+    trigger_command: Annotated[str | None, StateMerger.merge_str] = None
+    delivery_id: Annotated[str, StateMerger.merge_str] = ""
 
     # Routing - use merge functions
-    agent_roles: Annotated[list[AgentRole], Any] = Field(default_factory=list)
-    current_agent: Annotated[AgentRole | None, Any] = None
+    agent_roles: Annotated[list[AgentRole], StateMerger.merge_agent_roles] = Field(
+        default_factory=list
+    )
+    current_agent: Annotated[AgentRole | None, StateMerger.merge_str] = None
 
     # Agent outputs - use merge function for dict updates
-    agent_outputs: Annotated[dict[AgentRole, AgentOutput], Any] = Field(default_factory=dict)
+    agent_outputs: Annotated[dict[AgentRole, AgentOutput], StateMerger.merge_agent_outputs] = Field(
+        default_factory=dict
+    )
 
     # Proposals - use merge function for list updates
-    proposals: Annotated[list[SolutionProposal], Any] = Field(default_factory=list)
+    proposals: Annotated[list[SolutionProposal], StateMerger.merge_proposals] = Field(
+        default_factory=list
+    )
 
     # Human-in-the-loop - use merge dict so resume can overwrite without conflict
-    human_selection: Annotated[dict[str, Any] | None, Any] = None
-    selected_proposal: Annotated[SolutionProposal | None, Any] = None
-    proposals_posted: Annotated[bool, Any] = False
+    human_selection: Annotated[dict[str, Any] | None, StateMerger.merge_dict] = None
+    selected_proposal: Annotated[SolutionProposal | None, StateMerger.merge_any_payload] = None
+    proposals_posted: Annotated[bool, StateMerger.merge_bool] = False
 
     # Persisted Gitea context for checkpoint recovery (when payload is lost)
-    gitea_owner: Annotated[str, Any] = ""
-    gitea_repo: Annotated[str, Any] = ""
-    gitea_issue_number: Annotated[int | None, Any] = None
-    gitea_pr_number: Annotated[int | None, Any] = None
+    gitea_owner: Annotated[str, StateMerger.merge_str] = ""
+    gitea_repo: Annotated[str, StateMerger.merge_str] = ""
+    gitea_issue_number: Annotated[int | None, StateMerger.merge_any_payload] = None
+    gitea_pr_number: Annotated[int | None, StateMerger.merge_any_payload] = None
 
     # Execution
-    execution_result: Annotated[ExecutionResult | None, Any] = None
+    execution_result: Annotated[ExecutionResult | None, StateMerger.merge_any_payload] = None
 
     # Status - use merge functions
-    status: Annotated[str, Any] = "started"
-    error: Annotated[str | None, Any] = None
+    status: Annotated[str, StateMerger.merge_str] = "started"
+    error: Annotated[str | None, StateMerger.merge_str] = None
 
     # Metadata - use merge functions
-    created_at: Annotated[datetime, Any] = Field(default_factory=lambda: datetime.now(UTC))
-    updated_at: Annotated[datetime, Any] = Field(default_factory=lambda: datetime.now(UTC))
-    metadata: Annotated[dict[str, Any], Any] = Field(default_factory=dict)
+    created_at: Annotated[datetime, StateMerger.merge_created_at] = Field(
+        default_factory=lambda: datetime.now(UTC)
+    )
+    updated_at: Annotated[datetime, StateMerger.merge_str] = Field(
+        default_factory=lambda: datetime.now(UTC)
+    )
+    metadata: Annotated[dict[str, Any], StateMerger.merge_dict] = Field(default_factory=dict)
 
     # Real-time status and logging - use merge functions for list updates
-    thinking_logs: Annotated[list[ThinkingLogEntry], Any] = Field(default_factory=list)
-    repo_info: Annotated[dict[str, Any] | None, Any] = None
-    issue_or_pr_info: Annotated[dict[str, Any] | None, Any] = None
+    thinking_logs: Annotated[list[ThinkingLogEntry], StateMerger.merge_thinking_logs] = Field(
+        default_factory=list
+    )
+    repo_info: Annotated[dict[str, Any] | None, StateMerger.merge_dict] = None
+    issue_or_pr_info: Annotated[dict[str, Any] | None, StateMerger.merge_dict] = None
 
     model_config = {"arbitrary_types_allowed": True}
 

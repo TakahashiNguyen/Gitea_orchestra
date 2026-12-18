@@ -7,13 +7,13 @@ Uses gzip + base64url + HMAC-SHA256 for integrity and tamper detection.
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
+import importlib
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, Field
 
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
-from src.orchestra.state.serializer import StateSerializer
 from src.orchestra.state.solution_proposal import SolutionProposal
 from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
 from src.webhook.models.payloads.issues_payload import IssuesPayload
@@ -21,6 +21,7 @@ from src.webhook.models.payloads.pull_request_comment_payload import PullRequest
 from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
 
 if TYPE_CHECKING:
+    from src.orchestra.state.serializer import StateSerializer
     from src.webhook.models.types import AnyPayload
 
 
@@ -197,7 +198,7 @@ class MinimalOrchestraState(BaseModel):
         Returns:
             Encoded string ready for comment embedding.
         """
-        return StateSerializer.encode_state_for_comment(state)
+        return _serializer().encode_state_for_comment(state)
 
     @staticmethod
     def decode_state_from_comment(encoded: str) -> MinimalOrchestraState | None:
@@ -209,7 +210,7 @@ class MinimalOrchestraState(BaseModel):
         Returns:
             MinimalOrchestraState if valid, None if invalid/tampered.
         """
-        return StateSerializer.decode_state_from_comment(encoded)
+        return _serializer().decode_state_from_comment(encoded)
 
     @staticmethod
     def extract_state_marker(comment_body: str) -> str | None:
@@ -221,7 +222,7 @@ class MinimalOrchestraState(BaseModel):
         Returns:
             Encoded state string if found, None otherwise.
         """
-        return StateSerializer.extract_state_marker(comment_body)
+        return _serializer().extract_state_marker(comment_body)
 
     @staticmethod
     def embed_state_marker(comment_body: str, encoded_state: str) -> str:
@@ -234,4 +235,10 @@ class MinimalOrchestraState(BaseModel):
         Returns:
             Updated comment body with marker.
         """
-        return StateSerializer.embed_state_marker(comment_body, encoded_state)
+        return _serializer().embed_state_marker(comment_body, encoded_state)
+
+
+def _serializer() -> type[StateSerializer]:
+    """Return StateSerializer imported lazily (avoids circular import)."""
+    module = importlib.import_module("src.orchestra.state.serializer")
+    return cast("type[StateSerializer]", module.StateSerializer)

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from langgraph.graph import END, StateGraph
 
 from src.gitea_client.client import GiteaClient
+from src.gitea_client.users import CreatePullRequestParams
 from src.observability.logging import get_logger
 from src.orchestra.agents.architect import ArchitectAgent
 from src.orchestra.agents.coder import CoderAgent
@@ -1050,12 +1051,14 @@ class MultiAgentSupervisor:
 
                 # Use Gitea client to create PR
                 await client.users.create_pull_request(
-                    owner=owner,
-                    repo=repo,
-                    title=pr_title,
-                    body=pr_body,
-                    head=branch,
-                    base=default_branch,
+                    CreatePullRequestParams(
+                        owner=owner,
+                        repo=repo,
+                        title=pr_title,
+                        body=pr_body,
+                        head=branch,
+                        base=default_branch,
+                    )
                 )
                 logger.info("Created PR from branch", branch=branch)
 

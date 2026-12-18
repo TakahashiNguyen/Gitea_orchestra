@@ -3,24 +3,25 @@
 import importlib
 import os
 import sys
+from types import ModuleType
 from unittest.mock import patch
-
-from src.config import (
-    _MAX_CONCURRENT_JOBS,
-    _MIN_SANDBOX_TIMEOUT,
-    settings,
-)
 
 # Magic number replacements for test assertions.
 _CLAUDE_MAX_TOKENS_DEFAULT = 4096
 _PLAYWRIGHT_TIMEOUT_DEFAULT = 30000
+_SANDBOX_TIMEOUT_DEFAULT = 300
+_MAX_CONCURRENT_JOBS_DEFAULT = 5
 
 
 class TestConfig:
     """Tests for config module."""
 
-    def _reload_config(self) -> object:
-        """Reload the config module to pick up new env vars."""
+    def _reload_config(self) -> ModuleType:
+        """Reload the config module to pick up new env vars.
+
+        Returns:
+            The reloaded module (its ``settings`` attribute is the fresh instance).
+        """
         module_name = "src.config"
         if module_name in sys.modules:
             importlib.reload(sys.modules[module_name])
@@ -37,7 +38,8 @@ class TestConfig:
                 "GITEA_RUNNER_TOKEN": "runner-token-16-chars",
             },
         ):
-            self._reload_config()
+            reloaded = self._reload_config()
+            settings = reloaded.settings
 
             assert settings.GITEA_ROOT_URL == "http://localhost:3000/"
             assert settings.ANTHROPIC_API_KEY == "sk-ant-test-key-12345678901234567890"
@@ -57,12 +59,13 @@ class TestConfig:
             },
             clear=True,
         ):
-            self._reload_config()
+            reloaded = self._reload_config()
+            settings = reloaded.settings
 
             assert settings.CLAUDE_MODEL == "claude-sonnet-5-5"
             assert settings.CLAUDE_MAX_TOKENS == _CLAUDE_MAX_TOKENS_DEFAULT
             assert settings.SANDBOX_RUNTIME == "runsc"
-            assert settings.SANDBOX_TIMEOUT == _MIN_SANDBOX_TIMEOUT
+            assert settings.SANDBOX_TIMEOUT == _SANDBOX_TIMEOUT_DEFAULT
             assert settings.SANDBOX_MEMORY == "512M"
             assert settings.SANDBOX_CPUS == 1.0
             assert settings.SANDBOX_KEEP_ON_FAILURE is False
@@ -87,7 +90,8 @@ class TestConfig:
             },
             clear=True,
         ):
-            self._reload_config()
+            reloaded = self._reload_config()
+            settings = reloaded.settings
 
             assert settings.GITEA_RUNNER_TOKEN == "runner-token-16-chars"
 
@@ -95,8 +99,9 @@ class TestConfig:
         """Test that settings load with code defaults when env vars are absent."""
         # The settings module loads with defaults when env vars are absent,
         # so import should succeed without raising ValidationError.
+        settings = self._reload_config().settings
 
         # Assert on fields not overridden by a local .env file
         assert isinstance(settings.CLAUDE_MODEL, str)
         assert settings.CLAUDE_MAX_TOKENS == _CLAUDE_MAX_TOKENS_DEFAULT
-        assert settings.MAX_CONCURRENT_JOBS == _MAX_CONCURRENT_JOBS
+        assert settings.MAX_CONCURRENT_JOBS == _MAX_CONCURRENT_JOBS_DEFAULT

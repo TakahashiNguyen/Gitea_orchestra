@@ -16,11 +16,6 @@ import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:
-    import logging
-
-    from src.observability.logging import LoggingConfig
-
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from pydantic import ValidationError
 
@@ -41,6 +36,9 @@ from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
 logger = LoggingConfig.get_logger(__name__)
 
 if TYPE_CHECKING:
+    from structlog.stdlib import BoundLogger
+
+    from src.webhook.models.core.comment import Comment
     from src.webhook.models.types import AnyPayload
 
 # Main webhook router
@@ -401,13 +399,13 @@ class WebhookHandler:
 # ---- Webhook endpoints (prefix /webhook) ----
 
 
-def _extract_comment_author(comment: object) -> str:
+def _extract_comment_author(comment: Comment) -> str:
     """Extract author login from a comment object."""
     comment_user = comment.user
     if comment_user:
         if isinstance(comment_user, dict):
-            return comment_user.get("login", "unknown")
-        return comment_user.login
+            return str(comment_user.get("login", "unknown"))
+        return str(comment_user.login)
     return "unknown"
 
 
@@ -436,7 +434,7 @@ _GLOBAL_ACTIONS: frozenset[str] = frozenset({"approve", "reject", "status", "can
 
 
 def _parse_and_validate_payload(
-    event_type: str, body: bytes, logger: logging.Logger
+    event_type: str, body: bytes, logger: BoundLogger
 ) -> tuple[dict[str, Any], IssueCommentPayload] | None:
     """Parse JSON payload and validate it is an IssueCommentPayload.
 

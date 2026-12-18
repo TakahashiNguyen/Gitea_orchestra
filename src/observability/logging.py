@@ -132,6 +132,7 @@ class LoggingConfig:
 # Initialize logging on module import
 LoggingConfig.setup_logging()
 
+
 def get_logger(name: str) -> BoundLogger:
     """Get a structured logger instance by module name.
 

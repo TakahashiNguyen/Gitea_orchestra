@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
+from src.webhook.models.core.pull_request import (  # noqa: TC001  # required at runtime by Pydantic v2
+    PullRequest,
+)
 from src.webhook.models.core.webhook_payload import WebhookPayload
-
-if TYPE_CHECKING:
-    from src.webhook.models.core.pull_request import PullRequest
-    from src.webhook.models.enums.action_type import ActionType
+from src.webhook.models.enums.action_type import (  # noqa: TC001  # required at runtime by Pydantic v2
+    ActionType,
+)
 
 
 class PullRequestPayload(WebhookPayload):

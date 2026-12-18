@@ -12,6 +12,7 @@ from pathlib import Path
 
 from src.config import settings
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
+from src.gitea_orchestra.mcp_params import CreateOrUpdateFileParams
 from src.observability.logging import LoggingConfig
 from src.orchestra.agents.claude_sdk_agent_pool import ClaudeSDKAgentPool
 from src.orchestra.sandbox.clone_url_handler import CloneURLHandler
@@ -86,40 +87,43 @@ class WorkflowExecutor:
 
     async def _run_full_workflow(self, state: WorkflowState) -> bool:
         """Run the complete workflow from Architect to Security."""
+        success = True
         try:
             # Phase 1: Architect
             if not await self._run_architect_phase(state):
-                return False
+                success = False
 
             # Phase 2: Coder
-            if not await self._run_coder_phase(state):
-                return False
+            if success and not await self._run_coder_phase(state):
+                success = False
 
             # Phase 3: Reviewer (with direct Coder interaction)
-            if not await self._run_reviewer_phase(state):
-                return False
+            if success and not await self._run_reviewer_phase(state):
+                success = False
 
             # Phase 4: DevOps
-            if not await self._run_devops_phase(state):
-                return False
+            if success and not await self._run_devops_phase(state):
+                success = False
 
             # Phase 5: Security (with direct Arch/Coder interaction)
-            if not await self._run_security_phase(state):
-                return False
+            if success and not await self._run_security_phase(state):
+                success = False
 
             # Complete
-            await self._complete_workflow(state)
+            if success:
+                await self._complete_workflow(state)
 
         except Exception as e:
             logger.exception("Workflow execution failed", issue_id=self.issue_id, error=str(e))
             state.status = WorkflowStatus.FAILED
             state.error = str(e)
             self.state_manager.update_state(self.issue_id, state)
-            return False
+            success = False
 
-        else:
-            return True
+        return success
 
+    async def _run_architect_phase(self, state: WorkflowState) -> bool:
+        """Run Architect phase: analyze issue and produce architecture proposal."""
         state.start_phase(AgentRole.ARCHITECT)
         self.state_manager.update_state(self.issue_id, state)
 
@@ -539,8 +543,6 @@ class WorkflowExecutor:
             if tech.tools:
                 overview_content += f"**Tools:** {', '.join(tech.tools)}\n"
 
-            from src.gitea_orchestra.mcp_params import CreateOrUpdateFileParams
-
             # Write architecture overview
             await self.mcp_client.create_or_update_file(
                 CreateOrUpdateFileParams(
@@ -619,7 +621,7 @@ class WorkflowExecutor:
 
     async def _reviewer_coder_interaction(
         self,
-        state: WorkflowState,
+        _state: WorkflowState,
         proposal: ReviewerProposal,
         pr_number: int,
     ) -> None:
@@ -686,9 +688,9 @@ class WorkflowExecutor:
 
     async def _security_arch_coder_interaction(
         self,
-        state: WorkflowState,
-        proposal: SecurityProposal,
-        pr_number: int | None,
+        _state: WorkflowState,
+        _proposal: SecurityProposal,
+        _pr_number: int | None,
     ) -> None:
         """Direct interaction between Security and Architect/Coder."""
         logger.info("Starting Security-Arch/Coder interaction", issue_id=self.issue_id)
@@ -724,12 +726,7 @@ class WorkflowExecutor:
             return False
 
         # If current role was just approved, move to next
-        if state.status == WorkflowStatus.IN_PROGRESS:
-            # The phase was completed, move to next
-            next_idx = current_idx + 1
-        else:
-            # Still awaiting approval for current role (shouldn't happen)
-            next_idx = current_idx
+        next_idx = current_idx + 1 if state.status == WorkflowStatus.IN_PROGRESS else current_idx
 
         if next_idx >= len(role_order):
             # All phases complete
@@ -741,22 +738,17 @@ class WorkflowExecutor:
 
         # Execute remaining phases
         remaining_roles = role_order[next_idx:]
+        phase_runners = {
+            AgentRole.ARCHITECT: self._run_architect_phase,
+            AgentRole.CODER: self._run_coder_phase,
+            AgentRole.REVIEWER: self._run_reviewer_phase,
+            AgentRole.DEVOPS: self._run_devops_phase,
+            AgentRole.SECURITY: self._run_security_phase,
+        }
         for role in remaining_roles:
-            if role == AgentRole.ARCHITECT:
-                if not await self._run_architect_phase(state):
-                    return False
-            elif role == AgentRole.CODER:
-                if not await self._run_coder_phase(state):
-                    return False
-            elif role == AgentRole.REVIEWER:
-                if not await self._run_reviewer_phase(state):
-                    return False
-            elif role == AgentRole.DEVOPS:
-                if not await self._run_devops_phase(state):
-                    return False
-            elif role == AgentRole.SECURITY:
-                if not await self._run_security_phase(state):
-                    return False
+            runner = phase_runners[role]
+            if not await runner(state):
+                return False
 
         await self._complete_workflow(state)
         return True
