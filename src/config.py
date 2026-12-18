@@ -631,6 +631,14 @@ class Settings(BaseSettings):
             raise SettingsValidationError(f"ORCHESTRA_REQUIRE_APPROVAL missing roles: {missing}")
         return v
 
+    @property
+    def GITEA_TOKEN(self) -> str:
+        """Backward compatibility property for GITEA_TOKEN.
+
+        Returns GITEA_RUNNER_TOKEN for legacy code compatibility.
+        """
+        return self.GITEA_RUNNER_TOKEN
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

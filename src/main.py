@@ -22,9 +22,8 @@ from src.config import settings
 from src.observability.logging import LoggingConfig
 from src.observability.metrics import MetricsConfig
 from src.observability.tracing import TracingConfig
-from src.orchestra.router import router as orchestra_router
-from src.webhook.claude_hook import router as claude_hook_router
-from src.webhook.handler import router as webhook_router
+from src.orchestra.router import router
+from src.webhook.webhook import claude_hook_router, webhook_router
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -63,7 +62,7 @@ app = FastAPI(
 # Include routers
 app.include_router(webhook_router, prefix="/webhook", tags=["webhook"])
 app.include_router(claude_hook_router, prefix="/claude-webhook", tags=["claude-webhook"])
-app.include_router(orchestra_router, prefix="/orchestra", tags=["orchestra"])
+app.include_router(router, prefix="/orchestra", tags=["orchestra"])
 
 
 @app.get("/healthz", tags=["health"])

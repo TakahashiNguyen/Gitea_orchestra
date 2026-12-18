@@ -14,6 +14,7 @@ from src.config import settings
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
 from src.observability.logging import LoggingConfig
 from src.orchestra.agents.claude_sdk_agent_pool import ClaudeSDKAgentPool
+from src.orchestra.sandbox.clone_url_handler import CloneURLHandler
 from src.orchestra.state.new_models.state_manager import StateManager
 from src.orchestra.state.new_models.workflow_state import (
     AgentRole,
@@ -43,6 +44,11 @@ class WorkflowExecutor:
         self.mcp_client = GiteaMCPClient()
         self.sandbox_base = Path(settings.ORCHESTRA_SANDBOX_BASE_PATH) / str(issue_id)
         self.agent_pool = ClaudeSDKAgentPool(issue_id, self.mcp_client, self.sandbox_base)
+        self.clone_url_handler = CloneURLHandler(
+            gitea_url=settings.GITEA_URL,
+            gitea_root_url=settings.GITEA_ROOT_URL,
+            gitea_runner_token=settings.GITEA_RUNNER_TOKEN,
+        )
 
     async def execute(self, trigger_role: AgentRole, trigger_action: str) -> bool:
         """Execute the workflow starting from the trigger role."""
@@ -404,6 +410,8 @@ class WorkflowExecutor:
         # Shallow clone
         if not repo_path.exists():
             clone_url = f"{settings.GITEA_URL}/{self.owner}/{self.repo}.git"
+            # Rewrite clone URL to use internal Gitea hostname
+            clone_url = self.clone_url_handler._rewrite_clone_url(clone_url)
             # Use token for auth
             token = settings.MCP_GITEA_TOKEN or settings.GITEA_RUNNER_TOKEN
             auth_url = clone_url.replace("http://", f"http://oauth2:{token}@")
@@ -661,8 +669,12 @@ class WorkflowExecutor:
                         logger.info("All findings resolved", issue_id=self.issue_id)
                         return
                     proposal = new_proposal
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.exception(
+                        "Error in reviewer-coder interaction, continuing with current proposal",
+                        error=str(e),
+                        issue_id=self.issue_id,
+                    )
 
         logger.warning("Max iterations reached, some findings may remain", issue_id=self.issue_id)
 

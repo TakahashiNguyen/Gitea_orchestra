@@ -267,18 +267,13 @@ class MultiAgentSupervisor:
             owner: Repository owner from payload (User object, login string, or dict).
 
         Returns:
-            Owner login string.
-
-        Raises:
-            ValueError: If owner cannot be resolved to a valid login string.
+            Owner login string, or empty string if owner is None or empty.
         """
         if owner is None:
-            msg = "Owner is None"
-            raise ValueError(msg)
+            return ""
         if isinstance(owner, str):
             if not owner:
-                msg = "Owner login string is empty"
-                raise ValueError(msg)
+                return ""
             return owner
         if isinstance(owner, dict):
             login = owner.get("login")
@@ -1055,18 +1050,15 @@ class MultiAgentSupervisor:
 *Created by AI Orchestra*"""
 
                 # Use Gitea client to create PR
-                if hasattr(client, "create_pull_request"):
-                    await client.create_pull_request(
-                        owner=owner,
-                        repo=repo,
-                        title=pr_title,
-                        body=pr_body,
-                        head=branch,
-                        base=default_branch,
-                    )
-                    logger.info("Created PR from branch", branch=branch)
-                else:
-                    logger.warning("Gitea client does not have create_pull_request method")
+                await client.users.create_pull_request(
+                    owner=owner,
+                    repo=repo,
+                    title=pr_title,
+                    body=pr_body,
+                    head=branch,
+                    base=default_branch,
+                )
+                logger.info("Created PR from branch", branch=branch)
 
         except Exception as e:
             logger.exception("Failed to create PR", error=str(e))

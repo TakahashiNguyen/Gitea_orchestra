@@ -158,7 +158,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -285,7 +285,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post("/webhook", content=body, headers=headers)
 
@@ -656,7 +656,7 @@ class TestWebhookHandler:
         body = json.dumps(bot_payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -800,7 +800,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -926,7 +926,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -1052,7 +1052,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -1178,7 +1178,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -1304,7 +1304,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -1430,7 +1430,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_approval_command", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_approval_command", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
@@ -1556,7 +1556,7 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.webhook.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False

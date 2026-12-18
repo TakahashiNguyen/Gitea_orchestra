@@ -245,9 +245,9 @@ class GiteaMCPClient:
             return MCPToolResult(success=False, error="MCP client not connected")
 
         try:
-            # Find the tool in all tools (not just filtered)
+            # Find the tool in filtered tools (not all tools)
             tool = None
-            for t in self._all_tools:
+            for t in self._tools:
                 if hasattr(t, "name") and t.name == tool_name:
                     tool = t
                     break
@@ -657,12 +657,14 @@ class GiteaMCPClient:
         """
         labels: list[str] = []
         if data.get("labels"):
-            labels = [label["name"] for label in data["labels"] if label.get("name")]
+            labels = [label["name"] for label in data["labels"] if label.get("name") is not None]
 
         assignees: list[str] = []
         if data.get("assignees"):
             assignees = [
-                assignee["login"] for assignee in data["assignees"] if assignee.get("login")
+                assignee["login"]
+                for assignee in data["assignees"]
+                if assignee.get("login") is not None
             ]
 
         author = ""

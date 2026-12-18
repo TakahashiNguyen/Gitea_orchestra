@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from src.orchestra.models.claude_code import ClaudeSDKError as ClaudeCLIError
+from src.orchestra.models.claude_code import ClaudeSDKError
 
 
 class TestClaudeHook:
@@ -23,7 +23,7 @@ class TestClaudeHook:
         body = json.dumps(sample_issue_payload).encode()
 
         with patch(
-            "src.webhook.claude_hook.run_claude_cli",
+            "src.webhook.webhook.run_claude_cli",
             new_callable=AsyncMock,
             return_value="proposal A",
         ) as mock_cli:
@@ -156,7 +156,7 @@ class TestClaudeHook:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.claude_hook.run_claude_cli",
+            "src.webhook.webhook.run_claude_cli",
             new_callable=AsyncMock,
             return_value="fix: the off-by-one",
         ) as mock_cli:
@@ -178,9 +178,9 @@ class TestClaudeHook:
         body = json.dumps(sample_issue_payload).encode()
 
         with patch(
-            "src.webhook.claude_hook.run_claude_cli",
+            "src.orchestra.models.claude_code.run_claude_cli",
             new_callable=AsyncMock,
-            side_effect=ClaudeCLIError("Claude Code CLI not found on PATH"),
+            side_effect=ClaudeSDKError("Claude Code CLI not found on PATH"),
         ):
             response = await async_client.post(
                 "/claude-webhook/simulate", content=body, headers=headers
@@ -199,7 +199,9 @@ class TestClaudeHook:
         }
         body = json.dumps(sample_issue_payload).encode()
 
-        with patch("src.webhook.claude_hook.run_claude_cli", new_callable=AsyncMock) as mock_cli:
+        with patch(
+            "src.orchestra.models.claude_code.run_claude_cli", new_callable=AsyncMock
+        ) as mock_cli:
             response = await async_client.post(
                 "/claude-webhook/simulate", content=body, headers=headers
             )

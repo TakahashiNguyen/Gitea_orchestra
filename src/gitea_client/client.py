@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.gitea_client.base import GiteaBaseClient
 from src.gitea_client.files import GiteaFilesClient
 from src.gitea_client.issues import GiteaIssuesClient
 from src.gitea_client.pulls import GiteaPullsClient
@@ -49,12 +50,30 @@ class GiteaClient:
 
         Returns:
             Self for chaining.
+
+        Raises:
+            Exception: If any sub-client fails to initialize, already initialized
+                clients are properly cleaned up before re-raising.
         """
-        await self.issues.__aenter__()
-        await self.pulls.__aenter__()
-        await self.files.__aenter__()
-        await self.users.__aenter__()
-        return self
+        initialized: list[GiteaBaseClient] = []
+        try:
+            await self.issues.__aenter__()
+            initialized.append(self.issues)
+            await self.pulls.__aenter__()
+            initialized.append(self.pulls)
+            await self.files.__aenter__()
+            initialized.append(self.files)
+            await self.users.__aenter__()
+            initialized.append(self.users)
+            return self
+        except Exception:
+            # Rollback: clean up already initialized clients
+            for client in reversed(initialized):
+                try:
+                    await client.__aexit__(None, None, None)
+                except Exception:
+                    pass
+            raise
 
     async def __aexit__(
         self,

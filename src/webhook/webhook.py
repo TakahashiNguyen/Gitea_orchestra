@@ -3,6 +3,7 @@
 Handles incoming webhooks from Gitea with HMAC verification, whitelist,
 anti-loop, idempotency, and file-based locking.
 Only processes `issue_comment` events with `created` action.
+Also exposes a Claude hook endpoint for testing Gitea -> AI interaction.
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ import asyncio
 import hashlib
 import hmac
 import json
-from typing import Any
+import shutil
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from pydantic import ValidationError
@@ -19,18 +21,33 @@ from pydantic import ValidationError
 from src.config import settings
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
 from src.observability.logging import LoggingConfig
+from src.orchestra.models.claude_code import ClaudeSDKError, run_claude_cli
 from src.orchestra.state.new_models.slash_command import SlashCommand, parse_slash_command
 from src.orchestra.state.new_models.state_manager import StateManager
 from src.orchestra.state.new_models.workflow_state import WorkflowConfig, WorkflowStatus
 from src.webhook.models.parser import WebhookPayloadParser
 from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
+from src.webhook.models.payloads.issues_payload import IssuesPayload
+from src.webhook.models.payloads.pull_request_comment_payload import PullRequestCommentPayload
+
+logger = LoggingConfig.get_logger(__name__)
+from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
+
+if TYPE_CHECKING:
+    from src.webhook.models.types import AnyPayload
+
+# Main webhook router
+webhook_router = APIRouter()
+
+# Claude hook router (separate for /claude-webhook prefix)
+claude_hook_router = APIRouter()
+
+# Service names
+_SERVICE_NAME_WEBHOOK: str = "gitea-orchestra"
+_SERVICE_NAME_CLAUDE_HOOK: str = "ai-orchestra-runner"
 
 # Replace parse_webhook_payload calls
 parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
-
-router = APIRouter()
-
-logger = LoggingConfig.get_logger(__name__)
 
 
 class WebhookHandler:
@@ -354,8 +371,11 @@ class WebhookHandler:
                 )
 
 
-@router.post("", status_code=status.HTTP_200_OK)
-@router.post("/", status_code=status.HTTP_200_OK)
+# ---- Webhook endpoints (prefix /webhook) ----
+
+
+@webhook_router.post("", status_code=status.HTTP_200_OK)
+@webhook_router.post("/", status_code=status.HTTP_200_OK)
 async def handle_webhook(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -380,6 +400,8 @@ async def handle_webhook(
     """
     event_type = x_gitea_event or "unknown"
     delivery_id = x_gitea_delivery or "unknown"
+
+    logger = LoggingConfig.get_logger(__name__)
 
     logger.info(
         "Received webhook",
@@ -535,8 +557,8 @@ async def handle_webhook(
     }
 
 
-@router.get("/test", tags=["webhook"])
-@router.get("/test/", tags=["webhook"])
+@webhook_router.get("/test", tags=["webhook"])
+@webhook_router.get("/test/", tags=["webhook"])
 async def test_webhook() -> dict[str, str]:
     """Test endpoint to verify webhook endpoint is reachable.
 
@@ -546,5 +568,97 @@ async def test_webhook() -> dict[str, str]:
     return {
         "status": "ok",
         "message": "Webhook endpoint is reachable",
-        "service": "gitea-orchestra",
+        "service": _SERVICE_NAME_WEBHOOK,
+    }
+
+
+# ---- Claude Hook endpoints (prefix /claude-webhook) ----
+
+
+class ClaudeHook:
+    """Claude hook handler for testing Gitea -> AI interaction."""
+
+    @staticmethod
+    def _build_prompt(event_type: str, payload: AnyPayload) -> str:
+        """Describe the Gitea event as a headless prompt for the Claude CLI.
+
+        Args:
+            event_type: Gitea event type string.
+            payload: Parsed webhook payload.
+
+        Returns:
+            Prompt string for Claude CLI.
+        """
+        if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload):
+            return f"Gitea {event_type} comment:\n{payload.comment.body}"
+        if isinstance(payload, IssuesPayload):
+            issue = payload.issue
+            return f"Gitea issue #{issue.number} ({issue.title}):\n{issue.body or ''}"
+        if isinstance(payload, PullRequestPayload):
+            pull = payload.pull_request
+            return f"Gitea PR #{pull.number} ({pull.title}):\n{pull.body or ''}"
+        return json.dumps(payload.model_dump(mode="json"), default=str)
+
+
+@claude_hook_router.post("/simulate", status_code=status.HTTP_200_OK, tags=["claude-webhook"])
+async def simulate_gitea_event(
+    x_gitea_event: str | None = Header(None, alias="X-Gitea-Event"),
+    body: bytes = Depends(WebhookHandler.verify_webhook_signature),
+) -> dict[str, str]:
+    """Forward a signed Gitea event to the Claude CLI and return its reply.
+
+    Args:
+        x_gitea_event: Gitea event type (issues, issue_comment, pull_request, ...).
+        body: Raw signed webhook body.
+
+    Returns:
+        The event metadata plus the Claude CLI response text.
+
+    Raises:
+        HTTPException: 400 for malformed payloads, 502 when the CLI fails.
+    """
+    event_type = x_gitea_event or "unknown"
+    try:
+        payload_dict = json.loads(body.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid JSON payload"
+        ) from exc
+
+    try:
+        payload = parse_webhook_payload(event_type, payload_dict)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid payload for event {event_type}",
+        ) from exc
+
+    try:
+        ai_response = await run_claude_cli(
+            ClaudeHook._build_prompt(event_type, payload),
+            anthropic_base_url=settings.ANTHROPIC_BASE_URL,
+            api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
+        )
+    except ClaudeSDKError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Claude CLI failed: {exc}",
+        ) from exc
+
+    return {
+        "status": "ok",
+        "service": _SERVICE_NAME_CLAUDE_HOOK,
+        "event_type": event_type,
+        "ai_response": ai_response,
+    }
+
+
+@claude_hook_router.get("/test", tags=["claude-webhook"])
+async def test_claude_hook() -> dict[str, str | bool]:
+    """Test endpoint to verify the hook is reachable and the CLI is installed."""
+    return {
+        "status": "ok",
+        "message": "Claude hook endpoint is reachable",
+        "service": _SERVICE_NAME_CLAUDE_HOOK,
+        "claude_cli_available": shutil.which("claude") is not None,
     }
