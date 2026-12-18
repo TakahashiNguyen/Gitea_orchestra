@@ -27,8 +27,6 @@ os.environ.setdefault("SANDBOX_RUNTIME", "runsc")
 # "extra_forbidden" validation error with extra="forbid"
 os.environ.pop("GITEA_TOKEN", None)
 
-import src.config as config_module  # must come after env setup
-
 _PROJECT_ROOT = Path(__file__).parent.parent
 
 
@@ -69,8 +67,11 @@ def _resolve_gitea_host() -> str:
     return "http://localhost:3000"
 
 
-# Set GITEA_HOST dynamically before importing settings
+# GITEA_HOST must be resolved BEFORE importing src.config: its module-level
+# settings singleton reads the env at import time and freezes the value.
 os.environ.setdefault("GITEA_HOST", _resolve_gitea_host())
+
+import src.config as config_module  # noqa: E402  # must come after env setup
 
 # These imports MUST come after GITEA_HOST is set (E402 disabled intentionally)
 from src.config import settings  # noqa: E402

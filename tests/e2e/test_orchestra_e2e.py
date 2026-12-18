@@ -327,8 +327,9 @@ def docker_compose_services() -> Generator[None, None, None]:
 
 
 @pytest.fixture
-async def api_context(_docker_compose_services: None) -> AsyncGenerator[APIRequestContext, None]:
+async def api_context(docker_compose_services: None) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Gitea API calls."""
+    _ = docker_compose_services  # services must be healthy before this fixture runs
     gitea_url = _resolve_gitea_url()
     async with async_playwright() as pw:
         context = await pw.request.new_context(
@@ -344,9 +345,10 @@ async def api_context(_docker_compose_services: None) -> AsyncGenerator[APIReque
 
 @pytest.fixture
 async def runner_api_context(
-    _docker_compose_services: None,
+    docker_compose_services: None,
 ) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Runner API calls."""
+    _ = docker_compose_services  # services must be healthy before this fixture runs
     runner_url = _resolve_runner_url()
     async with async_playwright() as pw:
         context = await pw.request.new_context(
