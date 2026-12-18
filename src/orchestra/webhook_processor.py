@@ -16,15 +16,12 @@ if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
 
     from src.orchestra.router.supervisor import MultiAgentSupervisor
+    from src.orchestra.state.serialization import MinimalOrchestraState
     from src.webhook.models import AnyPayload
 
 from src.observability.logging import get_logger
-from src.orchestra.state.serialization import (
-    MinimalOrchestraState,
-    decode_state_from_comment,
-    extract_state_marker,
-)
-from src.webhook.models import User
+from src.orchestra.state.serializer import StateSerializer
+from src.webhook.models.core.user import User
 
 # Minimum parts for /choose command (command + index)
 _MIN_CHOOSE_PARTS = 2
@@ -103,9 +100,9 @@ async def _find_state_from_comments(
         # Search for ORCHESTRA_STATE marker in comments (newest first)
         for comment in reversed(comments):
             body = comment.body if hasattr(comment, "body") else str(comment)
-            encoded = extract_state_marker(body)
+            encoded = StateSerializer.extract_state_marker(body)
             if encoded:
-                state = decode_state_from_comment(encoded)
+                state = StateSerializer.decode_state_from_comment(encoded)
                 if state:
                     return state
 

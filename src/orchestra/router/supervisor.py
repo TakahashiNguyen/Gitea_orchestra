@@ -22,13 +22,9 @@ from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.proposer import SolutionProposer
 from src.orchestra.sandbox.main_executor import SandboxExecutor
 from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState, ThinkingLogEntry
-from src.orchestra.state.serialization import (
-    MinimalOrchestraState,
-    embed_state_marker,
-    encode_state_for_comment,
-    extract_state_marker,
-)
+from src.orchestra.state.orchestra_state import OrchestraState
+from src.orchestra.state.serialization import MinimalOrchestraState
+from src.orchestra.state.thinking_log_entry import ThinkingLogEntry
 from src.skills.loader import SkillLoader
 from src.webhook.models import (
     AnyPayload,
@@ -36,8 +32,8 @@ from src.webhook.models import (
     IssuesPayload,
     PullRequestCommentPayload,
     PullRequestPayload,
-    User,
 )
+from src.webhook.models.core.user import User
 
 if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph as CompiledGraph
@@ -264,7 +260,7 @@ class MultiAgentSupervisor:
             }
         return {}
 
-    def _get_owner_login(self, owner: User | str | dict[str, Any]) -> str:
+    def _get_owner_login(self, owner: User | str | dict[str, Any] | None) -> str:
         """Extract login from repository owner which can be User, string, or dict.
 
         Args:
@@ -276,6 +272,9 @@ class MultiAgentSupervisor:
         Raises:
             ValueError: If owner cannot be resolved to a valid login string.
         """
+        if owner is None:
+            msg = "Owner is None"
+            raise ValueError(msg)
         if isinstance(owner, str):
             if not owner:
                 msg = "Owner login string is empty"
@@ -704,10 +703,10 @@ class MultiAgentSupervisor:
         try:
             # Create minimal state and encode for embedding
             minimal_state = MinimalOrchestraState.from_orchestra_state(state)
-            encoded_state = encode_state_for_comment(minimal_state)
+            encoded_state = MinimalOrchestraState.encode_state_for_comment(minimal_state)
 
             # Embed state marker in the formatted proposals
-            body_with_state = embed_state_marker(formatted, encoded_state)
+            body_with_state = MinimalOrchestraState.embed_state_marker(formatted, encoded_state)
 
             async with self.gitea_client as client:
                 payload = state.payload
@@ -954,11 +953,11 @@ class MultiAgentSupervisor:
                 if isinstance(comment, dict)
                 else getattr(comment, "body", "")
             )
-            encoded = extract_state_marker(body)
+            encoded = MinimalOrchestraState.extract_state_marker(body)
             if encoded:
                 minimal_state = MinimalOrchestraState.from_orchestra_state(state)
-                new_encoded = encode_state_for_comment(minimal_state)
-                new_body = embed_state_marker(body, new_encoded)
+                new_encoded = MinimalOrchestraState.encode_state_for_comment(minimal_state)
+                new_body = MinimalOrchestraState.embed_state_marker(body, new_encoded)
                 comment_id = (
                     comment.get("id") if isinstance(comment, dict) else getattr(comment, "id", None)
                 )

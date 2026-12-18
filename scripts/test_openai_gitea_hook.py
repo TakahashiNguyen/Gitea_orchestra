@@ -29,11 +29,13 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.config import settings
-from src.gitea_client.client import CreateIssueParams, CreateWebhookParams, GiteaClient
-from src.observability.logging import get_logger, setup_logging
+from src.gitea_client.client import GiteaClient
+from src.gitea_client.params.issue_create import CreateIssueParams
+from src.gitea_client.params.webhook_create import CreateWebhookParams
+from src.observability.logging import LoggingConfig
 
-setup_logging()
-logger = get_logger(__name__)
+LoggingConfig.setup_logging()
+logger = LoggingConfig.get_logger(__name__)
 
 # Configuration
 RUNNER_HEALTH_URL = "http://localhost:5678/healthz"  # Runner health endpoint (host)
@@ -93,7 +95,7 @@ async def ensure_webhook_registered(client: GiteaClient, owner: str, repo: str) 
     logger.info(f"Checking webhooks for {owner}/{repo}...")
     registered = False
     try:
-        webhooks = await client.list_webhooks(owner, repo)
+        webhooks = await client.files.list_webhooks(owner, repo)
         for hook in webhooks:
             config = hook.get("config", {})
             if config.get("url") == RUNNER_WEBHOOK_URL:
@@ -105,7 +107,7 @@ async def ensure_webhook_registered(client: GiteaClient, owner: str, repo: str) 
     if not registered:
         logger.info(f"Registering webhook to {RUNNER_WEBHOOK_URL}...")
         try:
-            await client.create_webhook(
+            await client.files.create_webhook(
                 CreateWebhookParams(
                     owner=owner,
                     repo=repo,
@@ -141,7 +143,7 @@ async def create_test_issue(client: GiteaClient, owner: str, repo: str) -> int |
     logger.info(f"Creating test issue in {owner}/{repo}...")
     issue_number: int | None = None
     try:
-        issue = await client.create_issue(
+        issue = await client.issues.create_issue(
             CreateIssueParams(
                 owner=owner,
                 repo=repo,

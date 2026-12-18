@@ -12,13 +12,13 @@ import time
 from typing import TYPE_CHECKING
 
 from src.config import settings
-from src.observability.logging import get_logger
+from src.observability.logging import LoggingConfig
 from src.orchestra.state.execution_result import ExecutionResult
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-logger = get_logger(__name__)
+logger = LoggingConfig.get_logger(__name__)
 
 # Constants
 _MAX_SUMMARY_LINES_BEFORE_BREAK: int = 5

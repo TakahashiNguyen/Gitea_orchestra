@@ -22,7 +22,9 @@ from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
-from src.webhook.models import parse_webhook_payload
+from src.webhook.models.parser import WebhookPayloadParser
+
+parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
 
 if TYPE_CHECKING:
     from src.skills.loader import SkillLoader

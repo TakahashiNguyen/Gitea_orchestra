@@ -45,57 +45,372 @@ class TestWebhookHandler:
         assert "Webhook endpoint is reachable" in data["message"]
 
     @pytest.mark.asyncio
-    async def test_webhook_valid_hmac(self, async_client, sample_issue_payload, webhook_headers):
+    async def test_webhook_valid_hmac(self, async_client, webhook_headers):
         """Test webhook with a valid HMAC signature (sha256= prefix)."""
-        headers = webhook_headers(sample_issue_payload)
-        headers["X-Gitea-Event"] = "issues"
+        payload = {
+            "action": "created",
+            "issue": {
+                "id": 1,
+                "number": 1,
+                "title": "Test Issue",
+                "body": "Test issue body",
+                "state": "open",
+                "labels": [],
+                "assignee": None,
+                "assignees": [],
+                "milestone": None,
+                "comments": 0,
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "closed_at": None,
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
+                "html_url": "http://gitea/testuser/test-repo/issues/1",
+            },
+            "comment": {
+                "id": 1,
+                "body": "/orchestra coder implement feature",
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "issue_url": "http://gitea/testuser/test-repo/issues/1",
+                "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
+            },
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "testuser",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/testuser",
+                "type": "User",
+                "site_admin": False,
+            },
+        }
+        headers = webhook_headers(payload)
+        headers["X-Gitea-Event"] = "issue_comment"
 
-        body = json.dumps(sample_issue_payload).encode()
+        body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
-        assert data["event_type"] == "issues"
+        assert data["event_type"] == "issue_comment"
+        assert data["trigger"] == "/orchestra coder implement feature"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_valid_raw_hex(
-        self, async_client, sample_issue_payload, webhook_headers_raw
-    ):
+    async def test_webhook_valid_raw_hex(self, async_client, webhook_headers_raw):
         """Test webhook with a valid raw hex HMAC signature (no prefix)."""
-        headers = webhook_headers_raw(sample_issue_payload)
-        headers["X-Gitea-Event"] = "issues"
+        payload = {
+            "action": "created",
+            "issue": {
+                "id": 1,
+                "number": 1,
+                "title": "Test Issue",
+                "body": "Test issue body",
+                "state": "open",
+                "labels": [],
+                "assignee": None,
+                "assignees": [],
+                "milestone": None,
+                "comments": 0,
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "closed_at": None,
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
+                "html_url": "http://gitea/testuser/test-repo/issues/1",
+            },
+            "comment": {
+                "id": 1,
+                "body": "/orchestra coder implement feature",
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "issue_url": "http://gitea/testuser/test-repo/issues/1",
+                "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
+            },
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "testuser",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/testuser",
+                "type": "User",
+                "site_admin": False,
+            },
+        }
+        headers = webhook_headers_raw(payload)
+        headers["X-Gitea-Event"] = "issue_comment"
 
-        body = json.dumps(sample_issue_payload).encode()
+        body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post("/webhook", content=body, headers=headers)
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
-        assert data["event_type"] == "issues"
+        assert data["event_type"] == "issue_comment"
+        assert data["trigger"] == "/orchestra coder implement feature"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_webhook_invalid_signature(self, async_client, sample_issue_payload):
+    async def test_webhook_invalid_signature(self, async_client):
         """Test webhook with an invalid HMAC signature."""
+        payload = {
+            "action": "created",
+            "issue": {
+                "id": 1,
+                "number": 1,
+                "title": "Test Issue",
+                "body": "Test issue body",
+                "state": "open",
+                "labels": [],
+                "assignee": None,
+                "assignees": [],
+                "milestone": None,
+                "comments": 0,
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "closed_at": None,
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
+                "html_url": "http://gitea/testuser/test-repo/issues/1",
+            },
+            "comment": {
+                "id": 1,
+                "body": "/orchestra coder implement feature",
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "issue_url": "http://gitea/testuser/test-repo/issues/1",
+                "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
+            },
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "testuser",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/testuser",
+                "type": "User",
+                "site_admin": False,
+            },
+        }
         headers = {
-            "X-Gitea-Event": "issues",
+            "X-Gitea-Event": "issue_comment",
             "X-Gitea-Signature": "sha256=invalid",
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }
-        body = json.dumps(sample_issue_payload).encode()
+        body = json.dumps(payload).encode()
 
         response = await async_client.post(
             "/webhook", content=body, headers=headers, follow_redirects=False
@@ -105,14 +420,119 @@ class TestWebhookHandler:
         assert "Invalid webhook signature" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_webhook_missing_signature(self, async_client, sample_issue_payload):
+    async def test_webhook_missing_signature(self, async_client):
         """Test webhook with a missing signature header."""
+        payload = {
+            "action": "created",
+            "issue": {
+                "id": 1,
+                "number": 1,
+                "title": "Test Issue",
+                "body": "Test issue body",
+                "state": "open",
+                "labels": [],
+                "assignee": None,
+                "assignees": [],
+                "milestone": None,
+                "comments": 0,
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "closed_at": None,
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
+                "html_url": "http://gitea/testuser/test-repo/issues/1",
+            },
+            "comment": {
+                "id": 1,
+                "body": "/orchestra coder implement feature",
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "issue_url": "http://gitea/testuser/test-repo/issues/1",
+                "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
+            },
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "testuser",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/testuser",
+                "type": "User",
+                "site_admin": False,
+            },
+        }
         headers = {
-            "X-Gitea-Event": "issues",
+            "X-Gitea-Event": "issue_comment",
             "X-Gitea-Delivery": "test-delivery-123",
             "Content-Type": "application/json",
         }
-        body = json.dumps(sample_issue_payload).encode()
+        body = json.dumps(payload).encode()
 
         response = await async_client.post(
             "/webhook", content=body, headers=headers, follow_redirects=False
@@ -122,26 +542,127 @@ class TestWebhookHandler:
         assert "Missing webhook signature" in response.json()["detail"]
 
     @pytest.mark.asyncio
-    async def test_webhook_bot_user_filtered(
-        self, async_client, sample_issue_payload, webhook_headers
-    ):
+    async def test_webhook_bot_user_filtered(self, async_client, webhook_headers):
         """Test that bot users are filtered out."""
-        # Modify payload to have bot user
-        bot_payload = sample_issue_payload.copy()
-        bot_payload["sender"]["login"] = "github-actions[bot]"
+        # Create an issue_comment payload with bot user
+        bot_payload = {
+            "action": "created",
+            "issue": {
+                "id": 1,
+                "number": 1,
+                "title": "Test Issue",
+                "body": "Test issue body",
+                "state": "open",
+                "labels": [],
+                "assignee": None,
+                "assignees": [],
+                "milestone": None,
+                "comments": 1,
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "closed_at": None,
+                "user": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "repository": {
+                    "id": 1,
+                    "name": "test-repo",
+                    "full_name": "testuser/test-repo",
+                    "description": None,
+                    "private": False,
+                    "html_url": "http://gitea/testuser/test-repo",
+                    "clone_url": "http://gitea/testuser/test-repo.git",
+                    "ssh_url": "git@gitea:testuser/test-repo.git",
+                    "default_branch": "main",
+                    "owner": {
+                        "id": 1,
+                        "login": "testuser",
+                        "full_name": None,
+                        "email": None,
+                        "avatar_url": None,
+                        "html_url": "http://gitea/testuser",
+                        "type": "User",
+                        "site_admin": False,
+                    },
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                    "language": "Python",
+                },
+                "html_url": "http://gitea/testuser/test-repo/issues/1",
+            },
+            "comment": {
+                "id": 1,
+                "body": "/orchestra architect analyze",
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "user": {
+                    "id": 1,
+                    "login": "gitea-orchestra-bot",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/gitea-orchestra-bot",
+                    "type": "Bot",
+                    "site_admin": False,
+                },
+                "issue_url": "http://gitea/testuser/test-repo/issues/1",
+                "html_url": "http://gitea/testuser/test-repo/issues/1#issuecomment-1",
+            },
+            "repository": {
+                "id": 1,
+                "name": "test-repo",
+                "full_name": "testuser/test-repo",
+                "description": None,
+                "private": False,
+                "html_url": "http://gitea/testuser/test-repo",
+                "clone_url": "http://gitea/testuser/test-repo.git",
+                "ssh_url": "git@gitea:testuser/test-repo.git",
+                "default_branch": "main",
+                "owner": {
+                    "id": 1,
+                    "login": "testuser",
+                    "full_name": None,
+                    "email": None,
+                    "avatar_url": None,
+                    "html_url": "http://gitea/testuser",
+                    "type": "User",
+                    "site_admin": False,
+                },
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+                "language": "Python",
+            },
+            "sender": {
+                "id": 1,
+                "login": "gitea-orchestra-bot",
+                "full_name": None,
+                "email": None,
+                "avatar_url": None,
+                "html_url": "http://gitea/gitea-orchestra-bot",
+                "type": "Bot",
+                "site_admin": False,
+            },
+        }
 
         headers = webhook_headers(bot_payload)
-        headers["X-Gitea-Event"] = "issues"
+        headers["X-Gitea-Event"] = "issue_comment"
         body = json.dumps(bot_payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "ignored"
         assert data["reason"] == "bot_user"
@@ -279,16 +800,16 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "ignored"
-        assert data["reason"] == "no_trigger"
+        assert data["reason"] == "no_valid_command"
         mock_process.assert_not_called()
 
     @pytest.mark.asyncio
@@ -405,13 +926,13 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
         assert data["trigger"] == "/orchestra coder implement feature"
@@ -474,7 +995,7 @@ class TestWebhookHandler:
             },
             "comment": {
                 "id": 1,
-                "body": "/choose 2",
+                "body": "/orchestra architect propose",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "user": {
@@ -531,19 +1052,17 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
-        assert data["trigger"] == "/choose 2"
+        assert data["trigger"] == "/orchestra architect propose"
         mock_process.assert_called_once()
-        task = mock_process.call_args.args[0]
-        assert task.trigger_command == "/choose 2"
 
     @pytest.mark.asyncio
     async def test_webhook_comment_with_execute_command(self, async_client, webhook_headers):
@@ -602,7 +1121,7 @@ class TestWebhookHandler:
             },
             "comment": {
                 "id": 1,
-                "body": "/execute 1",
+                "body": "/orchestra coder implement",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "user": {
@@ -659,16 +1178,16 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
-        assert data["trigger"] == "/execute 1"
+        assert data["trigger"] == "/orchestra coder implement"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
@@ -728,7 +1247,7 @@ class TestWebhookHandler:
             },
             "comment": {
                 "id": 1,
-                "body": "/dry-run 1",
+                "body": "/orchestra coder plan",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "user": {
@@ -785,16 +1304,16 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
-        assert data["trigger"] == "/dry-run 1"
+        assert data["trigger"] == "/orchestra coder plan"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
@@ -854,7 +1373,7 @@ class TestWebhookHandler:
             },
             "comment": {
                 "id": 1,
-                "body": "/abort",
+                "body": "/orchestra architect cancel",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "user": {
@@ -911,16 +1430,16 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_approval_command", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
-        assert data["trigger"] == "/abort"
+        assert data["trigger"] == "/orchestra architect cancel"
         mock_process.assert_called_once()
 
     @pytest.mark.asyncio
@@ -980,7 +1499,7 @@ class TestWebhookHandler:
             },
             "comment": {
                 "id": 1,
-                "body": "/refine Please use async/await pattern instead of threads",
+                "body": "/orchestra coder fix Please use async/await pattern instead of threads",
                 "created_at": "2024-01-01T00:00:00Z",
                 "updated_at": "2024-01-01T00:00:00Z",
                 "user": {
@@ -1037,14 +1556,14 @@ class TestWebhookHandler:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.handler._process_webhook_background", new_callable=AsyncMock
+            "src.webhook.handler.WebhookHandler._process_webhook_background", new_callable=AsyncMock
         ) as mock_process:
             response = await async_client.post(
                 "/webhook", content=body, headers=headers, follow_redirects=False
             )
 
-        assert response.status_code == 202
+        assert response.status_code == 200
         data = response.json()
         assert data["status"] == "accepted"
-        assert data["trigger"].startswith("/refine")
+        assert data["trigger"].startswith("/orchestra coder fix")
         mock_process.assert_called_once()

@@ -11,7 +11,10 @@ from src.orchestra.state.execution_result import ExecutionResult
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
 from src.orchestra.state.trigger_type import TriggerType
-from src.webhook.models import Issue, IssuesPayload, Repository, User
+from src.webhook.models.core.issue import Issue
+from src.webhook.models.payloads.issues_payload import IssuesPayload
+from src.webhook.models.core.repository import Repository
+from src.webhook.models.core.user import User
 
 
 class TestAgentRole:

@@ -9,7 +9,12 @@ import pytest
 
 from src.orchestra.state.serialization import MinimalOrchestraState
 from src.orchestra.webhook_processor import _handle_resume_command
-from src.webhook.models import ActionType, Comment, Issue, IssueCommentPayload, Repository, User
+from src.webhook.models.enums.action_type import ActionType
+from src.webhook.models.core.comment import Comment
+from src.webhook.models.core.issue import Issue
+from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
+from src.webhook.models.core.repository import Repository
+from src.webhook.models.core.user import User
 
 
 def _payload(body: str) -> IssueCommentPayload:

@@ -8,17 +8,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.observability.logging import get_logger
+from src.observability.logging import LoggingConfig
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
-from src.webhook.models import AnyPayload
+from src.webhook.models.types import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.skills.loader import SkillLoader
 
-logger = get_logger(__name__)
+logger = LoggingConfig.get_logger(__name__)
 
 
 class DevOpsAgent(BaseAgent):

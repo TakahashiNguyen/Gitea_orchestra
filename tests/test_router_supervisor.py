@@ -23,7 +23,9 @@ from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.execution_result import ExecutionResult
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.solution_proposal import SolutionProposal
-from src.webhook.models import parse_webhook_payload
+from src.webhook.models.parser import WebhookPayloadParser
+
+parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
 
 
 @pytest.fixture

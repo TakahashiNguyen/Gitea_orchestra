@@ -56,23 +56,12 @@ class TestOrchestraRouter:
         assert data["delivery_id"] == "owner/repo/issue/123"
         assert data["error"] == "No orchestration state found in comments"
 
-        # Mock the supervisor and graph AND GiteaClient to avoid actual LangGraph/Gitea execution
-        with (
-            patch("src.orchestra.router.get_supervisor") as mock_get_supervisor,
-            patch("src.orchestra.router.endpoints.GiteaClient") as mock_gitea_client,
-        ):
-            mock_supervisor = MagicMock()
-            mock_supervisor._graph = AsyncMock()
-            mock_supervisor._graph.ainvoke = AsyncMock(return_value={})
-            mock_get_supervisor.return_value = mock_supervisor
+        # Mock GiteaClient to avoid actual Gitea execution
+        from src.orchestra.state.serialization import MinimalOrchestraState
+        from src.orchestra.state.serializer import StateSerializer
 
+        with patch("src.orchestra.router.endpoints.GiteaClient") as mock_gitea_client:
             # Build a valid encoded state so the endpoint finds it in comments
-            from src.orchestra.state.serialization import (
-                MinimalOrchestraState,
-                encode_state_for_comment,
-                embed_state_marker,
-            )
-
             state = MinimalOrchestraState(
                 delivery_id="d1",
                 event_type="issue_comment",
@@ -80,8 +69,8 @@ class TestOrchestraRouter:
                 status="proposing",
                 proposals=[{"index": 0, "title": "T", "description": "D"}],
             )
-            encoded = encode_state_for_comment(state)
-            body = embed_state_marker("test", encoded)
+            encoded = StateSerializer.encode_state_for_comment(state)
+            body = StateSerializer.embed_state_marker("test", encoded)
 
             # Mock GiteaClient to return a comment containing the state
             mock_client_instance = AsyncMock()
@@ -117,16 +106,38 @@ class TestOrchestraRouter:
     @pytest.mark.asyncio
     async def test_orchestra_resume_invalid_action(self, async_client):
         """Test orchestra resume with invalid action."""
-        payload = {
-            "delivery_id": "test-delivery-123",
-            "action": "invalid_action",
-            "index": 0,
-        }
-        with patch("src.orchestra.router.get_supervisor") as mock_get_supervisor:
-            mock_supervisor = MagicMock()
-            mock_supervisor._graph = AsyncMock()
-            mock_get_supervisor.return_value = mock_supervisor
+        from src.orchestra.state.serialization import MinimalOrchestraState
+        from src.orchestra.state.serializer import StateSerializer
 
+        with patch("src.orchestra.router.endpoints.GiteaClient") as mock_gitea_client:
+            # Build a valid encoded state so the endpoint finds it in comments
+            state = MinimalOrchestraState(
+                delivery_id="d1",
+                event_type="issue_comment",
+                trigger_command="/propose",
+                status="proposing",
+                proposals=[{"index": 0, "title": "T", "description": "D"}],
+            )
+            encoded = StateSerializer.encode_state_for_comment(state)
+            body = StateSerializer.embed_state_marker("test", encoded)
+
+            # Mock GiteaClient to return a comment containing the state
+            mock_client_instance = AsyncMock()
+            mock_client_instance.get_issue_comments = AsyncMock(
+                return_value=[{"id": 1, "body": body}]
+            )
+            mock_client_instance.edit_issue_comment = AsyncMock()
+            mock_gitea_client.return_value.__aenter__ = AsyncMock(return_value=mock_client_instance)
+            mock_gitea_client.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            payload = {
+                "delivery_id": "owner/repo/issue/123",
+                "action": "invalid_action",
+                "index": 0,
+            }
             response = await async_client.post("/orchestra/resume", json=payload)
-            # Should still accept but may fail later in processing
+            # Should return error for invalid action
             assert response.status_code == 200
+            data = response.json()
+            assert data["status"] == "error"
+            assert "Invalid action" in data["error"]

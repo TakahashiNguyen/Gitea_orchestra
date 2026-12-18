@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-from src.orchestra.state.serialization import (
-    MinimalOrchestraState,
-    decode_state_from_comment,
-    embed_state_marker,
-    encode_state_for_comment,
-    extract_state_marker,
-)
+from src.orchestra.state.serialization import MinimalOrchestraState
+from src.orchestra.state.serializer import StateSerializer
 
 
 class TestMinimalOrchestraState:
@@ -45,11 +40,11 @@ class TestMinimalOrchestraState:
             issue_or_pr_info={"type": "pull_request", "number": 10},
         )
 
-        encoded = encode_state_for_comment(original)
+        encoded = StateSerializer.encode_state_for_comment(original)
         assert encoded.startswith("v1:")
         assert ":" in encoded
 
-        decoded = decode_state_from_comment(encoded)
+        decoded = StateSerializer.decode_state_from_comment(encoded)
         assert decoded is not None
         assert decoded.delivery_id == original.delivery_id
         assert decoded.event_type == original.event_type
@@ -68,24 +63,24 @@ class TestMinimalOrchestraState:
             trigger_command="/orchestra",
             status="started",
         )
-        encoded = encode_state_for_comment(original)
+        encoded = StateSerializer.encode_state_for_comment(original)
 
         # Tamper with the payload
         parts = encoded.split(":")
         tampered = f"{parts[0]}:{parts[1]}:invalidsignature"
 
-        decoded = decode_state_from_comment(tampered)
+        decoded = StateSerializer.decode_state_from_comment(tampered)
         assert decoded is None
 
     def test_invalid_format_rejected(self) -> None:
         """Test that invalid format is rejected."""
-        decoded = decode_state_from_comment("invalid")
+        decoded = StateSerializer.decode_state_from_comment("invalid")
         assert decoded is None
 
-        decoded = decode_state_from_comment("v1:onlytwo")
+        decoded = StateSerializer.decode_state_from_comment("v1:onlytwo")
         assert decoded is None
 
-        decoded = decode_state_from_comment("v2:payload:sig")
+        decoded = StateSerializer.decode_state_from_comment("v2:payload:sig")
         assert decoded is None
 
 
@@ -101,7 +96,7 @@ Description
 
 <!-- ORCHESTRA_STATE:v1:abc123:sig -->"""
 
-        marker = extract_state_marker(body)
+        marker = StateSerializer.extract_state_marker(body)
         assert marker == "v1:abc123:sig"
 
     def test_extract_marker_not_found(self) -> None:
@@ -111,7 +106,7 @@ Description
 ## Option 1
 Description"""
 
-        marker = extract_state_marker(body)
+        marker = StateSerializer.extract_state_marker(body)
         assert marker is None
 
     def test_embed_marker_new(self) -> None:
@@ -119,7 +114,7 @@ Description"""
         body = "# Proposals\n\n## Option 1\nDescription"
         encoded = "v1:abc123:sig"
 
-        result = embed_state_marker(body, encoded)
+        result = StateSerializer.embed_state_marker(body, encoded)
         assert "<!-- ORCHESTRA_STATE:v1:abc123:sig -->" in result
         assert result.endswith("<!-- ORCHESTRA_STATE:v1:abc123:sig -->")
 
@@ -133,7 +128,7 @@ Description
 <!-- ORCHESTRA_STATE:v1:old:sig -->"""
         encoded = "v1:new:sig"
 
-        result = embed_state_marker(body, encoded)
+        result = StateSerializer.embed_state_marker(body, encoded)
         assert "<!-- ORCHESTRA_STATE:v1:new:sig -->" in result
         assert "<!-- ORCHESTRA_STATE:v1:old:sig -->" not in result
         # Should only have one marker

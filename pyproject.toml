@@ -117,3 +117,7 @@ ban-relative-imports = "all"
     "W292",
     "PTH110", "PTH108", "PLC0415",
 ]
+# Pydantic models need runtime imports to resolve annotations; TC001/TC003
+# would push them into TYPE_CHECKING and break schema generation.
+"src/webhook/models/**/*.py" = ["TC001", "TC003"]
+"src/orchestra/state/**/*.py" = ["TC001", "TC003"]

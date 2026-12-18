@@ -13,7 +13,11 @@ from src.orchestra.router.endpoints import (
     router,
 )
 from src.orchestra.router.models import HumanSelectionRequest, LogsResponse, StatusResponse
-from src.orchestra.router.supervisor import MultiAgentSupervisor, _reset_supervisor, get_supervisor
+from src.orchestra.router.supervisor import (
+    MultiAgentSupervisor,  # re-exported via __all__
+    _reset_supervisor,  # re-exported via __all__
+    get_supervisor,  # re-exported via __all__
+)
 
 __all__ = [
     "HumanSelectionRequest",

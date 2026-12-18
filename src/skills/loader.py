@@ -16,13 +16,13 @@ import yaml
 from pydantic import BaseModel, Field
 
 from src.config import settings
-from src.observability.logging import get_logger
+from src.observability.logging import LoggingConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from types import ModuleType
 
-logger = get_logger(__name__)
+logger = LoggingConfig.get_logger(__name__)
 
 # Constants
 _MIN_FRONTMATTER_PARTS: int = 3

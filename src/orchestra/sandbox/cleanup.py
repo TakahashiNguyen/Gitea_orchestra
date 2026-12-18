@@ -10,12 +10,12 @@ import shutil
 from typing import TYPE_CHECKING
 
 from src.config import settings
-from src.observability.logging import get_logger
+from src.observability.logging import LoggingConfig
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-logger = get_logger(__name__)
+logger = LoggingConfig.get_logger(__name__)
 
 
 class SandboxCleanup:

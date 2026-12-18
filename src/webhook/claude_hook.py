@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import ValidationError
@@ -16,15 +17,15 @@ from pydantic import ValidationError
 from src.config import get_settings
 from src.orchestra.models.claude_code import ClaudeSDKError as ClaudeCLIError
 from src.orchestra.models.claude_code import run_claude_cli
-from src.webhook.handler import verify_webhook_signature
-from src.webhook.models import (
-    AnyPayload,
-    IssueCommentPayload,
-    IssuesPayload,
-    PullRequestCommentPayload,
-    PullRequestPayload,
-    parse_webhook_payload,
-)
+from src.webhook.handler import WebhookHandler
+from src.webhook.models.parser import WebhookPayloadParser
+from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
+from src.webhook.models.payloads.issues_payload import IssuesPayload
+from src.webhook.models.payloads.pull_request_comment_payload import PullRequestCommentPayload
+from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
+
+if TYPE_CHECKING:
+    from src.webhook.models.types import AnyPayload
 
 router = APIRouter()
 
@@ -32,23 +33,39 @@ router = APIRouter()
 _SERVICE_NAME: str = "ai-orchestra-runner"
 
 
-def _build_prompt(event_type: str, payload: AnyPayload) -> str:
-    """Describe the Gitea event as a headless prompt for the Claude CLI."""
-    if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload):
-        return f"Gitea {event_type} comment:\n{payload.comment.body}"
-    if isinstance(payload, IssuesPayload):
-        issue = payload.issue
-        return f"Gitea issue #{issue.number} ({issue.title}):\n{issue.body or ''}"
-    if isinstance(payload, PullRequestPayload):
-        pull = payload.pull_request
-        return f"Gitea PR #{pull.number} ({pull.title}):\n{pull.body or ''}"
-    return json.dumps(payload.model_dump(mode="json"), default=str)
+class ClaudeHook:
+    """Claude hook handler."""
+
+    @staticmethod
+    def _build_prompt(event_type: str, payload: AnyPayload) -> str:
+        """Describe the Gitea event as a headless prompt for the Claude CLI.
+
+        Args:
+            event_type: Gitea event type string.
+            payload: Parsed webhook payload.
+
+        Returns:
+            Prompt string for Claude CLI.
+        """
+        if isinstance(payload, IssueCommentPayload | PullRequestCommentPayload):
+            return f"Gitea {event_type} comment:\n{payload.comment.body}"
+        if isinstance(payload, IssuesPayload):
+            issue = payload.issue
+            return f"Gitea issue #{issue.number} ({issue.title}):\n{issue.body or ''}"
+        if isinstance(payload, PullRequestPayload):
+            pull = payload.pull_request
+            return f"Gitea PR #{pull.number} ({pull.title}):\n{pull.body or ''}"
+        return json.dumps(payload.model_dump(mode="json"), default=str)
+
+
+# Replace parse_webhook_payload calls
+parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
 
 
 @router.post("/simulate", status_code=status.HTTP_200_OK, tags=["claude-webhook"])
 async def simulate_gitea_event(
     x_gitea_event: str | None = Header(None, alias="X-Gitea-Event"),
-    body: bytes = Depends(verify_webhook_signature),
+    body: bytes = Depends(WebhookHandler.verify_webhook_signature),
 ) -> dict[str, str]:
     """Forward a signed Gitea event to the Claude CLI and return its reply.
 
@@ -81,7 +98,7 @@ async def simulate_gitea_event(
     try:
         settings = get_settings()
         ai_response = await run_claude_cli(
-            _build_prompt(event_type, payload),
+            ClaudeHook._build_prompt(event_type, payload),
             anthropic_base_url=settings.ANTHROPIC_BASE_URL,
             api_key_helper=settings.ANTHROPIC_API_KEY_HELPER,
         )

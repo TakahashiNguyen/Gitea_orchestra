@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from anthropic import AsyncAnthropic
 from anthropic.types.beta import BetaUserMessageParam
 
 from src.gitea_orchestra.config import settings
-from src.gitea_orchestra.mcp_client import CreatePullRequestParams, GiteaMCPClient
+from src.gitea_orchestra.mcp_params import CreatePullRequestParams
 from src.gitea_orchestra.models import AgentAction, AgentState, Issue, MCPToolResult
+
+if TYPE_CHECKING:
+    from src.gitea_orchestra.mcp_client import GiteaMCPClient
 
 
 class GiteaOrchestraAgent:

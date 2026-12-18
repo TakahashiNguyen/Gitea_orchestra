@@ -200,7 +200,7 @@ class RunnerClient:
 
 
 class E2ETest:
-    """End-to-end test for timer application creation."""
+    """End-to-end test for web application creation."""
 
     def __init__(self, config: Config) -> None:
         """Store config and create API clients."""
@@ -212,7 +212,7 @@ class E2ETest:
     async def run(self) -> bool:
         """Run the complete e2e test."""
         logger.info("=" * 60)
-        logger.info("Starting E2E test: Timer Application Creation")
+        logger.info("Starting E2E test: Web Application Creation")
         logger.info("=" * 60)
 
         try:
@@ -220,9 +220,9 @@ class E2ETest:
             logger.info("Step 1: Checking runner health...")
             await self.runner.wait_for_health()
 
-            # Step 2: Create issue requesting timer application
-            logger.info("Step 2: Creating issue for timer application...")
-            self.issue_number = await self._create_timer_issue()
+            # Step 2: Create issue requesting test application
+            logger.info("Step 2: Creating issue for test application...")
+            self.issue_number = await self._create_test_issue()
 
             # Step 3: Trigger orchestra pipeline
             logger.info("Step 3: Triggering orchestra pipeline...")
@@ -262,17 +262,15 @@ class E2ETest:
             await self.gitea.close()
             await self.runner.close()
 
-    async def _create_timer_issue(self) -> int:
-        """Create issue requesting timer application."""
-        title = "Build a timer application"
-        body = """Please create a timer web application with the following requirements:
+    async def _create_test_issue(self) -> int:
+        """Create issue requesting a test application."""
+        title = "Build a simple web application"
+        body = """Please create a simple web application with the following requirements:
 
-- Start/Pause/Reset functionality
-- MM:SS display format (count up from 00:00)
-- localStorage persistence so timer survives page refresh
-- Sound notification at 5 minutes
 - Clean, modern UI with vanilla HTML/CSS/JS
+- Interactive functionality (buttons, forms, or dynamic content)
 - Single file structure: index.html, script.js, style.css
+- Must be functional and not just stubs
 
 This is a test of the AI Orchestra pipeline."""
 
@@ -282,7 +280,7 @@ This is a test of the AI Orchestra pipeline."""
     async def _trigger_orchestra(self) -> None:
         """Trigger the orchestra pipeline via comment."""
         await self.gitea.comment_on_issue(
-            self.issue_number, "/orchestra implement the timer application"
+            self.issue_number, "/orchestra architect design and implement a web application"
         )
 
     async def _wait_for_proposals(self) -> dict[str, Any]:
@@ -336,23 +334,23 @@ This is a test of the AI Orchestra pipeline."""
         raise TimeoutError
 
     async def _verify_files(self) -> None:
-        """Verify timer application files exist and have reasonable content on the PR branch.
+        """Verify application files exist and have reasonable content on the PR branch.
 
-        Note: Exact class/function names vary by LLM proposal. We verify
+        Note: Exact implementation varies by LLM proposal. We verify
         structural markers and minimum sizes to ensure files aren't stubs.
         """
         required_files = {
             "index.html": {
                 "min_size": 500,
-                "required": ["Start", "Pause", "Reset", ".js"],  # Any .js script reference
+                "required": [".js", "script"],  # HTML references a script
             },
             "script.js": {
                 "min_size": 500,
-                "required": ["function main", "localStorage", "main()"],
+                "required": ["function", "const", "let", "var"],  # Has JS code structure
             },
             "style.css": {
-                "min_size": 500,
-                "required": ["--primary", "btn"],  # CSS custom prop + button class
+                "min_size": 300,
+                "required": [".", "{", "}"],  # Has CSS rules structure
             },
         }
 

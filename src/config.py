@@ -359,6 +359,84 @@ class Settings(BaseSettings):
         Field(default=None, description="Git commit SHA for version tracking (optional)"),
     ]
 
+    # Orchestra Configuration
+    ORCHESTRA_ALLOWED_USERS: Annotated[
+        list[str],
+        Field(
+            default_factory=list,
+            description="Whitelist of users allowed to trigger orchestra commands",
+        ),
+    ]
+    ORCHESTRA_BOT_USERNAMES: Annotated[
+        list[str],
+        Field(
+            default_factory=lambda: ["gitea-orchestra-bot"],
+            description="Bot usernames for anti-loop detection",
+        ),
+    ]
+    ORCHESTRA_REQUIRE_APPROVAL: Annotated[
+        dict[str, bool],
+        Field(
+            default_factory=lambda: {
+                "architect": True,
+                "coder": True,
+                "devops": True,
+                "reviewer": False,
+                "security": False,
+            },
+            description="Require human approval per role",
+        ),
+    ]
+    ORCHESTRA_SANDBOX_BASE_PATH: Annotated[
+        str,
+        Field(
+            default="/tmp/orchestra-sandbox",
+            description="Base path for sandbox workspaces",
+        ),
+    ]
+    ORCHESTRA_SANDBOX_TTL_DAYS: Annotated[
+        int,
+        Field(
+            default=7,
+            description="TTL in days for abandoned sandbox workspaces",
+        ),
+    ]
+    ORCHESTRA_STATE_PATH: Annotated[
+        str,
+        Field(
+            default=".agent-workflow",
+            description="Path for file-based workflow state",
+        ),
+    ]
+    ORCHESTRA_DOCS_PATH: Annotated[
+        str,
+        Field(
+            default="docs",
+            description="Path for architecture/usecase documentation",
+        ),
+    ]
+    ORCHESTRA_CLAUDE_PROMPTS_PATH: Annotated[
+        str,
+        Field(
+            default=".claude/prompts",
+            description="Path for role system prompt files",
+        ),
+    ]
+    ORCHESTRA_MAX_CONCURRENT_JOBS: Annotated[
+        int,
+        Field(
+            default=3,
+            description="Maximum concurrent workflow jobs",
+        ),
+    ]
+    ORCHESTRA_JOB_TIMEOUT_SECONDS: Annotated[
+        int,
+        Field(
+            default=1800,
+            description="Timeout per job in seconds (30 min)",
+        ),
+    ]
+
     # Validators
     @field_validator("GITEA_URL")
     @classmethod
@@ -515,6 +593,42 @@ class Settings(BaseSettings):
             raise SettingsValidationError(
                 _MSG_LOG_FORMAT + " " + ", ".join(sorted(_VALID_LOG_FORMATS))
             )
+        return v
+
+    @field_validator("ORCHESTRA_SANDBOX_TTL_DAYS")
+    @classmethod
+    def validate_orchestra_sandbox_ttl(cls, v: int) -> int:
+        """Validate sandbox TTL is positive."""
+        if v < 1:
+            raise SettingsValidationError("ORCHESTRA_SANDBOX_TTL_DAYS must be at least 1")
+        return v
+
+    @field_validator("ORCHESTRA_MAX_CONCURRENT_JOBS")
+    @classmethod
+    def validate_orchestra_max_jobs(cls, v: int) -> int:
+        """Validate max concurrent jobs range."""
+        if not 1 <= v <= 50:
+            raise SettingsValidationError("ORCHESTRA_MAX_CONCURRENT_JOBS must be between 1 and 50")
+        return v
+
+    @field_validator("ORCHESTRA_JOB_TIMEOUT_SECONDS")
+    @classmethod
+    def validate_orchestra_job_timeout(cls, v: int) -> int:
+        """Validate job timeout range."""
+        if not 60 <= v <= 86400:
+            raise SettingsValidationError(
+                "ORCHESTRA_JOB_TIMEOUT_SECONDS must be between 60 and 86400"
+            )
+        return v
+
+    @field_validator("ORCHESTRA_REQUIRE_APPROVAL")
+    @classmethod
+    def validate_orchestra_require_approval(cls, v: dict[str, bool]) -> dict[str, bool]:
+        """Validate require_approval has all required roles."""
+        required_roles = {"architect", "coder", "reviewer", "devops", "security"}
+        if not required_roles.issubset(v.keys()):
+            missing = required_roles - v.keys()
+            raise SettingsValidationError(f"ORCHESTRA_REQUIRE_APPROVAL missing roles: {missing}")
         return v
 
 

@@ -8,6 +8,11 @@
             "type": "command",
             "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hook_post_edit.py\"",
             "timeout": 120
+          },
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/scripts/hook_check_oop_rules.py\"",
+            "timeout": 30
           }
         ]
       }

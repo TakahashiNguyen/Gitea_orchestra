@@ -15,14 +15,13 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from src.config import settings
-from src.observability.logging import setup_logging
-from src.observability.metrics import init_metrics, metrics_endpoint
-from src.observability.tracing import setup_tracing
+from src.observability.logging import LoggingConfig
+from src.observability.metrics import MetricsConfig
+from src.observability.tracing import TracingConfig
 from src.orchestra.router import router as orchestra_router
 from src.webhook.claude_hook import router as claude_hook_router
 from src.webhook.handler import router as webhook_router
@@ -31,8 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
 # Setup structured logging
-setup_logging()
-logger = structlog.get_logger(__name__)
+LoggingConfig.setup_logging()
+logger = LoggingConfig.get_logger(__name__)
 
 
 @asynccontextmanager
@@ -48,8 +47,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
         None: Control passes to the application during yield.
     """
     logger.info("Starting AI Orchestra Runner", version="1.0.0")
-    init_metrics(app_version="1.0.0", git_commit=settings.GIT_COMMIT or "unknown")
-    setup_tracing()
+    MetricsConfig.init_metrics(app_version="1.0.0", git_commit=settings.GIT_COMMIT or "unknown")
+    TracingConfig.setup_tracing()
     yield
     logger.info("Shutting down AI Orchestra Runner")
 
@@ -63,8 +62,8 @@ app = FastAPI(
 
 # Include routers
 app.include_router(webhook_router, prefix="/webhook", tags=["webhook"])
-app.include_router(orchestra_router, prefix="/orchestra", tags=["orchestra"])
 app.include_router(claude_hook_router, prefix="/claude-webhook", tags=["claude-webhook"])
+app.include_router(orchestra_router, prefix="/orchestra", tags=["orchestra"])
 
 
 @app.get("/healthz", tags=["health"])
@@ -90,7 +89,7 @@ async def readiness_check() -> dict[str, str]:
 @app.get("/metrics", tags=["observability"])
 async def metrics() -> Response:
     """Prometheus metrics endpoint."""
-    return metrics_endpoint()
+    return MetricsConfig.metrics_endpoint()
 
 
 @app.exception_handler(Exception)

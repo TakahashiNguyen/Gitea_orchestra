@@ -16,19 +16,19 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import structlog
 from pydantic import ValidationError
 
 # Add project root to path so we can import src as a package
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.config import Settings, get_settings
-from src.gitea_client.client import GiteaAPIError, GiteaClient
-from src.observability.logging import setup_logging
+from src.gitea_client.client import GiteaClient
+from src.gitea_client.errors import GiteaAPIError
+from src.observability.logging import LoggingConfig
 
 # Setup structured logging
-setup_logging()
-logger = structlog.get_logger(__name__)
+LoggingConfig.setup_logging()
+logger = LoggingConfig.get_logger(__name__)
 
 # Configuration constants
 DEFAULT_GITEA_URL = "http://gitea:3000"
@@ -169,7 +169,7 @@ async def create_admin_user(
 
     try:
         # Try to get user - if 404, user doesn't exist
-        existing_user = await client.get_user(username)
+        existing_user = await client.users.get_user(username)
     except GiteaAPIError as e:
         if e.status_code != HTTP_NOT_FOUND:
             raise SetupError(_SetupErrorMessages.CHECK_USER_FAILED.format(error=e)) from e
@@ -184,7 +184,8 @@ async def create_admin_user(
         # Use the admin API endpoint to create user
         # Note: This requires the client to have admin token or be run as admin
         # For initial setup, we may need to use a different approach
-        response = await client._request(
+        # shortcut: admin API not modeled as a subclient method; upgrade when a GiteaAdminClient is added.
+        response = await client.users._request(
             "POST",
             "/api/v1/admin/users",
             json={
@@ -198,7 +199,7 @@ async def create_admin_user(
     except GiteaAPIError as e:
         if e.status_code == HTTP_CONFLICT:  # Conflict - user already exists
             logger.info("Admin user already exists (race condition)", username=username)
-            return await client.get_user(username)
+            return await client.users.get_user(username)
         raise SetupError(_SetupErrorMessages.CREATE_USER_FAILED.format(error=e)) from e
     else:
         user_data = response.json()
@@ -227,7 +228,8 @@ async def generate_access_token(
     logger.info("Generating access token", username=username, token_name=token_name)
 
     try:
-        response = await client._request(
+        # shortcut: admin API not modeled as a subclient method; upgrade when a GiteaAdminClient is added.
+        response = await client.users._request(
             "POST",
             f"/api/v1/admin/users/{username}/tokens",
             json={
@@ -447,7 +449,7 @@ async def _create_admin_and_token(auth: AdminAuth) -> str:
     """Create admin user and generate access token."""
     async with GiteaClient(base_url=auth.gitea_url, token=auth.initial_token) as client:
         try:
-            current_user = await client.get_current_user()
+            current_user = await client.users.get_current_user()
             logger.info("Authenticated as", user=current_user.get("login"))
 
             if not current_user.get("is_admin", False):

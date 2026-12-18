@@ -7,20 +7,15 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, HTTPException
 
 from src.gitea_client.client import GiteaClient
-from src.observability.logging import get_logger
+from src.observability.logging import LoggingConfig
 from src.orchestra.router.models import HumanSelectionRequest, LogsResponse, StatusResponse
-from src.orchestra.state.serialization import (
-    MinimalOrchestraState,
-    decode_state_from_comment,
-    embed_state_marker,
-    encode_state_for_comment,
-    extract_state_marker,
-)
+from src.orchestra.state.serialization import MinimalOrchestraState
+from src.orchestra.state.serializer import StateSerializer
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
 
-logger = get_logger(__name__)
+logger = LoggingConfig.get_logger(__name__)
 
 router = APIRouter(tags=["orchestra"])
 
@@ -81,9 +76,9 @@ async def _get_state_for_status(issue_or_pr_identifier: str) -> OrchestraState |
                     if isinstance(comment, dict)
                     else getattr(comment, "body", "")
                 )
-                encoded = extract_state_marker(body)
+                encoded = StateSerializer.extract_state_marker(body)
                 if encoded:
-                    minimal_state = decode_state_from_comment(encoded)
+                    minimal_state = StateSerializer.decode_state_from_comment(encoded)
                     if minimal_state:
                         return minimal_state.to_orchestra_state()
     except Exception as e:
@@ -125,12 +120,12 @@ async def _update_state_comment(state: OrchestraState, issue_or_pr_identifier: s
                     if isinstance(comment, dict)
                     else getattr(comment, "body", "")
                 )
-                encoded = extract_state_marker(body)
+                encoded = StateSerializer.extract_state_marker(body)
                 if encoded:
                     # Found the comment with state - update it
                     minimal_state = MinimalOrchestraState.from_orchestra_state(state)
-                    new_encoded = encode_state_for_comment(minimal_state)
-                    new_body = embed_state_marker(body, new_encoded)
+                    new_encoded = StateSerializer.encode_state_for_comment(minimal_state)
+                    new_body = StateSerializer.embed_state_marker(body, new_encoded)
                     comment_id = (
                         comment.get("id")
                         if isinstance(comment, dict)
