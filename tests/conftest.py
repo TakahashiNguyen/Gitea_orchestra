@@ -14,9 +14,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-import src.config as config_module
-
-# Set test environment variables before any imports
+# Set test environment variables BEFORE importing src.config (its module-level
+# settings singleton validates required env vars at import time).
 os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-anthropic-key-32-chars-long")
 os.environ.setdefault("GITEA_RUNNER_TOKEN", "runner-token-16-chars")
@@ -27,6 +26,8 @@ os.environ.setdefault("SANDBOX_RUNTIME", "runsc")
 # GITEA_TOKEN is an alias for GITEA_RUNNER_TOKEN; ensure it's not set to avoid
 # "extra_forbidden" validation error with extra="forbid"
 os.environ.pop("GITEA_TOKEN", None)
+
+import src.config as config_module  # must come after env setup
 
 _PROJECT_ROOT = Path(__file__).parent.parent
 
