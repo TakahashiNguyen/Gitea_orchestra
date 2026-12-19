@@ -6,22 +6,16 @@ via the TUI setup script (scripts/orchestra_setup_tui.py).
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from playwright.async_api import Page, expect
 
 from src.config import settings
 
-# Configuration from environment
-ADMIN_USER = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
-ADMIN_PASSWORD = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
-
 
 @pytest.fixture(scope="session")
 def admin_credentials() -> tuple[str, str]:
-    """Return admin username and password."""
-    return (ADMIN_USER, ADMIN_PASSWORD)
+    """Return admin username and password from settings."""
+    return (settings.GITEA_ADMIN_USER, settings.GITEA_ADMIN_PASSWORD)
 
 
 @pytest.mark.asyncio
@@ -44,13 +38,19 @@ async def test_admin_login_success(page: Page, admin_credentials: tuple[str, str
     await page.fill('input[name="password"]', password)
 
     # Submit form
-    await page.click("button.ui.primary.button")
+    await page.click('button:has-text("Sign In")')
 
-    # Wait for navigation to dashboard
-    await page.wait_for_url(f"{settings.GITEA_HOST}/")
+    # Wait for navigation - handle forced password change on first login
+    await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
+
+    # If forced to change password, fill the form and submit
+    if "/user/settings/change_password" in page.url:
+        await page.fill('input[name="password"]', password)
+        await page.fill('input[name="retype"]', password)
+        await page.click('button:has-text("Update Password")')
+        await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
 
     # Verify we're on the dashboard by checking for user avatar/dropdown
-    # Use the profile menu dropdown which contains the username
     await expect(page.locator("[role='menu'][aria-label*='Profile and Settings']")).to_be_visible(
         timeout=10000
     )
@@ -71,14 +71,22 @@ async def test_admin_token_visible_in_settings(
     await page.goto(f"{settings.GITEA_HOST}/user/login")
     await page.fill('input[name="user_name"]', username)
     await page.fill('input[name="password"]', password)
-    await page.click("button.ui.primary.button")
-    await page.wait_for_url(f"{settings.GITEA_HOST}/")
+    await page.click('button:has-text("Sign In")')
+
+    # Wait for navigation - handle forced password change on first login
+    await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
+
+    # If forced to change password, fill the form and submit
+    if "/user/settings/change_password" in page.url:
+        await page.fill('input[name="password"]', password)
+        await page.fill('input[name="retype"]', password)
+        await page.click('button:has-text("Update Password")')
+        await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
 
     # Navigate to applications settings
     await page.goto(f"{settings.GITEA_HOST}/user/settings/applications")
 
     # Check for the token in the "Manage Access Tokens" section
-    # The token name is generated with a timestamp, so check for prefix
     token_prefix = "ai-orchestra-runner"
 
     # Wait for the tokens section to load
@@ -89,7 +97,6 @@ async def test_admin_token_visible_in_settings(
     await expect(token_row.first).to_be_visible(timeout=10000)
 
     # Verify token has appropriate scopes (repo, admin:repo_hook, etc.)
-    # These would be in the token details if expanded
     await expect(token_row.first).to_contain_text(token_prefix)
 
 
@@ -102,8 +109,17 @@ async def test_repository_list_accessible(page: Page, admin_credentials: tuple[s
     await page.goto(f"{settings.GITEA_HOST}/user/login")
     await page.fill('input[name="user_name"]', username)
     await page.fill('input[name="password"]', password)
-    await page.click("button.ui.primary.button")
-    await page.wait_for_url(f"{settings.GITEA_HOST}/")
+    await page.click('button:has-text("Sign In")')
+
+    # Wait for navigation - handle forced password change on first login
+    await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
+
+    # If forced to change password, fill the form and submit
+    if "/user/settings/change_password" in page.url:
+        await page.fill('input[name="password"]', password)
+        await page.fill('input[name="retype"]', password)
+        await page.click('button:has-text("Update Password")')
+        await page.wait_for_url(f"{settings.GITEA_HOST}/**", wait_until="domcontentloaded")
 
     # Navigate to repositories
     await page.goto(f"{settings.GITEA_HOST}/explore/repos")

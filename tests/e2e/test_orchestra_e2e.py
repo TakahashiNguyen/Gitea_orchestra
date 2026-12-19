@@ -26,6 +26,8 @@ import httpx
 import pytest
 from playwright.async_api import APIRequestContext, async_playwright
 
+from src.config import settings
+
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
 
@@ -87,12 +89,13 @@ class PRFetchError(E2EError):
         super().__init__(f"Failed to get PRs: {status} - {body}")
 
 
-# Configuration from environment
-ADMIN_USER: Final[str] = os.getenv("GITEA_ADMIN_USER", "gitea_admin")
-ADMIN_PASSWORD: Final[str] = os.getenv("GITEA_ADMIN_PASSWORD", "admin123")
-DEMO_REPO: Final[str] = os.getenv("GITEA_DEMO_REPO", "ai-orchestra-demo")
-WEBHOOK_SECRET: Final[str] = os.getenv("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
-RUNNER_TOKEN: Final[str] = os.getenv("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
+# Configuration from settings (single source of truth)
+
+ADMIN_USER: Final[str] = settings.GITEA_ADMIN_USER
+ADMIN_PASSWORD: Final[str] = settings.GITEA_ADMIN_PASSWORD
+DEMO_REPO: Final[str] = "ai-orchestra-demo"
+WEBHOOK_SECRET: Final[str] = settings.GITEA_WEBHOOK_SECRET
+RUNNER_TOKEN: Final[str] = settings.GITEA_RUNNER_TOKEN
 # Internal network URL for webhook registration (Gitea container -> Runner container)
 RUNNER_WEBHOOK_URL: Final[str] = "http://ai-orchestra-runner:5678"
 
