@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from src.orchestra.state.new_models.state_manager import FileLock, StateManager
 from src.orchestra.state.new_models.workflow_state import AgentRole
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class TestFileLock:

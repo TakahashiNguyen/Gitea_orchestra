@@ -1,6 +1,7 @@
 """Tests for sandbox cleanup functionality."""
 
 import os
+import tempfile
 import time
 from pathlib import Path
 
@@ -22,8 +23,6 @@ class TestCleanupRepoIssue:
         self, cleanup: SandboxCleanup
     ) -> None:
         """Cleanup removes sandbox dirs but preserves .agent-workflow/."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base_path = Path(tmpdir)
             repo_name = "test-repo"
@@ -52,8 +51,6 @@ class TestCleanupRepoIssue:
     @pytest.mark.asyncio
     async def test_cleanup_nonexistent_dir(self, cleanup: SandboxCleanup) -> None:
         """Cleanup handles nonexistent directory gracefully."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base_path = Path(tmpdir)
             await cleanup.cleanup_repo_issue("nonexistent", 999, base_path=base_path)
@@ -62,8 +59,6 @@ class TestCleanupRepoIssue:
     @pytest.mark.asyncio
     async def test_cleanup_only_agent_workflow(self, cleanup: SandboxCleanup) -> None:
         """When only .agent-workflow exists, entire sandbox dir is removed."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base_path = Path(tmpdir)
             repo_name = "test-repo"
@@ -93,8 +88,6 @@ class TestTtlCleanupPreservesAgentWorkflow:
     @pytest.mark.asyncio
     async def test_ttl_preserves_agent_workflow_dir(self, cleanup: SandboxCleanup) -> None:
         """TTL cleanup does not remove .agent-workflow/ directories."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base_path = Path(tmpdir)
 
@@ -125,8 +118,6 @@ class TestTtlCleanupExpiredSandboxes:
     @pytest.mark.asyncio
     async def test_cleanup_expired_removes_old_dirs(self, cleanup: SandboxCleanup) -> None:
         """Sandbox dirs older than TTL are removed, fresh ones kept."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base = Path(tmpdir)
             old_dir = base / "repo_old"
@@ -157,8 +148,6 @@ class TestTtlCleanupExpiredSandboxes:
         self, cleanup: SandboxCleanup
     ) -> None:
         """Nested .agent-workflow/ inside issue dir is preserved."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base = Path(tmpdir)
             sandbox_dir = base / "repo" / "42"
@@ -174,7 +163,7 @@ class TestTtlCleanupExpiredSandboxes:
             eight_days_ago = time.time() - (8 * 86400)
             os.utime(sandbox_dir, (eight_days_ago, eight_days_ago))
 
-            removed = await cleanup.cleanup_expired_sandboxes(base, ttl_days=7)
+            await cleanup.cleanup_expired_sandboxes(base, ttl_days=7)
 
             # .agent-workflow/ should be preserved, but repo dir removed
             # Actually the whole sandbox_dir gets removed since it's the one being checked
@@ -193,8 +182,6 @@ class TestTtlJobLifecycle:
     @pytest.mark.asyncio
     async def test_ttl_job_lifecycle(self, cleanup: SandboxCleanup) -> None:
         """Background TTL job starts once and stops cleanly."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             task = cleanup.start_ttl_cleanup_job(Path(tmpdir))
             assert not task.done()
@@ -220,8 +207,6 @@ class TestCleanupMergedNotDevelopToMain:
         When a PR is merged from feature -> develop (not develop -> main),
         sandbox cleanup should be skipped.
         """
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base_path = Path(tmpdir)
             repo_name = "test-repo"
@@ -248,8 +233,6 @@ class TestCleanupMergedNotDevelopToMain:
     @pytest.mark.asyncio
     async def test_cleanup_for_develop_main_merge(self, cleanup: SandboxCleanup) -> None:
         """cleanup_pr_merged performs cleanup for develop -> main merges."""
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmpdir:
             base_path = Path(tmpdir)
             repo_name = "test-repo"
