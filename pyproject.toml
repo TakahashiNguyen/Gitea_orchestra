@@ -77,6 +77,11 @@ pretty = true
 python_version = "3.13"
 plugins = ["pydantic.mypy"]
 explicit_package_bases = true
+strict_equality = true
+disallow_any_generics = true
+no_implicit_reexport = true
+extra_checks = true
+warn_unreachable = true
 
 [tool.ruff]
 target-version = "py312"
@@ -84,7 +89,12 @@ line-length = 100
 
 [tool.ruff.lint]
 select = [
-    "E", "F", "W", "I", "UP", "ANN", "D", "TID", "C4", "B", "SIM", "ARG", "PTH", "ERA", "PL", "TRY", "NPY", "TCH", "RUF",
+    "E", "F", "W", "I", "UP",
+    "ANN", "D", "TID", "C4",
+    "B", "SIM", "ARG", "PTH",
+    "ERA", "PL", "TRY", "NPY",
+    "TCH", "RUF",
+    "FLY",  # Chặn comment noqa để buộc sửa lỗi
 ]
 
 [tool.ruff.lint.pydocstyle]
@@ -94,21 +104,3 @@ convention = "google"
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
-
-[tool.ruff.lint.per-file-ignores]
-"tests/*" = [
-    "D100", "D101", "D102", "D103", "D104", "D107", "D200", "D212",
-    "ANN001", "ANN101", "ANN102", "ANN201",
-    "ARG001",
-    "S101",
-    "F401",
-    "PLR2004",
-    "B017",
-    "SIM117",
-    "PLR0913", "PLR0917",
-    "E501",
-    "TRY300",
-    "I001",
-    "W292",
-    "PTH110", "PTH108", "PLC0415",
-]

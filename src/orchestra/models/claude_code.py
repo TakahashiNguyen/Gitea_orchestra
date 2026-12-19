@@ -139,6 +139,9 @@ class ClaudeSDKOptions:
     ] = "acceptEdits"
     system_prompt: str | None = None
     max_turns: int | None = None
+    mcp_servers: dict[str, Any] | None = None
+    hooks: list[Any] | None = None  # claude_agent_sdk HookMatcher dicts
+    cwd: str | None = None
 
 
 _MSG_CLAUDE_SDK_NOT_FOUND: str = "claude-agent-sdk not installed. Run: pip install claude-agent-sdk"
@@ -325,7 +328,21 @@ async def run_claude_sdk(
         system_prompt=opts.system_prompt,
         env=env,
         settings=settings_json,
+        mcp_servers=opts.mcp_servers or {},
+        cwd=opts.cwd,
     )
+    if opts.hooks and SDK_AVAILABLE:
+        # HookMatcher lives in the SDK (optional dep); import lazily beside its use.
+        import claude_agent_sdk  # noqa: PLC0415
+
+        claude_options.hooks = {
+            "PreToolUse": [
+                claude_agent_sdk.HookMatcher(
+                    matcher=spec.get("matcher"), hooks=list(spec.get("hooks", []))
+                )
+                for spec in opts.hooks
+            ]
+        }
 
     logger.debug(
         "Claude SDK start",

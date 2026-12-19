@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from langgraph.graph import END, StateGraph
 
 from src.gitea_client.client import GiteaClient
+from src.gitea_client.users import CreatePullRequestParams
 from src.observability.logging import get_logger
 from src.orchestra.agents.architect import ArchitectAgent
 from src.orchestra.agents.coder import CoderAgent
@@ -22,25 +23,20 @@ from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.proposer import SolutionProposer
 from src.orchestra.sandbox.main_executor import SandboxExecutor
 from src.orchestra.state.agent_role import AgentRole
-from src.orchestra.state.orchestra_state import OrchestraState, ThinkingLogEntry
-from src.orchestra.state.serialization import (
-    MinimalOrchestraState,
-    embed_state_marker,
-    encode_state_for_comment,
-    extract_state_marker,
-)
+from src.orchestra.state.orchestra_state import OrchestraState
+from src.orchestra.state.serialization import MinimalOrchestraState
+from src.orchestra.state.thinking_log_entry import ThinkingLogEntry
 from src.skills.loader import SkillLoader
-from src.webhook.models import (
-    AnyPayload,
-    IssueCommentPayload,
-    IssuesPayload,
-    PullRequestCommentPayload,
-    PullRequestPayload,
-    User,
-)
+from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
+from src.webhook.models.payloads.issues_payload import IssuesPayload
+from src.webhook.models.payloads.pull_request_comment_payload import PullRequestCommentPayload
+from src.webhook.models.payloads.pull_request_payload import PullRequestPayload
 
 if TYPE_CHECKING:
     from langgraph.graph.state import CompiledStateGraph as CompiledGraph
+
+    from src.webhook.models.core.user import User
+    from src.webhook.models.types import AnyPayload
 
 logger = get_logger(__name__)
 
@@ -218,12 +214,14 @@ class MultiAgentSupervisor:
             repo = payload.repository
             owner = self._get_owner_login(repo.owner) if repo.owner else ""
             clone_url = str(repo.clone_url) if repo.clone_url else ""
+            default_branch = getattr(repo, "default_branch", "main")
             return {
                 "owner": owner,
                 "name": repo.name,
                 "full_name": repo.full_name,
                 "clone_url": clone_url,
                 "html_url": repo.html_url,
+                "default_branch": default_branch,
             }
         return {}
 
@@ -262,22 +260,20 @@ class MultiAgentSupervisor:
             }
         return {}
 
-    def _get_owner_login(self, owner: User | str | dict[str, Any]) -> str:
+    def _get_owner_login(self, owner: User | str | dict[str, Any] | None) -> str:
         """Extract login from repository owner which can be User, string, or dict.
 
         Args:
             owner: Repository owner from payload (User object, login string, or dict).
 
         Returns:
-            Owner login string.
-
-        Raises:
-            ValueError: If owner cannot be resolved to a valid login string.
+            Owner login string, or empty string if owner is None or empty.
         """
+        if owner is None:
+            return ""
         if isinstance(owner, str):
             if not owner:
-                msg = "Owner login string is empty"
-                raise ValueError(msg)
+                return ""
             return owner
         if isinstance(owner, dict):
             login = owner.get("login")
@@ -702,10 +698,10 @@ class MultiAgentSupervisor:
         try:
             # Create minimal state and encode for embedding
             minimal_state = MinimalOrchestraState.from_orchestra_state(state)
-            encoded_state = encode_state_for_comment(minimal_state)
+            encoded_state = MinimalOrchestraState.encode_state_for_comment(minimal_state)
 
             # Embed state marker in the formatted proposals
-            body_with_state = embed_state_marker(formatted, encoded_state)
+            body_with_state = MinimalOrchestraState.embed_state_marker(formatted, encoded_state)
 
             async with self.gitea_client as client:
                 payload = state.payload
@@ -714,12 +710,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 if (
@@ -753,12 +744,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 result = state.execution_result
@@ -821,12 +807,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 body = (
@@ -865,12 +846,7 @@ class MultiAgentSupervisor:
                     return
 
                 repo_owner = payload.repository.owner
-                if isinstance(repo_owner, User):
-                    owner: str = repo_owner.login
-                elif repo_owner:
-                    owner = str(repo_owner)
-                else:
-                    owner = ""
+                owner = self._get_owner_login(repo_owner)
                 repo: str = payload.repository.name or ""
 
                 body = (
@@ -932,12 +908,7 @@ class MultiAgentSupervisor:
             return None
 
         repo_owner = payload.repository.owner
-        if isinstance(repo_owner, User):
-            owner: str = repo_owner.login
-        elif repo_owner:
-            owner = str(repo_owner)
-        else:
-            owner = ""
+        owner = self._get_owner_login(repo_owner)
         repo: str = payload.repository.name or ""
 
         issue_number = 0
@@ -977,11 +948,11 @@ class MultiAgentSupervisor:
                 if isinstance(comment, dict)
                 else getattr(comment, "body", "")
             )
-            encoded = extract_state_marker(body)
+            encoded = MinimalOrchestraState.extract_state_marker(body)
             if encoded:
                 minimal_state = MinimalOrchestraState.from_orchestra_state(state)
-                new_encoded = encode_state_for_comment(minimal_state)
-                new_body = embed_state_marker(body, new_encoded)
+                new_encoded = MinimalOrchestraState.encode_state_for_comment(minimal_state)
+                new_body = MinimalOrchestraState.embed_state_marker(body, new_encoded)
                 comment_id = (
                     comment.get("id") if isinstance(comment, dict) else getattr(comment, "id", None)
                 )
@@ -1079,8 +1050,8 @@ class MultiAgentSupervisor:
 *Created by AI Orchestra*"""
 
                 # Use Gitea client to create PR
-                if hasattr(client, "create_pull_request"):
-                    await client.create_pull_request(
+                await client.users.create_pull_request(
+                    CreatePullRequestParams(
                         owner=owner,
                         repo=repo,
                         title=pr_title,
@@ -1088,9 +1059,8 @@ class MultiAgentSupervisor:
                         head=branch,
                         base=default_branch,
                     )
-                    logger.info("Created PR from branch", branch=branch)
-                else:
-                    logger.warning("Gitea client does not have create_pull_request method")
+                )
+                logger.info("Created PR from branch", branch=branch)
 
         except Exception as e:
             logger.exception("Failed to create PR", error=str(e))

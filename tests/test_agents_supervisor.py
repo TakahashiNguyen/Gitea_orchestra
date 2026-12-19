@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
 import pytest
 
-from src.orchestra.state.agent_role import AgentRole
+from src.config import settings
 from src.orchestra.agents.architect import ArchitectAgent
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.agents.coder import CoderAgent
@@ -20,12 +19,18 @@ from src.orchestra.agents.reviewer import ReviewerAgent
 from src.orchestra.agents.security import SecurityAgent
 from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.state.agent_output import AgentOutput
+from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
-from src.orchestra.state.solution_proposal import SolutionProposal
-from src.webhook.models import parse_webhook_payload
+from src.webhook.models.parser import WebhookPayloadParser
 
-if TYPE_CHECKING:
-    from src.skills.loader import SkillLoader
+parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
+
+TEMPERATURE_CUSTOM = 0.7
+MAX_TOKENS_DEFAULT = 4096
+CONFIDENCE_DEFAULT = 0.8
+PROMPT_MIN_LEN = 100
+CONFIDENCE_ALT = 0.85
+CONFIDENCE_SEVERITY = 0.9
 
 
 @pytest.fixture
@@ -61,10 +66,12 @@ class ConcreteAgent(BaseAgent):
 
     @property
     def system_prompt(self) -> str:
+        """Return the system prompt."""
         return "system prompt"
 
     @property
     def skill_categories(self) -> list[str]:
+        """Return the skill categories."""
         return ["cat1"]
 
     def _build_task_prompt(self, _state: OrchestraState) -> str:
@@ -76,8 +83,6 @@ class TestBaseAgent:
 
     def test_init(self, skill_loader: MagicMock) -> None:
         """__init__ sets role, skill_loader, model, temperature."""
-        from src.config import settings
-
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
         assert agent.role == AgentRole.ARCHITECT
         assert agent.skill_loader is skill_loader
@@ -89,10 +94,12 @@ class TestBaseAgent:
 
     def test_llm_lazy_init(self, skill_loader: MagicMock) -> None:
         """Llm property lazily constructs ChatAnthropic."""
-        agent = ConcreteAgent(AgentRole.CODER, skill_loader, model="custom-model", temperature=0.7)
+        agent = ConcreteAgent(
+            AgentRole.CODER, skill_loader, model="custom-model", temperature=TEMPERATURE_CUSTOM
+        )
         with (
             patch("src.orchestra.agents.base.settings.ANTHROPIC_API_KEY", "sk-test-key"),
-            patch("src.orchestra.agents.base.settings.CLAUDE_MAX_TOKENS", 4096),
+            patch("src.orchestra.agents.base.settings.CLAUDE_MAX_TOKENS", MAX_TOKENS_DEFAULT),
             patch("src.orchestra.agents.base.settings.ANTHROPIC_BASE_URL", None),
             patch("src.orchestra.agents.base.ChatAnthropic") as mock_chat,
         ):
@@ -105,8 +112,8 @@ class TestBaseAgent:
             mock_chat.assert_called_once()
             _, kwargs = mock_chat.call_args
             assert kwargs["model"] == "custom-model"
-            assert kwargs["temperature"] == 0.7
-            assert kwargs["max_tokens"] == 4096
+            assert kwargs["temperature"] == TEMPERATURE_CUSTOM
+            assert kwargs["max_tokens"] == MAX_TOKENS_DEFAULT
 
     def test_load_skills(self, skill_loader: MagicMock) -> None:
         """load_skills sets loaded skills and context."""
@@ -147,7 +154,7 @@ class TestBaseAgent:
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
 
         # Mock astream to yield content chunks
-        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+        async def mock_astream(_messages: list) -> AsyncGenerator[MagicMock, None]:
             yield MagicMock(content="LLM output with a recommendation line")
 
         agent._llm = MagicMock()
@@ -177,7 +184,7 @@ class TestBaseAgent:
         agent = ConcreteAgent(AgentRole.ARCHITECT, skill_loader)
 
         # Mock astream to raise exception
-        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+        async def mock_astream(_messages: list) -> AsyncGenerator[MagicMock, None]:
             raise RuntimeError
             yield  # Make it an async generator
 
@@ -198,7 +205,7 @@ class TestBaseAgent:
         assert "- do this" in result.recommendations
         assert "- do that" in result.recommendations
         assert "- item one" in result.risks
-        assert result.confidence == 0.8
+        assert result.confidence == CONFIDENCE_DEFAULT
 
     def test_get_skill_context(self, skill_loader: MagicMock) -> None:
         """get_skill_context returns stored context."""
@@ -237,7 +244,7 @@ class TestAgentSubclasses:
         agent = agent_cls(skill_loader)
         prompt = agent.system_prompt
         assert isinstance(prompt, str)
-        assert len(prompt) > 100
+        assert len(prompt) > PROMPT_MIN_LEN
 
     @pytest.mark.parametrize("agent_cls,_expected_role", AGENT_CLASSES)
     def test_skill_categories_list(
@@ -376,7 +383,7 @@ class TestAgentSubclasses:
         """run() with mocked astream returns parsed output."""
         agent = agent_cls(skill_loader)
 
-        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+        async def mock_astream(_messages: list) -> AsyncGenerator[MagicMock, None]:
             yield MagicMock(content=f"analysis by {expected_role_name(agent_cls).value}")
 
         agent._llm = MagicMock()
@@ -397,7 +404,7 @@ class TestAgentSubclasses:
         """run() with LLM exception returns failed output."""
         agent = agent_cls(skill_loader)
 
-        async def mock_astream(messages) -> AsyncGenerator[MagicMock, None]:
+        async def mock_astream(_messages: list) -> AsyncGenerator[MagicMock, None]:
             raise RuntimeError
             yield  # Make it an async generator
 
@@ -444,7 +451,7 @@ class TestArchitectAgentSpecifics:
         assert "alternatives" in result.artifacts
         # The agent looks for "alternative", "option", "trade-off", "tradeoff" keywords
         assert any("approach A" in a for a in result.artifacts["alternatives"])
-        assert result.confidence == 0.85
+        assert result.confidence == CONFIDENCE_ALT
 
 
 class TestDevOpsAgentSpecifics:
@@ -465,7 +472,7 @@ Run tests
         assert "infrastructure_changes" in result.artifacts
         assert "observability_plan" in result.artifacts
         assert "testing_strategy" in result.artifacts
-        assert result.confidence == 0.85
+        assert result.confidence == CONFIDENCE_ALT
 
 
 class TestReviewerAgentSpecifics:
@@ -476,7 +483,7 @@ class TestReviewerAgentSpecifics:
         agent = ReviewerAgent(skill_loader)
         content = "[CRITICAL] missing types\n[MAJOR] bad naming\n[MINOR] format\n"
         result = agent._parse_response(content, MagicMock())
-        assert result.confidence == 0.85
+        assert result.confidence == CONFIDENCE_ALT
         assert "critical_issues" in result.artifacts
 
 
@@ -488,7 +495,7 @@ class TestSecurityAgentSpecifics:
         agent = SecurityAgent(skill_loader)
         content = "[CRITICAL] sql injection\n[HIGH] xss\n[LOW] info leak\n"
         result = agent._parse_response(content, MagicMock())
-        assert result.confidence == 0.9
+        assert result.confidence == CONFIDENCE_SEVERITY
         assert "critical_vulnerabilities" in result.artifacts
 
 
@@ -500,7 +507,7 @@ class TestTeamLeadAgentSpecifics:
         agent = TeamLeadAgent(skill_loader)
         content = "answer\nReference: README.md\nNext step: run tests\n"
         result = agent._parse_response(content, MagicMock())
-        assert result.confidence == 0.9
+        assert result.confidence == CONFIDENCE_SEVERITY
         assert "references" in result.artifacts
         assert "next_steps" in result.artifacts
 
@@ -511,9 +518,12 @@ class TestCoderAgentSpecifics:
     def test_parse_response_steps_and_snippets(self, skill_loader: MagicMock) -> None:
         """Coder _parse_response extracts implementation steps and code snippets."""
         agent = CoderAgent(skill_loader)
-        content = "analysis\nStep 1: create file\n```python\n# filepath: test.py\ndef foo():\n    pass\n```"
+        content = (
+            "analysis\nStep 1: create file\n```python\n"
+            "# filepath: test.py\ndef foo():\n    pass\n```"
+        )
         result = agent._parse_response(content, MagicMock())
-        assert result.confidence == 0.8
+        assert result.confidence == CONFIDENCE_DEFAULT
         assert "implementation_steps" in result.artifacts
         assert "code_files" in result.artifacts
         assert "test.py" in result.artifacts["code_files"]

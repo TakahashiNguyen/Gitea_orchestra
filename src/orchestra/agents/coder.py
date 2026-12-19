@@ -9,18 +9,18 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from src.observability.logging import get_logger
+from src.observability.logging import LoggingConfig
 from src.orchestra.agents.base import BaseAgent
 from src.orchestra.state.agent_output import AgentOutput
 from src.orchestra.state.agent_role import AgentRole
-from src.webhook.models import AnyPayload
+from src.webhook.models.types import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.skills.loader import SkillLoader
 
 
-logger = get_logger(__name__)
+logger = LoggingConfig.get_logger(__name__)
 
 
 class CoderAgent(BaseAgent):
@@ -100,167 +100,33 @@ description=...)` in a single `Settings` class. Access ONLY via `settings = get_
 - Provide concrete file-level implementation details
 
 ## Output Format:
-Provide your analysis in clear sections:
-1. **Implementation Analysis** - Technical breakdown of the work
-2. **Implementation Plan** - Step-by-step implementation steps
-3. **Code Samples** - Key code snippets or pseudocode (MUST follow all 3 standards above)
-4. **Recommendations** - Specific implementation recommendations
-5. **Risks** - Technical risks and mitigation strategies
-6. **Testing Approach** - How to test the implementation
-
-Be specific and actionable. Include file paths, function signatures, and key logic. ALL code samples
-    must be production-ready with full typing and documentation.
+1. **Implementation Analysis** - Technical breakdown
+2. **Implementation Plan** - Step-by-step steps
+3. **Code Samples** - Complete files with `# filepath:` comment (production-ready, typed, documented)
+4. **Recommendations** - Specific recommendations
+5. **Risks** - Risks and mitigations
+6. **Testing Approach** - How to test
 
 ## MANDATORY: Complete File Output
-You MUST provide COMPLETE, executable code files in your response
-for the system to automatically extract and create them.
-For EACH file that needs to be created or modified,
-output a markdown code block with:
-- The language identifier (html, javascript, css, python, etc.)
-- A `# filepath: path/to/file` comment as the FIRST line inside the code block
-- The COMPLETE file content (not snippets, not pseudocode)
+For EACH file to create/modify, output a markdown code block with:
+- Language identifier (html, javascript, css, python, etc.)
+- `# filepath: path/to/file` as FIRST line inside code block
+- COMPLETE file content (not snippets)
 
 Example:
 ```html
 # filepath: index.html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Timer App</title>
-    <link rel="stylesheet" href="style.css">
-</head>
-<body>
-    <div class="timer-container">
-        <h1>Timer</h1>
-        <div id="display" class="timer-display">00:00</div>
-        <div class="controls">
-            <button id="start" class="btn">Start</button>
-            <button id="pause" class="btn">Pause</button>
-            <button id="reset" class="btn">Reset</button>
-        </div>
-    </div>
-    <script src="script.js"></script>
-</body>
-</html>
+<!DOCTYPE html><html><body><div id="app"></div></body></html>
 ```
 
-```javascript
-# filepath: script.js
-let startTime = 0;
-let elapsedTime = 0;
-let timerInterval = null;
-let isRunning = false;
-
-const display = document.getElementById('display');
-const startBtn = document.getElementById('start');
-const pauseBtn = document.getElementById('pause');
-const resetBtn = document.getElementById('reset');
-
-function formatTime(ms) {
-    const totalSeconds = Math.floor(ms / 1000);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-}
-
-function updateDisplay() {
-    display.textContent = formatTime(elapsedTime);
-}
-
-function startTimer() {
-    if (isRunning) return;
-    isRunning = true;
-    startTime = Date.now() - elapsedTime;
-    timerInterval = setInterval(() => {
-        elapsedTime = Date.now() - startTime;
-        updateDisplay();
-    }, 100);
-    startBtn.disabled = true;
-    pauseBtn.disabled = false;
-}
-
-function pauseTimer() {
-    if (!isRunning) return;
-    isRunning = false;
-    clearInterval(timerInterval);
-    startBtn.disabled = false;
-    pauseBtn.disabled = true;
-}
-
-function resetTimer() {
-    isRunning = false;
-    clearInterval(timerInterval);
-    elapsedTime = 0;
-    updateDisplay();
-    startBtn.disabled = false;
-    pauseBtn.disabled = true;
-}
-
-startBtn.addEventListener('click', startTimer);
-pauseBtn.addEventListener('click', pauseTimer);
-resetBtn.addEventListener('click', resetTimer);
-
-updateDisplay();
+```python
+# filepath: main.py
+def main() -> None:
+    print("Hello")
 ```
 
-```css
-# filepath: style.css
-* {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-}
-body {
-    font-family: system-ui, sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    min-height: 100vh;
-    background: #f5f5f5;
-}
-.timer-container {
-    background: white;
-    padding: 2rem;
-    border-radius: 12px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.1);
-    text-align: center;
-    width: 100%;
-    max-width: 400px;
-}
-.timer-display {
-    font-size: 4rem;
-    font-family: monospace;
-    font-weight: bold;
-    margin: 1rem 0;
-    color: #333;
-}
-.controls {
-    display: flex;
-    gap: 0.5rem;
-    justify-content: center;
-}
-.btn {
-    padding: 0.75rem 1.5rem;
-    font-size: 1rem;
-    border: none;
-    border-radius: 6px;
-    cursor: pointer;
-    transition: background 0.2s;
-}
-#start { background: #28a745; color: white; }
-#start:disabled { background: #ccc; }
-#pause { background: #ffc107; color: #333; }
-#pause:disabled { background: #ccc; }
-#reset { background: #dc3545; color: white; }
-#reset:disabled { background: #ccc; }
-```
-
-The `# filepath:` comment is REQUIRED for the system to know which file the code belongs to.
-Each code block should contain the COMPLETE file content, not just snippets or pseudocode.
-
-**You MUST output at least index.html, script.js, and style.css for a web timer application.**"""
+The `# filepath:` comment is REQUIRED. Each block must contain COMPLETE file content.
+You MUST output complete files for the implementation."""  # noqa: E501
 
     @property
     def skill_categories(self) -> list[str]:
@@ -359,49 +225,16 @@ Trigger Comment: {payload.comment.body}
 {comment_context}
 {architect_context}
 
-Please provide a detailed implementation plan. Consider:
-1. What specific code changes are needed?
-2. What files need to be created/modified?
-3. What are the key functions, classes, and interfaces?
-4. What libraries and dependencies are required?
-5. How should the code be structured?
-6. What tests are needed?
-7. What are the implementation risks?
+Provide detailed implementation plan:
+1. Code changes needed
+2. Files to create/modify
+3. Key functions, classes, interfaces
+4. Libraries and dependencies
+5. Code structure
+6. Tests needed
+7. Implementation risks
 
-## IMPORTANT: Code Output Format
-When providing code samples, you MUST use the following format
-for each file so the system can extract and execute them:
-
-```html
-# filepath: index.html
-<!DOCTYPE html>
-<html>
-...
-</html>
-```
-
-```javascript
-# filepath: script.js
-const startBtn = document.getElementById('start');
-// ... code
-```
-
-```css
-# filepath: style.css
-body {{ margin: 0; }}
-```
-
-```python
-# filepath: main.py
-def main():
-    print("Hello")
-```
-
-The `# filepath:` comment is REQUIRED for the system to know which file the code belongs to.
-Each code block should contain the COMPLETE file content, not just snippets.
-
-Provide concrete implementation details including file paths, function signatures, and key logic
-    snippets."""
+Output COMPLETE files with `# filepath:` comment in each code block."""
 
     def _parse_response(self, content: str, _state: OrchestraState) -> AgentOutput:
         """Parse coder response with structured sections.

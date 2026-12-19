@@ -1,4 +1,4 @@
-"""End-to-end test for AI Orchestra full flow: issue comment -> orchestra -> PR creation -> response.
+"""End-to-end test for AI Orchestra: issue comment -> orchestra -> PR -> response.
 
 This test:
 1. Starts docker compose services (Gitea + AI Orchestra Runner)
@@ -14,6 +14,7 @@ Requires: docker compose up -d before running (or use the CI workflow)
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+import httpx
 import pytest
 from playwright.async_api import APIRequestContext, async_playwright
 
@@ -38,6 +40,7 @@ class PortResolutionError(E2EError):
     """Failed to resolve port from docker compose."""
 
     def __init__(self, service: str, project_name: str, stdout: str, stderr: str) -> None:
+        """Initialize with the service name, compose project and command output."""
         super().__init__(
             f"Failed to resolve {service} port from docker compose project "
             f"'{project_name}': stdout={stdout}, stderr={stderr}"
@@ -48,6 +51,7 @@ class WebhookRegistrationError(E2EError):
     """Failed to register webhook."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to register webhook: {status} - {body}")
 
 
@@ -55,6 +59,7 @@ class IssueCreationError(E2EError):
     """Failed to create issue."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to create issue: {status} - {body}")
 
 
@@ -62,6 +67,7 @@ class CommentPostingError(E2EError):
     """Failed to post comment."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to post comment: {status} - {body}")
 
 
@@ -69,6 +75,7 @@ class CommentsFetchError(E2EError):
     """Failed to fetch comments."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to get comments: {status} - {body}")
 
 
@@ -76,6 +83,7 @@ class PRFetchError(E2EError):
     """Failed to fetch pull requests."""
 
     def __init__(self, status: int, body: str) -> None:
+        """Initialize with the HTTP status and response body."""
         super().__init__(f"Failed to get PRs: {status} - {body}")
 
 
@@ -87,6 +95,10 @@ WEBHOOK_SECRET: Final[str] = os.getenv("GITEA_WEBHOOK_SECRET", "test-webhook-sec
 RUNNER_TOKEN: Final[str] = os.getenv("GITEA_RUNNER_TOKEN", "test-runner-token-16-chars")
 # Internal network URL for webhook registration (Gitea container -> Runner container)
 RUNNER_WEBHOOK_URL: Final[str] = "http://ai-orchestra-runner:5678"
+
+# HTTP status codes
+HTTP_OK: Final[int] = 200
+HTTP_BAD_REQUEST: Final[int] = 400
 
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
@@ -195,8 +207,6 @@ def _resolve_runner_url() -> str:
 
 def _basic_auth_header() -> str:
     """Build Basic auth header for API calls."""
-    import base64
-
     return "Basic " + base64.b64encode(f"{ADMIN_USER}:{ADMIN_PASSWORD}".encode()).decode()
 
 
@@ -247,19 +257,18 @@ class HTTPTimeoutError(E2EError):
     """HTTP endpoint timeout."""
 
     def __init__(self, url: str) -> None:
+        """Initialize with the URL that timed out."""
         super().__init__(f"Timeout waiting for {url}")
 
 
 def _wait_for_http_ready(url: str, timeout: int = 60) -> None:
     """Wait for HTTP endpoint to be ready."""
-    import httpx
-
     # Initial delay to let the service fully start after container healthcheck passes
     time.sleep(2)
     for _ in range(timeout):
         try:
             resp = httpx.get(url, timeout=5)
-            if resp.status_code == 200:
+            if resp.status_code == HTTP_OK:
                 return
         except Exception:
             pass
@@ -320,6 +329,7 @@ def docker_compose_services() -> Generator[None, None, None]:
 @pytest.fixture
 async def api_context(docker_compose_services: None) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Gitea API calls."""
+    _ = docker_compose_services  # services must be healthy before this fixture runs
     gitea_url = _resolve_gitea_url()
     async with async_playwright() as pw:
         context = await pw.request.new_context(
@@ -338,6 +348,7 @@ async def runner_api_context(
     docker_compose_services: None,
 ) -> AsyncGenerator[APIRequestContext, None]:
     """Create Playwright API request context for Runner API calls."""
+    _ = docker_compose_services  # services must be healthy before this fixture runs
     runner_url = _resolve_runner_url()
     async with async_playwright() as pw:
         context = await pw.request.new_context(
@@ -361,7 +372,7 @@ async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: s
     """Ensure webhook is registered for the repository."""
     # Check existing webhooks
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/hooks")
-    if resp.status < 400:
+    if resp.status < HTTP_OK:
         hooks = await resp.json()
         webhook_exists = any(
             "ai-orchestra" in hook.get("config", {}).get("url", "")
@@ -387,7 +398,7 @@ async def _ensure_webhook_registered(api: APIRequestContext, owner: str, repo: s
             "active": True,
         },
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body = await resp.text()
         raise WebhookRegistrationError(resp.status, body)
     print(f"Webhook registered at {webhook_url}")
@@ -397,20 +408,15 @@ async def _trigger_webhook_delivery(
     api: APIRequestContext,
     owner: str,
     repo: str,
-    event_type: str = "issue_comment",
 ) -> None:
     """Manually trigger webhook delivery from Gitea to the runner.
 
     This is a workaround for CI where Gitea's queue workers may not
     process webhooks in time. Uses Gitea's webhook test delivery API.
     """
-    import base64
-    import hmac
-    import hashlib
-
     # Get webhook ID
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/hooks")
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         print("Failed to get webhooks for manual trigger")
         return
     hooks = await resp.json()
@@ -434,7 +440,7 @@ async def _trigger_webhook_delivery(
         f"/api/v1/repos/{owner}/{repo}/hooks/{webhook_id}/test",
         data={},  # Empty body for test
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body = await resp.text()
         print(f"Failed to trigger test webhook: {resp.status} - {body}")
     else:
@@ -449,7 +455,7 @@ async def _create_issue_via_api(
         f"/api/v1/repos/{owner}/{repo}/issues",
         data={"title": title, "body": body},
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise IssueCreationError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -463,7 +469,7 @@ async def _post_comment_via_api(
         f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}/comments",
         data={"body": body},
     )
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise CommentPostingError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -474,7 +480,7 @@ async def _get_issue_comments_via_api(
 ) -> list[dict[str, Any]]:
     """Get all comments on an issue."""
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/issues/{issue_number}/comments")
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise CommentsFetchError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -485,7 +491,7 @@ async def _get_pull_requests(
 ) -> list[dict[str, Any]]:
     """Get all pull requests for a repo."""
     resp = await api.get(f"/api/v1/repos/{owner}/{repo}/pulls", params={"state": state})
-    if resp.status >= 400:
+    if resp.status >= HTTP_BAD_REQUEST:
         body_text = await resp.text()
         raise PRFetchError(resp.status, body_text)
     return await resp.json()  # type: ignore[no-any-return]
@@ -497,12 +503,12 @@ async def _wait_for_orchestra_response(
     repo: str,
     issue_number: int,
     expected_keywords: list[str],
-    timeout: int = 300,
-    poll_interval: int = 5,
 ) -> dict[str, Any] | None:
     """Wait for orchestra bot to respond with expected keywords in a comment."""
     start_time = time.time()
     last_comment_count = 0
+    timeout = 300
+    poll_interval = 5
 
     while time.time() - start_time < timeout:
         comments = await _get_issue_comments_via_api(api, owner, repo, issue_number)
@@ -529,7 +535,8 @@ async def _wait_for_orchestra_response(
         elapsed = int(time.time() - start_time)
         if elapsed % 30 == 0:
             print(
-                f"Waiting for orchestra response... {elapsed}s elapsed, {len(comments)} comments so far"
+                f"Waiting for orchestra response... {elapsed}s elapsed, "
+                f"{len(comments)} comments so far"
             )
         await asyncio.sleep(poll_interval)
 
@@ -570,7 +577,7 @@ async def test_orchestra_health_check(
 ) -> None:
     """Test that the orchestra runner health endpoint works."""
     resp = await runner_api_context.get("/healthz")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     data = await resp.json()
     assert data["status"] == "healthy"
     assert data["service"] == "ai-orchestra-runner"
@@ -583,7 +590,7 @@ async def test_orchestra_webhook_test_endpoint(
 ) -> None:
     """Test that the webhook test endpoint works."""
     resp = await runner_api_context.get("/webhook/test")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     data = await resp.json()
     assert data["status"] == "ok"
     assert "Webhook endpoint is reachable" in data["message"]
@@ -596,7 +603,7 @@ async def test_gitea_accessible(
 ) -> None:
     """Test that Gitea is accessible and demo repo exists."""
     resp = await api_context.get(f"/api/v1/repos/{ADMIN_USER}/{DEMO_REPO}")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     repo_data = await resp.json()
     assert repo_data["name"] == DEMO_REPO
     assert repo_data["owner"]["login"] == ADMIN_USER
@@ -609,7 +616,7 @@ async def test_webhook_registered(
 ) -> None:
     """Test that webhook is registered for the demo repo."""
     resp = await api_context.get(f"/api/v1/repos/{ADMIN_USER}/{DEMO_REPO}/hooks")
-    assert resp.status == 200
+    assert resp.status == HTTP_OK
     hooks = await resp.json()
 
     webhook_found = False

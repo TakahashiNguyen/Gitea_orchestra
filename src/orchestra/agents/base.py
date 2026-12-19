@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from src.orchestra.state.agent_role import AgentRole
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.skills.loader import SkillLoader
-    from src.webhook.models import AnyPayload
+    from src.webhook.models.types import AnyPayload
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -235,7 +235,16 @@ class BaseAgent(ABC):
                 content_parts: list[str] = []
                 async for chunk in self._invoke_model_stream(messages, state):
                     if chunk["type"] == "text":
-                        content_parts.append(chunk["content"])
+                        content = chunk["content"]
+                        # LangChain may return content as a list of blocks
+                        # (text/tool_use/thinking); flatten to text only.
+                        if isinstance(content, list):
+                            content = "\n".join(
+                                block.get("text", "")
+                                for block in content
+                                if isinstance(block, dict) and block.get("type") == "text"
+                            )
+                        content_parts.append(content)
                     elif chunk["type"] == "result":
                         break
                 return "\n".join(content_parts) if content_parts else ""
@@ -285,6 +294,7 @@ class BaseAgent(ABC):
             "503",
             "504",
             "502",
+            "interrupted",  # proxy mid-stream abort: "stream interrupted (type: api_error)"
         ]
         return any(pattern in error_str for pattern in retryable_patterns)
 

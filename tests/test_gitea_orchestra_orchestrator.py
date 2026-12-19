@@ -10,14 +10,17 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.gitea_orchestra.orchestrator import GiteaOrchestrator, run_orchestrator
 from src.gitea_orchestra.models import AgentAction, AgentState, Issue, IssueState, MCPToolResult
+from src.gitea_orchestra.orchestrator import GiteaOrchestrator, run_orchestrator
+
+SECOND_CALL = 2
 
 
 class TestError(Exception):
     """Test-specific exception for error handling tests."""
 
     def __init__(self, message: str = "Test error") -> None:
+        """Initialize the test exception with a message."""
         super().__init__(message)
         self.message = message
 
@@ -30,7 +33,7 @@ class TestGiteaOrchestrator:
     """Tests for GiteaOrchestrator."""
 
     @pytest.fixture
-    def mock_mcp_client(self):
+    def mock_mcp_client(self) -> MagicMock:
         """Create a mock MCP client."""
         client = MagicMock()
         client.list_issues = AsyncMock(
@@ -89,7 +92,7 @@ class TestGiteaOrchestrator:
         return client
 
     @pytest.fixture
-    def mock_agent(self):
+    def mock_agent(self) -> MagicMock:
         """Create a mock agent."""
         agent = MagicMock()
         agent.is_processed = MagicMock(return_value=False)
@@ -97,7 +100,7 @@ class TestGiteaOrchestrator:
         agent.state = AgentState()
         return agent
 
-    def test_orchestrator_initialization(self, mock_mcp_client):
+    def test_orchestrator_initialization(self, mock_mcp_client: MagicMock) -> None:
         """Test orchestrator initialization."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
 
@@ -108,7 +111,7 @@ class TestGiteaOrchestrator:
         assert orchestrator._running is False
         assert orchestrator._task is None
 
-    def test_orchestrator_initialization_default_mcp(self):
+    def test_orchestrator_initialization_default_mcp(self) -> None:
         """Test orchestrator initialization with default MCP client."""
         with patch("src.gitea_orchestra.orchestrator.GiteaMCPClient") as mock_mcp_class:
             mock_mcp_class.return_value = MagicMock()
@@ -120,7 +123,7 @@ class TestGiteaOrchestrator:
             mock_mcp_class.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_start_and_run_loop(self, mock_mcp_client):
+    async def test_start_and_run_loop(self, mock_mcp_client: MagicMock) -> None:
         """Test starting the orchestrator and running loop."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
 
@@ -138,7 +141,7 @@ class TestGiteaOrchestrator:
             mock_run_loop.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_stop(self, mock_mcp_client):
+    async def test_stop(self, mock_mcp_client: MagicMock) -> None:
         """Test stopping the orchestrator."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator._running = True
@@ -155,7 +158,7 @@ class TestGiteaOrchestrator:
         assert orchestrator._running is False
 
     @pytest.mark.asyncio
-    async def test_stop_no_task(self, mock_mcp_client):
+    async def test_stop_no_task(self, mock_mcp_client: MagicMock) -> None:
         """Test stopping the orchestrator with no task."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator._running = True
@@ -166,7 +169,9 @@ class TestGiteaOrchestrator:
         assert orchestrator._running is False
 
     @pytest.mark.asyncio
-    async def test_run_loop_single_iteration(self, mock_mcp_client, mock_agent):
+    async def test_run_loop_single_iteration(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test running the loop for one iteration."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator._running = True
@@ -189,7 +194,9 @@ class TestGiteaOrchestrator:
                 mock_poll.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_run_loop_exception_handling(self, mock_mcp_client, mock_agent):
+    async def test_run_loop_exception_handling(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test run loop handles exceptions."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator._running = True
@@ -206,7 +213,7 @@ class TestGiteaOrchestrator:
 
                 async def poll_and_stop() -> Never:
                     call_count[0] += 1
-                    if call_count[0] == 2:
+                    if call_count[0] == SECOND_CALL:
                         orchestrator._running = False
                     raise TestError
 
@@ -219,7 +226,9 @@ class TestGiteaOrchestrator:
                 assert "Test error" in mock_agent.state.errors[0]
 
     @pytest.mark.asyncio
-    async def test_poll_and_process(self, mock_mcp_client, mock_agent):
+    async def test_poll_and_process(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test polling and processing issues."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -273,7 +282,9 @@ class TestGiteaOrchestrator:
         mock_agent.mark_processed.assert_called_once_with(1)
 
     @pytest.mark.asyncio
-    async def test_poll_and_process_skip_processed(self, mock_mcp_client, mock_agent):
+    async def test_poll_and_process_skip_processed(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test polling skips already processed issues."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -308,7 +319,9 @@ class TestGiteaOrchestrator:
         mock_agent.mark_processed.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_poll_and_process_list_issues_failure(self, mock_mcp_client, mock_agent):
+    async def test_poll_and_process_list_issues_failure(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test polling handles list_issues failure."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -322,7 +335,9 @@ class TestGiteaOrchestrator:
         mock_agent.process_issue.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_poll_and_process_exception_during_process(self, mock_mcp_client, mock_agent):
+    async def test_poll_and_process_exception_during_process(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test polling handles exception during issue processing."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -359,7 +374,9 @@ class TestGiteaOrchestrator:
         assert "Processing error" in mock_agent.state.errors[0]
 
     @pytest.mark.asyncio
-    async def test_execute_action_comment(self, mock_mcp_client, mock_agent):
+    async def test_execute_action_comment(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test executing a comment action."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -394,7 +411,9 @@ class TestGiteaOrchestrator:
         mock_agent.comment_on_issue.assert_called_once_with(issue, "Test comment")
 
     @pytest.mark.asyncio
-    async def test_execute_action_create_pr(self, mock_mcp_client, mock_agent):
+    async def test_execute_action_create_pr(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test executing a create PR action."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -438,7 +457,9 @@ class TestGiteaOrchestrator:
             assert mock_agent.state.created_prs == [5]
 
     @pytest.mark.asyncio
-    async def test_execute_action_create_pr_failure(self, mock_mcp_client, mock_agent):
+    async def test_execute_action_create_pr_failure(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test executing a create PR action that fails."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -477,7 +498,9 @@ class TestGiteaOrchestrator:
             assert mock_agent.state.created_prs == []
 
     @pytest.mark.asyncio
-    async def test_execute_action_close_issue(self, mock_mcp_client, mock_agent):
+    async def test_execute_action_close_issue(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test executing a close issue action (currently a no-op)."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -507,7 +530,9 @@ class TestGiteaOrchestrator:
         await orchestrator._execute_action(action, issue)
 
     @pytest.mark.asyncio
-    async def test_execute_action_unknown_type(self, mock_mcp_client, mock_agent):
+    async def test_execute_action_unknown_type(
+        self, mock_mcp_client: MagicMock, mock_agent: MagicMock
+    ) -> None:
         """Test executing an unknown action type."""
         orchestrator = GiteaOrchestrator("owner", "repo", mcp_client=mock_mcp_client)
         orchestrator.agent = mock_agent
@@ -541,7 +566,7 @@ class TestRunOrchestrator:
     """Tests for run_orchestrator function."""
 
     @pytest.mark.asyncio
-    async def test_run_orchestrator_success(self):
+    async def test_run_orchestrator_success(self) -> None:
         """Test running orchestrator successfully."""
         with patch("src.gitea_orchestra.orchestrator.GiteaOrchestrator") as mock_orch_class:
             mock_orch = AsyncMock()
@@ -558,7 +583,7 @@ class TestRunOrchestrator:
                 mock_orch.stop.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_run_orchestrator_cancelled(self):
+    async def test_run_orchestrator_cancelled(self) -> None:
         """Test running orchestrator with cancellation."""
         with patch("src.gitea_orchestra.orchestrator.GiteaOrchestrator") as mock_orch_class:
             mock_orch = AsyncMock()
@@ -574,7 +599,7 @@ class TestRunOrchestrator:
                 mock_orch.stop.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_run_orchestrator_exception(self):
+    async def test_run_orchestrator_exception(self) -> None:
         """Test running orchestrator with exception."""
         with patch("src.gitea_orchestra.orchestrator.GiteaOrchestrator") as mock_orch_class:
             mock_orch = AsyncMock()

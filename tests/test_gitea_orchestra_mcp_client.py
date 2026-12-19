@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from src.gitea_orchestra.mcp_client import (
-    GiteaMCPClient,
-    CreateIssueParams,
-    CreatePullRequestParams,
-    _get_gitea_mcp_params,
-    _load_mcp_config,
-)
+from src.gitea_orchestra.mcp_client import GiteaMCPClient
+from src.gitea_orchestra.mcp_params import CreateIssueParams, CreatePullRequestParams
 from src.gitea_orchestra.models import (
     Issue,
     IssueState,
@@ -22,87 +17,29 @@ from src.gitea_orchestra.models import (
     PullRequest,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
-class TestMCPClientConfig:
-    """Tests for MCP client configuration functions."""
-
-    def test_load_mcp_config_file_exists(self):
-        """Test loading MCP config from existing file."""
-        with patch.object(Path, "exists", return_value=True):
-            with patch.object(Path, "open") as mock_open:
-                mock_open.return_value.__enter__.return_value.read.return_value = '{"mcpServers": {"gitea": {"type": "stdio", "command": "test-cmd", "args": ["arg1"]}}}'
-                config = _load_mcp_config()
-
-                assert "mcpServers" in config
-                assert config["mcpServers"]["gitea"]["command"] == "test-cmd"
-
-    def test_load_mcp_config_file_not_exists(self):
-        """Test loading MCP config when file doesn't exist."""
-        with patch.object(Path, "exists", return_value=False):
-            config = _load_mcp_config()
-            assert config == {}
-
-    def test_get_gitea_mcp_params_from_config(self):
-        """Test getting MCP params from config."""
-        with patch("src.gitea_orchestra.mcp_client._load_mcp_config") as mock_load:
-            mock_load.return_value = {
-                "mcpServers": {
-                    "gitea": {
-                        "type": "stdio",
-                        "command": "custom-cmd",
-                        "args": ["arg1", "arg2"],
-                        "env": {"CUSTOM_ENV": "value"},
-                    }
-                }
-            }
-            with patch("src.gitea_orchestra.mcp_client.settings") as mock_settings:
-                mock_settings.gitea_host = "http://gitea"
-                mock_settings.gitea_token = "token"
-                mock_settings.gitea_mcp_scopes = "all"
-
-                params = _get_gitea_mcp_params()
-
-                assert params.command == "custom-cmd"
-                assert params.args == ["arg1", "arg2"]
-                assert params.env["CUSTOM_ENV"] == "value"
-                assert params.env["GITEA_HOST"] == "http://gitea"
-                assert params.env["GITEA_ACCESS_TOKEN"] == "token"
-                assert params.env["GITEA_SCOPES"] == "all"
-
-    def test_get_gitea_mcp_params_fallback(self):
-        """Test fallback to default MCP params."""
-        with patch("src.gitea_orchestra.mcp_client._load_mcp_config") as mock_load:
-            mock_load.return_value = {}
-            with patch("src.gitea_orchestra.mcp_client.settings") as mock_settings:
-                mock_settings.gitea_host = "http://gitea"
-                mock_settings.gitea_token = "token"
-                mock_settings.gitea_mcp_scopes = "all"
-
-                params = _get_gitea_mcp_params()
-
-                assert params.command == "docker"
-                assert "run" in params.args
-                assert "--rm" in params.args
-                assert params.env["GITEA_HOST"] == "http://gitea"
-                assert params.env["GITEA_ACCESS_TOKEN"] == "token"
-                assert params.env["GITEA_SCOPES"] == "all"
+EXPECTED_TOOL_COUNT = 2
+TEST_ISSUE_NUMBER = 42
+TEST_PR_NUMBER = 5
 
 
 class TestGiteaMCPClient:
     """Tests for GiteaMCPClient."""
 
     @pytest.fixture
-    def mock_anthropic(self):
+    def mock_anthropic(self) -> Generator[MagicMock, None, None]:
         """Mock AsyncAnthropic."""
         with patch("src.gitea_orchestra.mcp_client.AsyncAnthropic") as mock:
             yield mock
 
     @pytest.fixture
-    def client(self):
+    def client(self) -> GiteaMCPClient:
         """Create a GiteaMCPClient instance."""
         return GiteaMCPClient()
 
-    def test_client_initialization(self, client):
+    def test_client_initialization(self, client: GiteaMCPClient) -> None:
         """Test client initialization."""
         assert client._mcp_client is None
         assert client._stdio_context is None
@@ -110,7 +47,7 @@ class TestGiteaMCPClient:
         assert client._anthropic is not None
 
     @pytest.mark.asyncio
-    async def test_connect_context_manager(self, client):
+    async def test_connect_context_manager(self, client: GiteaMCPClient) -> None:
         """Test connect context manager."""
         mock_read = AsyncMock()
         mock_write = AsyncMock()
@@ -137,10 +74,10 @@ class TestGiteaMCPClient:
                         async with client.connect() as connected_client:
                             assert connected_client == client
                             assert client._mcp_client == mock_mcp_client
-                            assert len(client._tools) == 2
+                            assert len(client._tools) == EXPECTED_TOOL_COUNT
 
     @pytest.mark.asyncio
-    async def test_get_tools(self, client):
+    async def test_get_tools(self, client: GiteaMCPClient) -> None:
         """Test getting tools."""
         mock_tool1 = MagicMock()
         mock_tool2 = MagicMock()
@@ -151,7 +88,7 @@ class TestGiteaMCPClient:
         assert tools == [mock_tool1, mock_tool2]
 
     @pytest.mark.asyncio
-    async def test_call_tool_not_connected(self, client):
+    async def test_call_tool_not_connected(self, client: GiteaMCPClient) -> None:
         """Test calling tool when not connected."""
         result = await client._call_tool("test_tool", {})
 
@@ -159,7 +96,7 @@ class TestGiteaMCPClient:
         assert result.error == "MCP client not connected"
 
     @pytest.mark.asyncio
-    async def test_call_tool_not_found(self, client):
+    async def test_call_tool_not_found(self, client: GiteaMCPClient) -> None:
         """Test calling tool that doesn't exist."""
         client._mcp_client = MagicMock()
         client._tools = []
@@ -170,13 +107,14 @@ class TestGiteaMCPClient:
         assert "not found" in result.error
 
     @pytest.mark.asyncio
-    async def test_call_tool_success(self, client):
+    async def test_call_tool_success(self, client: GiteaMCPClient) -> None:
         """Test calling tool successfully."""
         client._mcp_client = MagicMock()
         mock_tool = MagicMock()
         mock_tool.name = "test_tool"
         mock_tool.call = AsyncMock(return_value={"result": "success"})
         client._tools = [mock_tool]
+        client._all_tools = [mock_tool]
 
         result = await client._call_tool("test_tool", {"arg": "value"})
 
@@ -185,13 +123,14 @@ class TestGiteaMCPClient:
         mock_tool.call.assert_called_once_with({"arg": "value"})
 
     @pytest.mark.asyncio
-    async def test_call_tool_exception(self, client):
+    async def test_call_tool_exception(self, client: GiteaMCPClient) -> None:
         """Test calling tool with exception."""
         client._mcp_client = MagicMock()
         mock_tool = MagicMock()
         mock_tool.name = "test_tool"
         mock_tool.call = AsyncMock(side_effect=Exception("Tool error"))
         client._tools = [mock_tool]
+        client._all_tools = [mock_tool]
 
         result = await client._call_tool("test_tool", {"arg": "value"})
 
@@ -200,7 +139,7 @@ class TestGiteaMCPClient:
 
     # Issue operations tests
     @pytest.mark.asyncio
-    async def test_list_issues(self, client):
+    async def test_list_issues(self, client: GiteaMCPClient) -> None:
         """Test listing issues."""
         client._call_tool = AsyncMock(
             return_value=MCPToolResult(success=True, data={"issues": [{"id": 1}, {"id": 2}]})
@@ -211,14 +150,14 @@ class TestGiteaMCPClient:
         assert result.success is True
         assert result.data is not None
         assert "issues" in result.data
-        assert len(result.data["issues"]) == 2
+        assert len(result.data["issues"]) == EXPECTED_TOOL_COUNT
         client._call_tool.assert_called_once_with(
             "list_issues",
             {"owner": "owner", "repo": "repo", "state": "open", "page": 1, "limit": 20},
         )
 
     @pytest.mark.asyncio
-    async def test_get_issue(self, client):
+    async def test_get_issue(self, client: GiteaMCPClient) -> None:
         """Test getting an issue."""
         client._call_tool = AsyncMock(
             return_value=MCPToolResult(success=True, data={"id": 1, "number": 1})
@@ -233,7 +172,7 @@ class TestGiteaMCPClient:
         )
 
     @pytest.mark.asyncio
-    async def test_create_issue(self, client):
+    async def test_create_issue(self, client: GiteaMCPClient) -> None:
         """Test creating an issue."""
         client._call_tool = AsyncMock(
             return_value=MCPToolResult(success=True, data={"id": 1, "number": 1})
@@ -263,7 +202,7 @@ class TestGiteaMCPClient:
         )
 
     @pytest.mark.asyncio
-    async def test_comment_issue(self, client):
+    async def test_comment_issue(self, client: GiteaMCPClient) -> None:
         """Test commenting on an issue."""
         client._call_tool = AsyncMock(return_value=MCPToolResult(success=True, data={"id": 1}))
 
@@ -277,7 +216,7 @@ class TestGiteaMCPClient:
 
     # Pull Request operations tests
     @pytest.mark.asyncio
-    async def test_list_pull_requests(self, client):
+    async def test_list_pull_requests(self, client: GiteaMCPClient) -> None:
         """Test listing pull requests."""
         client._call_tool = AsyncMock(
             return_value=MCPToolResult(success=True, data={"pull_requests": [{"id": 1}, {"id": 2}]})
@@ -288,14 +227,14 @@ class TestGiteaMCPClient:
         assert result.success is True
         assert result.data is not None
         assert "pull_requests" in result.data
-        assert len(result.data["pull_requests"]) == 2
+        assert len(result.data["pull_requests"]) == EXPECTED_TOOL_COUNT
         client._call_tool.assert_called_once_with(
             "list_pull_requests",
             {"owner": "owner", "repo": "repo", "state": "open", "page": 1, "limit": 20},
         )
 
     @pytest.mark.asyncio
-    async def test_get_pull_request(self, client):
+    async def test_get_pull_request(self, client: GiteaMCPClient) -> None:
         """Test getting a pull request."""
         client._call_tool = AsyncMock(
             return_value=MCPToolResult(success=True, data={"id": 1, "number": 1})
@@ -310,7 +249,7 @@ class TestGiteaMCPClient:
         )
 
     @pytest.mark.asyncio
-    async def test_create_pull_request(self, client):
+    async def test_create_pull_request(self, client: GiteaMCPClient) -> None:
         """Test creating a pull request."""
         client._call_tool = AsyncMock(
             return_value=MCPToolResult(success=True, data={"id": 1, "number": 1})
@@ -342,7 +281,7 @@ class TestGiteaMCPClient:
         )
 
     @pytest.mark.asyncio
-    async def test_create_branch(self, client):
+    async def test_create_branch(self, client: GiteaMCPClient) -> None:
         """Test creating a branch via draft PR."""
         client._call_tool = AsyncMock(return_value=MCPToolResult(success=True, data={"id": 1}))
 
@@ -362,11 +301,11 @@ class TestGiteaMCPClient:
             },
         )
 
-    def test_parse_issue(self, client):
+    def test_parse_issue(self, client: GiteaMCPClient) -> None:
         """Test parsing issue data."""
-        data = {
+        data: dict[str, Any] = {
             "id": 1,
-            "number": 42,
+            "number": TEST_ISSUE_NUMBER,
             "title": "Test Issue",
             "body": "Test body",
             "state": "open",
@@ -383,7 +322,7 @@ class TestGiteaMCPClient:
 
         assert isinstance(issue, Issue)
         assert issue.id == 1
-        assert issue.number == 42
+        assert issue.number == TEST_ISSUE_NUMBER
         assert issue.title == "Test Issue"
         assert issue.body == "Test body"
         assert issue.state == IssueState.OPEN
@@ -393,11 +332,11 @@ class TestGiteaMCPClient:
         assert issue.repository == "owner/repo"
         assert issue.url == "http://gitea/owner/repo/issues/42"
 
-    def test_parse_issue_with_none_values(self, client):
+    def test_parse_issue_with_none_values(self, client: GiteaMCPClient) -> None:
         """Test parsing issue data with None values."""
-        data = {
+        data: dict[str, Any] = {
             "id": 1,
-            "number": 42,
+            "number": TEST_ISSUE_NUMBER,
             "title": "Test Issue",
             "body": None,
             "state": "closed",
@@ -418,11 +357,11 @@ class TestGiteaMCPClient:
         assert issue.author == ""
         assert issue.repository == ""
 
-    def test_parse_pull_request(self, client):
+    def test_parse_pull_request(self, client: GiteaMCPClient) -> None:
         """Test parsing pull request data."""
-        data = {
+        data: dict[str, Any] = {
             "id": 1,
-            "number": 5,
+            "number": TEST_PR_NUMBER,
             "title": "Test PR",
             "body": "Test body",
             "state": "open",
@@ -440,7 +379,7 @@ class TestGiteaMCPClient:
 
         assert isinstance(pr, PullRequest)
         assert pr.id == 1
-        assert pr.number == 5
+        assert pr.number == TEST_PR_NUMBER
         assert pr.title == "Test PR"
         assert pr.body == "Test body"
         assert pr.state == PRState.OPEN
@@ -453,11 +392,11 @@ class TestGiteaMCPClient:
         assert pr.url == "http://gitea/owner/repo/pulls/5"
         assert pr.draft is False
 
-    def test_parse_pull_request_with_none_values(self, client):
+    def test_parse_pull_request_with_none_values(self, client: GiteaMCPClient) -> None:
         """Test parsing pull request data with None values."""
-        data = {
+        data: dict[str, Any] = {
             "id": 1,
-            "number": 5,
+            "number": TEST_PR_NUMBER,
             "title": "Test PR",
             "body": None,
             "state": "merged",
@@ -480,4 +419,4 @@ class TestGiteaMCPClient:
         assert pr.repository == ""
         assert pr.merged_at is None
         assert pr.draft is False
-        assert pr.number == 5
+        assert pr.number == TEST_PR_NUMBER

@@ -41,7 +41,9 @@ class ExecutionScriptGenerator:
         plan = self._generate_plan(proposal, _state)
 
         # Sanitize proposal title for shell use - escape all shell metacharacters
-        safe_title = re.sub(r"[\s/\"'`$\\]", "_", proposal.title)
+        # Sanitize proposal title for shell AND git branch names - git
+        # check-ref-format rejects spaces, ~ ^ : ? * [ \ and consecutive dots.
+        safe_title = re.sub(r"[\s/\"'`$\\:~^?*\[\]]+|(\.\.)", "_", proposal.title)
 
         script_parts = [
             "#!/bin/bash",
@@ -54,8 +56,9 @@ class ExecutionScriptGenerator:
             f"export PROPOSAL_TITLE='{safe_title}'",
             # GITEA_TOKEN is passed via environment from the runner, not embedded in script
             "",
-            "cd /workspace/repo",
-            "echo '=== Sandbox Execution Started ==='",
+            # Export absolute repo path so step-level `cd` works from any cwd
+            'export REPO_DIR="${REPO_DIR:-$PWD/repo}"',
+            'cd "$REPO_DIR" || exit 1',
             "echo 'Working directory:' $(pwd)",
             "echo 'Git status:'",
             "git status --short",
@@ -97,7 +100,7 @@ class ExecutionScriptGenerator:
                 "step": "setup",
                 "description": "Set up environment and dependencies",
                 "commands": [
-                    'cd "${REPO_DIR}"',
+                    'cd "$REPO_DIR"',
                     "pwd",
                     "ls -la",
                 ],
@@ -120,7 +123,7 @@ class ExecutionScriptGenerator:
                 "step": "validate",
                 "description": "Run tests and validation",
                 "commands": [
-                    'cd "${REPO_DIR}"',
+                    'cd "$REPO_DIR"',
                     "# Run tests if available",
                     "if [ -f package.json ]; then npm test 2>&1 || true; fi",
                     (
@@ -138,7 +141,7 @@ class ExecutionScriptGenerator:
                 "step": "summary",
                 "description": "Generate execution summary",
                 "commands": [
-                    'cd "${REPO_DIR}"',
+                    'cd "$REPO_DIR"',
                     "git status",
                     "git diff --stat",
                 ],
@@ -151,7 +154,7 @@ class ExecutionScriptGenerator:
                 "step": "publish",
                 "description": "Commit and push changes to Gitea via PR",
                 "commands": [
-                    "cd /workspace/repo",
+                    'cd "$REPO_DIR"',
                     "git config user.email 'orchestra@gitea.local'",
                     "git config user.name 'AI Orchestra'",
                     "git add -A",
@@ -160,7 +163,7 @@ class ExecutionScriptGenerator:
                     # Create a feature branch and push (PR creation handled by runner)
                     'BRANCH_NAME="orchestra/${PROPOSAL_TITLE:-proposal}-$(date +%s)"',
                     'git checkout -b "$BRANCH_NAME"',
-                    'git push origin "$BRANCH_NAME" 2>&1 || echo "Push completed or no changes"',
+                    'git push origin "$BRANCH_NAME" 2>&1',
                 ],
             }
         )
@@ -241,9 +244,9 @@ class ExecutionScriptGenerator:
         r"""Parse markdown code blocks from text.
 
         Supports:
-        - ```language\ncode\n``` -> uses language as extension hint
-        - ```\ncode\n``` -> generic
-        - File path comments: # filepath: path/to/file
+        - ```language:filepath\ncode\n``` -> filepath before code block (AgentContributions format)
+        - ```language\ncode\n``` -> generic
+        - ```\ncode\n# filepath: path\n``` -> filepath comment inside code block (internal format)
 
         Args:
             text: Text potentially containing code blocks.
@@ -252,19 +255,25 @@ class ExecutionScriptGenerator:
             Dictionary mapping inferred file paths to code content.
         """
         code_files: dict[str, str] = {}
-        # Pattern: optional filepath comment, then code block
-        pattern = r"(?:#\s*filepath:\s*(\S+)\s*\n)?```(?:\w+)?\n([\s\S]*?)\n```"
-        matches = re.findall(pattern, text)
+        # Pattern 1: filepath before code block (AgentContributions format)
+        pattern1 = r"```(\w+):?([^\n]*)\n(.*?)\n```"
+        matches1 = re.findall(pattern1, text, re.DOTALL)
+        for _lang, raw_file_path, code in matches1:
+            clean_path = raw_file_path.strip()
+            if clean_path and code.strip():
+                code_files[clean_path] = code.strip()
 
-        for matched_filepath, code in matches:
-            inferred_path = matched_filepath
-            if not inferred_path:
-                # Infer from code content or use generic name
-                inferred_path = self._infer_filepath_from_code(code)
-            # Clean up the filepath
-            inferred_path = inferred_path.strip().lstrip("./")
-            if inferred_path and code.strip():
-                code_files[inferred_path] = code.strip()
+        # Pattern 2: filepath comment inside code block (internal format)
+        pattern2 = r"(?:#\s*filepath:\s*(\S+)\s*\n)?```(?:\w+)?\n([\s\S]*?)\n```"
+        matches2 = re.findall(pattern2, text)
+        for matched_filepath, code in matches2:
+            # Skip if already captured by pattern1
+            if matched_filepath and matched_filepath not in code_files:
+                inferred_path = matched_filepath
+                if inferred_path:
+                    inferred_path = inferred_path.strip().lstrip("./")
+                    if inferred_path and code.strip():
+                        code_files[inferred_path] = code.strip()
 
         return code_files
 

@@ -13,6 +13,7 @@ Usage:
 
 from __future__ import annotations
 
+import tempfile
 from functools import lru_cache
 from typing import Annotated
 
@@ -46,6 +47,11 @@ _MSG_RETRY_DELAY: str = "RETRY_DELAY_SECONDS must be between 0.1 and 60.0 second
 _MSG_LOG_LEVEL: str = "LOG_LEVEL must be one of"
 _MSG_SANDBOX_RUNTIME: str = "SANDBOX_RUNTIME must be one of"
 _MSG_LOG_FORMAT: str = "LOG_FORMAT must be one of"
+_MSG_ORCHESTRA_SANDBOX_TTL: str = "ORCHESTRA_SANDBOX_TTL_DAYS must be at least 1"
+_MSG_ORCHESTRA_MAX_JOBS: str = "ORCHESTRA_MAX_CONCURRENT_JOBS must be between 1 and 50"
+_MSG_ORCHESTRA_JOB_TIMEOUT: str = "ORCHESTRA_JOB_TIMEOUT_SECONDS must be between 60 and 86400"
+_MSG_ORCHESTRA_REQUIRE_APPROVAL: str = "ORCHESTRA_REQUIRE_APPROVAL missing roles"
+_MSG_ORCHESTRA_REQUIRE_APPROVAL_DETAIL: str = "ORCHESTRA_REQUIRE_APPROVAL missing roles: "
 
 
 # Named constants for configuration validation.
@@ -70,6 +76,16 @@ _MAX_RETRIES: int = 10
 _MIN_RETRY_DELAY: float = 0.1
 _MAX_RETRY_DELAY: float = 60.0
 _VALID_LOG_FORMATS: frozenset[str] = frozenset({"json", "console"})
+
+# Orchestra-specific validation constants
+_ORCHESTRA_MIN_SANDBOX_TTL_DAYS: int = 1
+_ORCHESTRA_MIN_MAX_JOBS: int = 1
+_ORCHESTRA_MAX_MAX_JOBS: int = 50
+_ORCHESTRA_MIN_JOB_TIMEOUT: int = 60
+_ORCHESTRA_MAX_JOB_TIMEOUT: int = 86400
+_ORCHESTRA_REQUIRED_ROLES: frozenset[str] = frozenset(
+    {"architect", "coder", "reviewer", "devops", "security"}
+)
 
 
 class Settings(BaseSettings):
@@ -359,6 +375,84 @@ class Settings(BaseSettings):
         Field(default=None, description="Git commit SHA for version tracking (optional)"),
     ]
 
+    # Orchestra Configuration
+    ORCHESTRA_ALLOWED_USERS: Annotated[
+        list[str],
+        Field(
+            default_factory=list,
+            description="Whitelist of users allowed to trigger orchestra commands",
+        ),
+    ]
+    ORCHESTRA_BOT_USERNAMES: Annotated[
+        list[str],
+        Field(
+            default_factory=lambda: ["gitea-orchestra-bot"],
+            description="Bot usernames for anti-loop detection",
+        ),
+    ]
+    ORCHESTRA_REQUIRE_APPROVAL: Annotated[
+        dict[str, bool],
+        Field(
+            default_factory=lambda: {
+                "architect": True,
+                "coder": True,
+                "devops": True,
+                "reviewer": False,
+                "security": False,
+            },
+            description="Require human approval per role",
+        ),
+    ]
+    ORCHESTRA_SANDBOX_BASE_PATH: Annotated[
+        str,
+        Field(
+            default_factory=lambda: f"{tempfile.gettempdir()}/orchestra-sandbox",
+            description="Base path for sandbox workspaces",
+        ),
+    ]
+    ORCHESTRA_SANDBOX_TTL_DAYS: Annotated[
+        int,
+        Field(
+            default=7,
+            description="TTL in days for abandoned sandbox workspaces",
+        ),
+    ]
+    ORCHESTRA_STATE_PATH: Annotated[
+        str,
+        Field(
+            default=".agent-workflow",
+            description="Path for file-based workflow state",
+        ),
+    ]
+    ORCHESTRA_DOCS_PATH: Annotated[
+        str,
+        Field(
+            default="docs",
+            description="Path for architecture/usecase documentation",
+        ),
+    ]
+    ORCHESTRA_CLAUDE_PROMPTS_PATH: Annotated[
+        str,
+        Field(
+            default=".claude/prompts",
+            description="Path for role system prompt files",
+        ),
+    ]
+    ORCHESTRA_MAX_CONCURRENT_JOBS: Annotated[
+        int,
+        Field(
+            default=3,
+            description="Maximum concurrent workflow jobs",
+        ),
+    ]
+    ORCHESTRA_JOB_TIMEOUT_SECONDS: Annotated[
+        int,
+        Field(
+            default=1800,
+            description="Timeout per job in seconds (30 min)",
+        ),
+    ]
+
     # Validators
     @field_validator("GITEA_URL")
     @classmethod
@@ -516,6 +610,47 @@ class Settings(BaseSettings):
                 _MSG_LOG_FORMAT + " " + ", ".join(sorted(_VALID_LOG_FORMATS))
             )
         return v
+
+    @field_validator("ORCHESTRA_SANDBOX_TTL_DAYS")
+    @classmethod
+    def validate_orchestra_sandbox_ttl(cls, v: int) -> int:
+        """Validate sandbox TTL is positive."""
+        if v < _ORCHESTRA_MIN_SANDBOX_TTL_DAYS:
+            raise SettingsValidationError(_MSG_ORCHESTRA_SANDBOX_TTL)
+        return v
+
+    @field_validator("ORCHESTRA_MAX_CONCURRENT_JOBS")
+    @classmethod
+    def validate_orchestra_max_jobs(cls, v: int) -> int:
+        """Validate max concurrent jobs range."""
+        if not _ORCHESTRA_MIN_MAX_JOBS <= v <= _ORCHESTRA_MAX_MAX_JOBS:
+            raise SettingsValidationError(_MSG_ORCHESTRA_MAX_JOBS)
+        return v
+
+    @field_validator("ORCHESTRA_JOB_TIMEOUT_SECONDS")
+    @classmethod
+    def validate_orchestra_job_timeout(cls, v: int) -> int:
+        """Validate job timeout range."""
+        if not _ORCHESTRA_MIN_JOB_TIMEOUT <= v <= _ORCHESTRA_MAX_JOB_TIMEOUT:
+            raise SettingsValidationError(_MSG_ORCHESTRA_JOB_TIMEOUT)
+        return v
+
+    @field_validator("ORCHESTRA_REQUIRE_APPROVAL")
+    @classmethod
+    def validate_orchestra_require_approval(cls, v: dict[str, bool]) -> dict[str, bool]:
+        """Validate require_approval has all required roles."""
+        if not _ORCHESTRA_REQUIRED_ROLES.issubset(v.keys()):
+            missing = _ORCHESTRA_REQUIRED_ROLES - v.keys()
+            raise SettingsValidationError(_MSG_ORCHESTRA_REQUIRE_APPROVAL_DETAIL + str(missing))
+        return v
+
+    @property
+    def GITEA_TOKEN(self) -> str:
+        """Backward compatibility property for GITEA_TOKEN.
+
+        Returns GITEA_RUNNER_TOKEN for legacy code compatibility.
+        """
+        return self.GITEA_RUNNER_TOKEN
 
 
 @lru_cache(maxsize=1)

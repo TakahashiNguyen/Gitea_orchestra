@@ -229,6 +229,9 @@ class GiteaBootstrap:
         # Use internal network address for container-to-container communication
         if use_internal_network and "host.docker.internal" in runner_url:
             runner_url = runner_url.replace("host.docker.internal", "ai-orchestra-runner")
+        # Gitea posts to the runner's /webhook endpoint; ensure the path is present
+        if not runner_url.rstrip("/").endswith("/webhook"):
+            runner_url = runner_url.rstrip("/") + "/webhook"
         auth = (
             "Basic "
             + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()

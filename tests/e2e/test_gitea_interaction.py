@@ -16,7 +16,8 @@ class TestGiteaLogin:
         # Should be on dashboard after login (root path)
         await expect(gitea_page).to_have_url(f"{settings.GITEA_HOST}/")
 
-        # Check for user avatar/dropdown in header - target the menu button with gitea_admin accessible name
+        # Check for user avatar/dropdown in header - target the menu button with
+        # gitea_admin accessible name
         await expect(
             gitea_page.get_by_role("menu", name="Profile and Settings").first
         ).to_be_visible()

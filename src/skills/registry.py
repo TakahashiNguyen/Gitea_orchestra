@@ -8,13 +8,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.observability.logging import get_logger
+from src.observability.logging import LoggingConfig
 from src.skills.loader import Skill, SkillLoader, SkillMetadata, get_skill_loader
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-logger = get_logger(__name__)
+logger = LoggingConfig.get_logger(__name__)
 
 
 class SkillRegistry:

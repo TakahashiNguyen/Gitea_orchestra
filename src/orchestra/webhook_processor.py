@@ -16,15 +16,12 @@ if TYPE_CHECKING:
     from langchain_core.runnables import RunnableConfig
 
     from src.orchestra.router.supervisor import MultiAgentSupervisor
-    from src.webhook.models import AnyPayload
+    from src.orchestra.state.serialization import MinimalOrchestraState
+    from src.webhook.models.types import AnyPayload
 
 from src.observability.logging import get_logger
-from src.orchestra.state.serialization import (
-    MinimalOrchestraState,
-    decode_state_from_comment,
-    extract_state_marker,
-)
-from src.webhook.models import User
+from src.orchestra.state.serializer import StateSerializer
+from src.webhook.models.core.user import User
 
 # Minimum parts for /choose command (command + index)
 _MIN_CHOOSE_PARTS = 2
@@ -103,9 +100,9 @@ async def _find_state_from_comments(
         # Search for ORCHESTRA_STATE marker in comments (newest first)
         for comment in reversed(comments):
             body = comment.body if hasattr(comment, "body") else str(comment)
-            encoded = extract_state_marker(body)
+            encoded = StateSerializer.extract_state_marker(body)
             if encoded:
-                state = decode_state_from_comment(encoded)
+                state = StateSerializer.decode_state_from_comment(encoded)
                 if state:
                     return state
 
@@ -233,11 +230,23 @@ async def process_webhook_event(
         delivery_id: Unique delivery identifier for tracking.
     """
     # Import here to avoid circular import
-    from src.orchestra.router import get_supervisor  # noqa: PLC0415  # circular import avoidance
+    from src.orchestra.router.supervisor import get_supervisor  # noqa: PLC0415  # circular import avoidance
     from src.orchestra.state.orchestra_state import OrchestraState  # noqa: PLC0415  # circular import avoidance
 
     supervisor = get_supervisor()
     logger = get_logger(__name__)
+
+    # Only explicit trigger commands start an orchestration. Events without a
+    # trigger (e.g. the "issues" webhook fired when an issue is created) must
+    # not run the graph - otherwise two orchestrations race on the same issue
+    # (one from the issue-created event, one from the "/orchestra" comment).
+    if not trigger_command:
+        logger.info(
+            "No trigger command - skipping orchestration",
+            event_type=event_type,
+            delivery_id=delivery_id,
+        )
+        return
 
     # Extract repository and issue/PR info from payload
     gitea_owner = ""

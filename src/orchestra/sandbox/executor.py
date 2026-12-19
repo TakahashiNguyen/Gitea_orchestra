@@ -1,82 +1,48 @@
 """Sandbox Executor.
 
-Executes selected proposals in a secure gVisor sandbox.
-All classes and functions use strict typing with full type annotations and Google-style docstrings.
+Executes selected proposals in a secure gVisor sandbox by composing all components.
+All classes use strict typing with full type annotations and Google-style docstrings.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
-import re
 import shutil
 import time
-import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlparse
+
+from src.config import settings
+from src.observability.logging import LoggingConfig
+from src.orchestra.sandbox.agent_contributions import AgentContributionsHandler
+from src.orchestra.sandbox.branch_resolver import BranchResolver
+from src.orchestra.sandbox.clone_url_handler import CloneURLHandler
+from src.orchestra.sandbox.git_operations import GitOperationsHandler
+from src.orchestra.sandbox.path_validator import PathValidator
+from src.orchestra.sandbox.proposal_code_changes import ProposalCodeChangesHandler
+from src.orchestra.sandbox.sandbox_preparator import SandboxPreparator
+from src.orchestra.state.execution_result import ExecutionResult
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.orchestra.state.solution_proposal import SolutionProposal
-    from src.webhook.models import AnyPayload
 
-from src.config import settings
-from src.observability.logging import get_logger
-from src.orchestra.state.execution_result import ExecutionResult
+logger = LoggingConfig.get_logger(__name__)
 
-logger = get_logger(__name__)
-
-# Constants for validation and magic values
+# Constants
 _MAX_CHANGES_SUMMARY_LINES: int = 5
 _DEFAULT_CHANGES_SUMMARY_LIMIT: int = 20
 _FILE_OP_LOOKBACK_LIMIT: int = 10
 _GIT_SECTION_BREAK_THRESHOLD: int = 5
-_MSG_CLONE_FAILED: str = "Failed to clone repository: "
-_MSG_NO_PAYLOAD: str = "Cannot clone repository: payload is None (checkpoint recovery issue)"
-_MSG_PATH_ESCAPES_SANDBOX: str = "File path escapes sandbox workspace: "
-
-
-def _safe_repo_path(repo_dir: Path, file_path: str) -> Path:
-    """Resolve a file path within the sandbox workspace, rejecting path traversal.
-
-    Rejects absolute paths, ``..`` segments, and any path that resolves outside
-    ``repo_dir``. This prevents LLM-controlled or proposal-controlled strings from
-    writing arbitrary files outside the sandbox.
-
-    Args:
-        repo_dir: Repository directory path (sandbox workspace).
-        file_path: User- or LLM-supplied relative file path.
-
-    Returns:
-        Resolved path safely contained within ``repo_dir``.
-
-    Raises:
-        ValueError: If the path escapes the sandbox workspace.
-    """
-    # Reject absolute paths
-    if file_path.startswith("/") or file_path.startswith("\\"):
-        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
-
-    # Reject path traversal segments
-    parts = Path(file_path).parts
-    if ".." in parts:
-        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path)
-
-    target = (repo_dir / file_path).resolve()
-    try:
-        target.relative_to(repo_dir.resolve())
-    except ValueError as e:
-        raise ValueError(_MSG_PATH_ESCAPES_SANDBOX + file_path) from e
-
-    return target
+_DOCKER_FALLBACK_IMAGE: str = "ghcr.io/anthropics/claude-code:latest"
+_CLAUDE_CLI_CMD: str = "claude"
 
 
 class SandboxExecutor:
     """Executes code changes in a secure gVisor sandbox.
 
     Features:
-    - Isolated filesystem via gVisor (runsc)
+    - Isolated filesystem via gVisor (runsc) or Docker fallback
     - Resource limits (CPU, memory, time)
     - Network isolation
     - Git repository cloning and manipulation
@@ -92,12 +58,71 @@ class SandboxExecutor:
 
     def __init__(self) -> None:
         """Initialize the sandbox executor with settings from config."""
-        self.sandbox_root: Path = Path(settings.SANDBOX_WORKSPACE)
-        self.sandbox_root.mkdir(parents=True, exist_ok=True)
-        self.runsc_path: str = shutil.which("runsc") or "/usr/local/bin/runsc"
-        self.default_timeout: int = settings.SANDBOX_TIMEOUT
-        self.default_memory: str = settings.SANDBOX_MEMORY
-        self.default_cpus: float = settings.SANDBOX_CPUS
+        self._sandbox_root: Path = Path(settings.SANDBOX_WORKSPACE)
+        self._sandbox_root.mkdir(parents=True, exist_ok=True)
+
+        # Check for runsc availability, fall back to Docker if not present
+        self._runsc_path: str = shutil.which("runsc") or "/usr/local/bin/runsc"
+        self._runsc_available: bool = shutil.which("runsc") is not None
+        if not self._runsc_available:
+            logger.warning(
+                "runsc (gVisor) not found in PATH, will use Docker fallback "
+                "with --security-opt seccomp=unconfined"
+            )
+
+        self._default_timeout: int = settings.SANDBOX_TIMEOUT
+        self._default_memory: str = settings.SANDBOX_MEMORY
+        self._default_cpus: float = settings.SANDBOX_CPUS
+
+        # Initialize component handlers
+        self._path_validator = PathValidator(self._sandbox_root)
+        self._clone_url_handler = CloneURLHandler(
+            gitea_url=settings.GITEA_URL,
+            gitea_root_url=settings.GITEA_ROOT_URL,
+            gitea_runner_token=settings.GITEA_RUNNER_TOKEN,
+        )
+        self._branch_resolver = BranchResolver()
+        self._preparator = SandboxPreparator(
+            sandbox_root=self._sandbox_root,
+            clone_url_handler=self._clone_url_handler,
+            branch_resolver=self._branch_resolver,
+            path_validator=self._path_validator,
+        )
+        self._agent_contributions_handler = AgentContributionsHandler(
+            path_validator=self._path_validator
+        )
+        self._proposal_code_changes_handler = ProposalCodeChangesHandler(
+            agent_contributions_handler=self._agent_contributions_handler,
+            path_validator=self._path_validator,
+        )
+        self._git_operations_handler = GitOperationsHandler(
+            clone_url_handler=self._clone_url_handler
+        )
+
+    @property
+    def sandbox_root(self) -> Path:
+        """Get sandbox root directory."""
+        return self._sandbox_root
+
+    @property
+    def runsc_path(self) -> str:
+        """Get runsc binary path."""
+        return self._runsc_path
+
+    @property
+    def default_timeout(self) -> int:
+        """Get default timeout."""
+        return self._default_timeout
+
+    @property
+    def default_memory(self) -> str:
+        """Get default memory."""
+        return self._default_memory
+
+    @property
+    def default_cpus(self) -> float:
+        """Get default CPUs."""
+        return self._default_cpus
 
     async def execute(
         self,
@@ -115,8 +140,8 @@ class SandboxExecutor:
         Returns:
             ExecutionResult with success status, output, and changes.
         """
-        execution_id = str(uuid.uuid4())[:8]
-        sandbox_dir = self.sandbox_root / f"exec_{execution_id}"
+        execution_id = self._preparator.generate_execution_id()
+        sandbox_dir = self._sandbox_root / f"exec_{execution_id}"
 
         logger.info(
             "Starting sandbox execution",
@@ -127,9 +152,9 @@ class SandboxExecutor:
 
         try:
             # Create sandbox environment
-            await self._prepare_sandbox(sandbox_dir, state, proposal)
+            await self._preparator.prepare(sandbox_dir, state, proposal)
 
-            # Execute plan in sandbox (script already generated by _prepare_sandbox)
+            # Execute plan in sandbox
             result = await self._run_in_sandbox(
                 sandbox_dir=sandbox_dir,
                 dry_run=dry_run,
@@ -156,708 +181,6 @@ class SandboxExecutor:
             if not settings.SANDBOX_KEEP_ON_FAILURE:
                 await self._cleanup_sandbox(sandbox_dir)
 
-    async def _prepare_sandbox(
-        self,
-        sandbox_dir: Path,
-        state: OrchestraState,
-        _proposal: SolutionProposal,
-    ) -> None:
-        """Prepare sandbox with repository clone and environment.
-
-        Args:
-            sandbox_dir: Directory for sandbox workspace.
-            state: Current orchestra state.
-            proposal: Solution proposal to execute.
-        """
-        sandbox_dir.mkdir(parents=True, exist_ok=True)
-
-        # Clone repository
-        payload = state.payload
-        repo_url = self._get_repo_clone_url(payload, state)
-        repo_dir = sandbox_dir / "repo"
-
-        if not repo_url:
-            raise RuntimeError(_MSG_NO_PAYLOAD)
-
-        logger.info("Cloning repository", url=repo_url, target=str(repo_dir))
-
-        # Use git to clone
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            "clone",
-            "--depth",
-            "1",
-            repo_url,
-            str(repo_dir),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _stdout, stderr = await proc.communicate()
-
-        if proc.returncode != 0:
-            # Try with token authentication
-            auth_url = self._get_authenticated_clone_url(payload, state)
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "clone",
-                "--depth",
-                "1",
-                auth_url,
-                str(repo_dir),
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _stdout, stderr = await proc.communicate()
-
-            if proc.returncode != 0:
-                raise RuntimeError(_MSG_CLONE_FAILED + stderr.decode())
-
-        # Checkout relevant branch
-        branch = self._get_target_branch(payload, state)
-        if branch and branch != "main":
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "-C",
-                str(repo_dir),
-                "checkout",
-                branch,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
-
-        # Scripts are generated by the new ExecutionScriptGenerator in main_executor
-        # No need to generate them here - they will be overwritten by the new generator
-        pass
-
-    def _get_repo_clone_url(
-        self, payload: AnyPayload | None, state: OrchestraState | None = None
-    ) -> str:
-        """Get repository clone URL from payload or state.
-
-        Gitea webhook payloads may not include clone_url, so fall back to
-        constructing it from the repository owner/name and GITEA_ROOT_URL.
-
-        Args:
-            payload: Webhook payload object (may be None during checkpoint recovery).
-            state: Orchestra state with persisted Gitea context (used when payload is None).
-
-        Returns:
-            Repository clone URL string, rewritten to the internal Docker
-            hostname when running inside the orchestra container so it is
-            reachable from the sandbox.
-        """
-        # Try to get URL from payload first
-        if (
-            payload is not None
-            and hasattr(payload, "repository")
-            and payload.repository
-            and payload.repository.clone_url
-        ):
-            return self._rewrite_clone_url(payload.repository.clone_url)
-
-        # Fallback: construct URL from persisted Gitea context in state
-        if state is not None and state.gitea_owner and state.gitea_repo:
-            internal = settings.GITEA_ROOT_URL
-            if internal:
-                # Build clone URL: http://gitea:3000/owner/repo.git
-                internal_parts = urlparse(internal)
-                if internal_parts.scheme and internal_parts.netloc:
-                    return f"{internal_parts.scheme}://{internal_parts.netloc}/{state.gitea_owner}/{state.gitea_repo}.git"
-        return ""
-
-    def _get_authenticated_clone_url(
-        self, payload: AnyPayload | None, state: OrchestraState | None = None
-    ) -> str:
-        """Get authenticated clone URL using Gitea token.
-
-        Args:
-            payload: Webhook payload object (may be None during checkpoint recovery).
-            state: Orchestra state with persisted Gitea context (used when payload is None).
-
-        Returns:
-            Authenticated clone URL string.
-        """
-        # Try to get URL from payload first
-        clone_url = ""
-        if (
-            payload is not None
-            and hasattr(payload, "repository")
-            and payload.repository
-            and payload.repository.clone_url
-        ):
-            clone_url = payload.repository.clone_url
-        elif state is not None and state.gitea_owner and state.gitea_repo:
-            internal = settings.GITEA_URL
-            if internal:
-                internal_parts = urlparse(internal)
-                if internal_parts.scheme and internal_parts.netloc:
-                    clone_url = f"{internal_parts.scheme}://{internal_parts.netloc}/{state.gitea_owner}/{state.gitea_repo}.git"
-
-        if not clone_url:
-            return ""
-
-        # Insert token into URL
-        if clone_url.startswith("https://"):
-            token = settings.GITEA_RUNNER_TOKEN
-            clone_url = clone_url.replace("https://", f"https://oauth2:{token}@")
-        return self._rewrite_clone_url(clone_url)
-
-    def _rewrite_clone_url(self, clone_url: str) -> str:
-        """Rewrite a clone URL to use the internal Gitea hostname.
-
-        Gitea reports the clone URL using its external hostname (e.g.
-        ``http://localhost:32792/...``) which is not reachable from inside the
-        orchestra runner container. Rewrite the host/port to match
-        ``settings.GITEA_URL`` (e.g. ``http://gitea:3000``) so the sandbox can
-        clone the repository over the Docker network. Preserves userinfo
-        (oauth2 token) if present.
-
-        Args:
-            clone_url: Original clone URL from the webhook payload.
-
-        Returns:
-            Clone URL with host/port rewritten to the internal Gitea address.
-        """
-        internal = settings.GITEA_URL
-        if not internal or not clone_url:
-            return clone_url
-        internal_parts = urlparse(internal)
-        if not internal_parts.scheme or not internal_parts.netloc:
-            return clone_url
-        clone_parts = urlparse(clone_url)
-        if not clone_parts.scheme or not clone_parts.netloc:
-            return clone_url
-
-        # Only rewrite when the clone URL points to localhost (external) rather
-        # than the internal Docker hostname. If the hostname already matches
-        # the internal hostname, still rewrite if the port differs.
-        internal_host = internal_parts.hostname or ""
-        clone_host = clone_parts.hostname or ""
-        is_localhost = clone_host in ("localhost", "127.0.0.1", "::1")
-        is_internal_host = clone_host == internal_host
-
-        if is_internal_host and clone_parts.port == internal_parts.port:
-            # Already using internal hostname AND port - don't rewrite
-            return clone_url
-
-        # Rewrite if:
-        # - clone URL uses localhost (external from container perspective)
-        # - clone URL uses internal hostname but different port
-        # - clone URL uses any other external hostname (rewrite for safety)
-        _ = is_localhost or is_internal_host or True  # Always rewrite for safety
-
-        # Preserve userinfo (e.g., oauth2:token@) from the clone URL
-        if clone_parts.username and clone_parts.password:
-            userinfo = f"{clone_parts.username}:{clone_parts.password}@"
-        elif clone_parts.username:
-            userinfo = f"{clone_parts.username}@"
-        else:
-            userinfo = ""
-        # Build new netloc with preserved userinfo
-        new_netloc = f"{userinfo}{internal_parts.netloc}"
-        # Use internal scheme for rewritten URLs
-        return clone_url.replace(
-            f"{clone_parts.scheme}://{clone_parts.netloc}",
-            f"{internal_parts.scheme}://{new_netloc}",
-        )
-
-    def _get_target_branch(
-        self, payload: AnyPayload | None, state: OrchestraState | None = None
-    ) -> str | None:
-        """Get target branch from payload or state.
-
-        Args:
-            payload: Webhook payload object (may be None during checkpoint recovery).
-            state: Orchestra state with persisted Gitea context (used when payload is None).
-
-        Returns:
-            Target branch name or None.
-        """
-        if payload is not None:
-            if hasattr(payload, "pull_request") and payload.pull_request:
-                head = payload.pull_request.head
-                return str(head.get("ref", "") if isinstance(head, dict) else head.ref)
-            if hasattr(payload, "repository") and payload.repository:
-                return str(payload.repository.default_branch)
-
-        # Fallback from state
-        if state is not None and state.gitea_pr_number is not None:
-            return "main"  # PR target branch
-        if state is not None and state.gitea_issue_number is not None:
-            return "main"  # Default branch for issue
-
-        return None
-
-    def _generate_execution_plan(
-        self,
-        proposal: SolutionProposal,
-        _state: OrchestraState,
-    ) -> list[dict[str, Any]]:
-        """Generate execution steps from proposal.
-
-        Args:
-            proposal: Solution proposal with implementation plan.
-            _state: Current orchestra state (unused; kept for LSP compatibility).
-
-        Returns:
-            List of execution step dictionaries.
-        """
-        plan: list[dict[str, Any]] = []
-
-        # Add setup steps
-        plan.append(
-            {
-                "step": "setup",
-                "description": "Set up environment and dependencies",
-                "commands": [
-                    "cd /workspace/repo",
-                    "pwd",
-                    "ls -la",
-                ],
-            }
-        )
-
-        # Add implementation steps from proposal
-        for i, step_desc in enumerate(proposal.implementation_plan):
-            plan.append(
-                {
-                    "step": f"impl_{i + 1}",
-                    "description": step_desc,
-                    "commands": self._step_to_commands(step_desc, proposal),
-                }
-            )
-
-        # Add validation steps
-        plan.append(
-            {
-                "step": "validate",
-                "description": "Run tests and validation",
-                "commands": [
-                    "cd /workspace/repo",
-                    "# Run tests if available",
-                    "if [ -f package.json ]; then npm test 2>&1 || true; fi",
-                    (
-                        "if [ -f pyproject.toml ] || [ -f setup.py ]; "
-                        "then python -m pytest 2>&1 || true; fi"
-                    ),
-                    "if [ -f Makefile ]; then make test 2>&1 || true; fi",
-                ],
-            }
-        )
-
-        # Add summary step
-        plan.append(
-            {
-                "step": "summary",
-                "description": "Generate execution summary",
-                "commands": [
-                    "cd /workspace/repo",
-                    "git status",
-                    "git diff --stat",
-                ],
-            }
-        )
-
-        return plan
-
-    def _step_to_commands(self, step_desc: str, proposal: SolutionProposal) -> list[str]:
-        """Convert a plan step description to executable commands.
-
-        Args:
-            step_desc: Description of the implementation step.
-            proposal: Solution proposal with agent contributions.
-
-        Returns:
-            List of shell commands.
-        """
-        # This is a simplified version - in production, this would be more sophisticated
-        # using the agent's code snippets and specific implementation details
-
-        commands = [f"# Step: {step_desc}"]
-
-        # Add any code snippets as file operations
-        if proposal.agent_contributions:
-            for role, contribution in proposal.agent_contributions.items():
-                if "code" in contribution.lower() or "implement" in contribution.lower():
-                    commands.append(f"# {role.value}: {contribution[:200]}")
-
-        # Generic implementation commands based on step description
-        step_lower = step_desc.lower()
-        if "create" in step_lower or "add" in step_lower:
-            commands.append("# TODO: Implement file creation based on agent output")
-        elif "modify" in step_lower or "update" in step_lower or "change" in step_lower:
-            commands.append("# TODO: Implement file modification based on agent output")
-        elif "test" in step_lower:
-            commands.append("# TODO: Run tests")
-        elif "refactor" in step_lower:
-            commands.append("# TODO: Implement refactoring")
-
-        return commands
-
-    def _generate_execution_script(
-        self,
-        proposal: SolutionProposal,
-        state: OrchestraState,
-        _repo_dir: Path,
-        dry_run: bool,
-    ) -> str:
-        """Generate the execution shell script.
-
-        Args:
-            proposal: Solution proposal to execute.
-            state: Current orchestra state.
-            _repo_dir: Repository directory path (unused; kept for LSP compatibility).
-            dry_run: Whether this is a dry run.
-
-        Returns:
-            Shell script content as string.
-        """
-        plan = self._generate_execution_plan(proposal, state)
-
-        script_parts = [
-            "#!/bin/bash",
-            "set -euo pipefail",
-            "",
-            f"# Execution ID: {uuid.uuid4()}",
-            f"# Proposal: {proposal.title}",
-            f"# Dry Run: {dry_run}",
-            "",
-            "cd /workspace/repo",
-            "echo '=== Sandbox Execution Started ==='",
-            "echo 'Working directory:' $(pwd)",
-            "echo 'Git status:'",
-            "git status --short",
-            "",
-        ]
-
-        for step in plan:
-            script_parts.append(f"echo '=== Step: {step['step']} - {step['description']} ==='")
-            for cmd in step["commands"]:
-                if cmd.startswith("#"):
-                    script_parts.append(cmd)
-                elif dry_run:
-                    script_parts.append(f"echo '[DRY-RUN] Would execute: {cmd}'")
-                else:
-                    script_parts.append(cmd)
-            script_parts.append("")
-
-        script_parts.append("echo '=== Sandbox Execution Completed ==='")
-
-        return "\n".join(script_parts)
-
-    async def push_changes_and_create_pr(
-        self,
-        sandbox_dir: Path,
-        proposal: SolutionProposal,
-        state: OrchestraState,
-    ) -> dict[str, Any]:
-        """Push changes to new branch and create PR.
-
-        Args:
-            sandbox_dir: Sandbox workspace directory.
-            proposal: Solution proposal that was executed.
-            state: Current orchestra state.
-
-        Returns:
-            Dictionary with PR info (number, url) or error.
-        """
-        repo_dir = sandbox_dir / "repo"
-        if not repo_dir.exists():
-            return {"error": "Repository directory not found"}
-
-        try:
-            # Get repo info from state
-            repo_info = state.repo_info or {}
-            owner = repo_info.get("owner", "")
-            repo = repo_info.get("name", "")
-
-            if not owner or not repo:
-                return {"error": "Missing repository info"}
-
-            # Generate branch name
-            branch_name = (
-                f"ai-orchestra/{proposal.title.lower().replace(' ', '-')}-{str(uuid.uuid4())[:8]}"
-            )
-
-            # Configure git
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "-C",
-                str(repo_dir),
-                "config",
-                "user.name",
-                "AI Orchestra",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
-
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "-C",
-                str(repo_dir),
-                "config",
-                "user.email",
-                "ai-orchestra@local",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
-
-            # Create and checkout new branch
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "-C",
-                str(repo_dir),
-                "checkout",
-                "-b",
-                branch_name,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
-
-            # Add all changes
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "-C",
-                str(repo_dir),
-                "add",
-                "-A",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
-
-            # Commit changes
-            commit_msg = f"AI Orchestra: {proposal.title}\n\n{proposal.description}"
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "-C",
-                str(repo_dir),
-                "commit",
-                "-m",
-                commit_msg,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
-
-            # Get authenticated push URL
-            auth_url = self._get_authenticated_clone_url(state.payload)
-            if not auth_url:
-                return {"error": "Could not get authenticated clone URL"}
-
-            # Push branch
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "-C",
-                str(repo_dir),
-                "push",
-                auth_url,
-                branch_name,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _stdout, stderr = await proc.communicate()
-
-            if proc.returncode != 0:
-                return {"error": f"Failed to push branch: {stderr.decode()}"}
-
-            # Create PR via Gitea API
-            # We need to use the Gitea client from the supervisor
-            # For now, return the branch info so the supervisor can create PR
-            # ruff: noqa: TRY300 (early return on success)
-            return {
-                "success": True,
-                "branch": branch_name,
-                "owner": owner,
-                "repo": repo,
-                "commit_msg": commit_msg,
-                "clone_url": auth_url,
-            }
-        except Exception as e:
-            logger.exception("Failed to push changes and create PR", error=str(e))
-            return {"error": str(e)}
-
-    async def _apply_agent_contributions(
-        self,
-        repo_dir: Path,
-        proposal: SolutionProposal,
-    ) -> None:
-        """Apply agent contributions as file changes to the repository.
-
-        Args:
-            repo_dir: Repository directory path.
-            proposal: Solution proposal with agent contributions.
-        """
-        if not proposal.agent_contributions:
-            logger.info("No agent contributions to apply")
-            return
-
-        for role, contribution in proposal.agent_contributions.items():
-            if not contribution:
-                continue
-
-            # Try to extract file operations from contribution
-            await self._parse_and_apply_contribution(repo_dir, role.value, contribution, proposal)
-
-    async def _parse_and_apply_contribution(
-        self,
-        repo_dir: Path,
-        role: str,
-        contribution: str,
-        proposal: SolutionProposal,
-    ) -> None:
-        """Parse contribution text and apply as file operations.
-
-        Args:
-            repo_dir: Repository directory path.
-            role: Agent role name.
-            contribution: Raw contribution text from agent.
-            proposal: Solution proposal for context.
-        """
-        # Look for code blocks with file paths
-        # Pattern: ```python:path/to/file.py\ncode...\n``` or similar
-
-        # Match code blocks with optional file path specifier
-        pattern = r"```(\w+):?([^\n]*)\n(.*?)\n```"
-        matches = re.findall(pattern, contribution, re.DOTALL)
-
-        for _lang, raw_file_path, code in matches:
-            clean_path = raw_file_path.strip()
-            if not clean_path:
-                # Try to infer from context or skip
-                continue
-
-            try:
-                target_path = _safe_repo_path(repo_dir, clean_path)
-            except ValueError as e:
-                logger.warning("Skipping unsafe contribution path", error=str(e))
-                continue
-            target_path.parent.mkdir(parents=True, exist_ok=True)
-
-            # Write the file
-            target_path.write_text(code.strip())
-            logger.info(f"Applied {role} contribution to {clean_path}")
-
-        # Also handle simpler patterns like "Create file.py with content..."
-        # Look for file creation/modification commands in implementation plan
-        for step_desc in proposal.implementation_plan:
-            step_lower = step_desc.lower()
-            if "create" in step_lower or "add" in step_lower or "modify" in step_lower:
-                # Try to extract file paths from step description
-                file_pattern = r"([a-zA-Z0-9_./-]+\.(py|js|ts|json|yaml|yml|md|txt|toml|ini|cfg))"
-                file_matches = re.findall(file_pattern, step_desc)
-                for file_match in file_matches:
-                    clean_path = file_match[0]
-                    try:
-                        target_path = _safe_repo_path(repo_dir, clean_path)
-                    except ValueError as e:
-                        logger.warning("Skipping unsafe plan path", error=str(e))
-                        continue
-                    if not target_path.exists() and "create" in step_lower:
-                        target_path.parent.mkdir(parents=True, exist_ok=True)
-                        target_path.write_text(f"# {role}: {step_desc}\n# TODO: Implement\n")
-                        logger.info(f"Created placeholder {clean_path} from {role} step")
-
-    def _generate_file_content(self, file_path: str, proposal: SolutionProposal) -> str:
-        """Generate basic file content based on proposal context.
-
-        Args:
-            file_path: Path to the file.
-            proposal: Solution proposal with context.
-
-        Returns:
-            Generated file content.
-        """
-        ext = Path(file_path).suffix.lower()
-
-        # Build context from implementation plan
-        plan_context = "\n".join(f"# {step}" for step in proposal.implementation_plan)
-        agent_context = ""
-        if proposal.agent_contributions:
-            for role, contrib in proposal.agent_contributions.items():
-                agent_context += f"\n# {role.value.upper()} CONTRIBUTION:\n{contrib[:500]}\n"
-
-        if ext == ".py":
-            return (
-                f'"""Auto-generated from AI Orchestra proposal: {proposal.title}"""\n\n'
-                f"# Implementation Plan:\n{plan_context}\n{agent_context}\n\n"
-                'def main() -> None:\n    """Main entry point."""\n    pass\n\n'
-                'if __name__ == "__main__":\n    main()\n'
-            )
-        elif ext in [".js", ".ts"]:
-            return (
-                f"// Auto-generated from AI Orchestra proposal: {proposal.title}\n\n"
-                f"// Implementation Plan:\n{plan_context.replace('#', '//')}\n"
-                f"{agent_context.replace('#', '//')}\n\n"
-                "function main() {\n    // TODO: Implement\n}\n\nmain();\n"
-            )
-        elif ext == ".json":
-            data = {
-                "generated": True,
-                "proposal": proposal.title,
-                "plan": proposal.implementation_plan,
-            }
-            return json.dumps(data, indent=2)
-        elif ext in [".yaml", ".yml"]:
-            return (
-                f"# Auto-generated from AI Orchestra proposal: {proposal.title}\n"
-                f"# Implementation Plan:\n"
-                + "\n".join(f"# - {step}" for step in proposal.implementation_plan)
-                + "\n"
-            )
-        elif ext == ".md":
-            return (
-                f"# {proposal.title}\n\n{proposal.description}\n\n## Implementation Plan\n"
-                + "\n".join(f"- {step}" for step in proposal.implementation_plan)
-                + "\n"
-            )
-        else:
-            return (
-                f"# Auto-generated from AI Orchestra proposal: {proposal.title}\n"
-                f"# File: {file_path}\n"
-                f"# Plan: {'; '.join(proposal.implementation_plan)}\n"
-            )
-
-    async def _apply_proposal_code_changes(
-        self,
-        repo_dir: Path,
-        proposal: SolutionProposal,
-    ) -> None:
-        """Apply concrete code changes from proposal to the repository.
-
-        This is called after the sandbox execution to apply the actual
-        code changes that the agents proposed.
-
-        Args:
-            repo_dir: Repository directory path.
-            proposal: Solution proposal with agent contributions and affected files.
-        """
-        # Use agent contributions if available (they contain the actual code)
-        if proposal.agent_contributions:
-            await self._apply_agent_contributions(repo_dir, proposal)
-
-        # Also apply changes based on affected_files and implementation_plan
-        # This handles the case where agents don't provide full code snippets
-        if proposal.affected_files:
-            # For files that should exist but don't have explicit code,
-            # we create a basic implementation based on the plan
-            for file_path in proposal.affected_files:
-                try:
-                    target_path = _safe_repo_path(repo_dir, file_path)
-                except ValueError as e:
-                    logger.warning("Skipping unsafe affected file path", error=str(e))
-                    continue
-                if not target_path.exists():
-                    target_path.parent.mkdir(parents=True, exist_ok=True)
-                    # Create a basic file based on the implementation plan
-                    content = self._generate_file_content(file_path, proposal)
-                    target_path.write_text(content)
-                    logger.info(f"Created implementation for {file_path} from proposal")
-
     async def _run_in_sandbox(
         self,
         sandbox_dir: Path,
@@ -865,7 +188,7 @@ class SandboxExecutor:
         proposal: SolutionProposal,
         state: OrchestraState,
     ) -> ExecutionResult:
-        """Run the execution plan in gVisor sandbox.
+        """Run the execution plan in gVisor sandbox (or Docker fallback).
 
         Args:
             sandbox_dir: Sandbox workspace directory.
@@ -878,35 +201,34 @@ class SandboxExecutor:
         """
         start_time = time.time()
 
-        # Determine which script to run
-        script_name = "dry_run.sh" if dry_run else "execute.sh"
+        # Set up sandbox structure: shallow clone, symlinks
+        await self._setup_sandbox_structure(sandbox_dir, state)
 
-        # Build runsc command
-        runsc_cmd = [
-            self.runsc_path,
-            "--rootless=true",
-            "--ignore-cgroups",
-            "do",
-            "-force-overlay=false",  # Persist script changes to sandbox_dir.
-            f"-volume={sandbox_dir}:/workspace",
-            "-cwd=/workspace",
-            "--",
-            "/bin/bash",
-            f"/workspace/{script_name}",
-        ]
+        # Generate the claude command to run inside sandbox
+        claude_cmd = self._build_claude_command(proposal, dry_run)
 
-        logger.info("Running in sandbox", command=" ".join(runsc_cmd[:10]) + "...")
+        # Build sandbox command (runsc or docker fallback)
+        if self._runsc_available:
+            sandbox_cmd = self._build_runsc_command(sandbox_dir, claude_cmd)
+        else:
+            sandbox_cmd = self._build_docker_command(sandbox_dir, claude_cmd)
+
+        logger.info(
+            "Running in sandbox",
+            runtime="runsc" if self._runsc_available else "docker",
+            command=" ".join(sandbox_cmd[:15]) + "...",
+        )
 
         try:
             # Run with timeout
-            proc = await asyncio.wait_for(
-                asyncio.create_subprocess_exec(
-                    *runsc_cmd,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.STDOUT,
+            proc = await __import__("asyncio").wait_for(
+                __import__("asyncio").create_subprocess_exec(
+                    *sandbox_cmd,
+                    stdout=__import__("asyncio").subprocess.PIPE,
+                    stderr=__import__("asyncio").subprocess.STDOUT,
                     cwd=str(sandbox_dir),
                 ),
-                timeout=self.default_timeout,
+                timeout=self._default_timeout,
             )
 
             stdout, _ = await proc.communicate()
@@ -918,14 +240,18 @@ class SandboxExecutor:
                 changes_summary = self._extract_changes_summary(output, sandbox_dir)
 
                 # If successful and not dry-run, apply changes and push
-                metadata = {}
+                metadata: dict[str, Any] = {}
                 if not dry_run:
+                    # Run test/lint/typecheck validation inside sandbox
+                    validation = await self._run_validation(sandbox_dir)
+                    metadata["validation"] = validation
+
                     # Apply the actual code changes to the repo
                     repo_dir = sandbox_dir / "repo"
-                    await self._apply_proposal_code_changes(repo_dir, proposal)
+                    await self._proposal_code_changes_handler.apply_changes(repo_dir, proposal)
 
                     # Push changes and create PR branch
-                    push_result = await self.push_changes_and_create_pr(
+                    push_result = await self._git_operations_handler.push_changes_and_create_pr(
                         sandbox_dir, proposal, state
                     )
                     if push_result.get("success"):
@@ -960,7 +286,7 @@ class SandboxExecutor:
             return ExecutionResult(
                 success=False,
                 output="",
-                error=f"Sandbox execution timed out after {self.default_timeout}s",
+                error=f"Sandbox execution timed out after {self._default_timeout}s",
                 execution_time_seconds=execution_time,
                 dry_run=dry_run,
             )
@@ -973,6 +299,245 @@ class SandboxExecutor:
                 execution_time_seconds=execution_time,
                 dry_run=dry_run,
             )
+
+    async def _setup_sandbox_structure(self, sandbox_dir: Path, state: OrchestraState) -> None:
+        """Set up sandbox directory structure with shallow clone and symlinks.
+
+        Creates:
+        - repo/          # Shallow clone --depth=1 --branch=develop
+        - workspace/     # Symlink -> repo/
+        - .agent-workflow/ # Symlink -> .agent-workflow/<issue_id>/
+        - .claude/       # Minimal claude CLI config (NO tokens)
+        """
+        sandbox_dir.mkdir(parents=True, exist_ok=True)
+
+        issue_id = self._get_issue_id(state)
+        if not issue_id:
+            logger.warning("Could not determine issue_id for sandbox setup")
+            issue_id = "unknown"
+
+        await self._clone_repository(sandbox_dir, state)
+        self._create_workspace_symlink(sandbox_dir)
+        self._create_agent_workflow_symlink(sandbox_dir, issue_id)
+        self._create_claude_config(sandbox_dir)
+
+    def _get_issue_id(self, state: OrchestraState) -> str | None:
+        """Extract issue_id from state or payload."""
+        issue_id: str | None = None
+        if state.gitea_issue_number is not None:
+            issue_id = str(state.gitea_issue_number)
+        if not issue_id:
+            metadata_id = state.metadata.get("issue_id")
+            if metadata_id is not None:
+                issue_id = str(metadata_id)
+        if not issue_id:
+            payload = state.payload
+            if payload and hasattr(payload, "issue") and payload.issue:
+                issue_id = str(payload.issue.number)
+        return issue_id
+
+    async def _clone_repository(self, sandbox_dir: Path, state: OrchestraState) -> None:
+        """Shallow clone the repository into repo/."""
+        repo_dir = sandbox_dir / "repo"
+        repo_url = self._clone_url_handler.get_clone_url(state.payload, state)
+        if not repo_url:
+            auth_url = self._clone_url_handler.get_authenticated_clone_url(state.payload, state)
+            if auth_url:
+                repo_url = auth_url
+
+        if not repo_url:
+            return
+
+        logger.info("Shallow cloning repository", url=repo_url, target=str(repo_dir))
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "clone",
+            "--depth=1",
+            "--branch=develop",
+            repo_url,
+            str(repo_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, _stderr = await proc.communicate()
+
+        if proc.returncode != 0:
+            await self._try_authenticated_clone(repo_dir, state, repo_url)
+
+        if proc.returncode != 0:
+            _CLONE_FAILED_MSG = "Failed to clone repository: "
+            raise RuntimeError(_CLONE_FAILED_MSG + _stderr.decode())
+
+    async def _try_authenticated_clone(
+        self, repo_dir: Path, state: OrchestraState, repo_url: str
+    ) -> None:
+        """Try cloning with authenticated URL if not already used."""
+        unauth_url = self._clone_url_handler.get_clone_url(state.payload, state)
+        if repo_url != unauth_url:
+            return
+
+        auth_url = self._clone_url_handler.get_authenticated_clone_url(state.payload, state)
+        if not auth_url:
+            return
+
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "clone",
+            "--depth=1",
+            "--branch=develop",
+            auth_url,
+            str(repo_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, _stderr = await proc.communicate()
+
+    def _create_workspace_symlink(self, sandbox_dir: Path) -> None:
+        """Create workspace -> repo symlink."""
+        workspace_link = sandbox_dir / "workspace"
+        if not workspace_link.exists():
+            workspace_link.symlink_to("repo")
+            logger.debug("Created workspace symlink", link=str(workspace_link), target="repo")
+
+    def _create_agent_workflow_symlink(self, sandbox_dir: Path, issue_id: str) -> None:
+        """Create .agent-workflow -> external .agent-workflow/<issue_id>/ symlink.
+
+        IMPORTANT: NEVER delete .agent-workflow/<issue_id>/ on sandbox cleanup.
+        """
+        agent_workflow_link = sandbox_dir / ".agent-workflow"
+        external_agent_workflow = Path(settings.ORCHESTRA_STATE_PATH) / str(issue_id)
+        if not agent_workflow_link.exists():
+            agent_workflow_link.symlink_to(external_agent_workflow)
+            logger.debug(
+                "Created .agent-workflow symlink",
+                link=str(agent_workflow_link),
+                target=str(external_agent_workflow),
+            )
+
+    def _create_claude_config(self, sandbox_dir: Path) -> None:
+        """Create .claude directory with minimal config (NO tokens)."""
+        claude_dir = sandbox_dir / ".claude"
+        claude_dir.mkdir(parents=True, exist_ok=True)
+
+        claude_config = claude_dir / "settings.json"
+        if not claude_config.exists():
+            config_content = """{
+  "apiKeyHelper": "echo $ANTHROPIC_API_KEY"
+}"""
+            claude_config.write_text(config_content)
+            logger.debug("Created minimal .claude config", path=str(claude_config))
+
+    def _build_claude_command(self, proposal: SolutionProposal, dry_run: bool) -> list[str]:
+        """Build the claude CLI command to execute inside sandbox."""
+        if dry_run:
+            # Dry run: just show what would be done
+            plan_summary = "; ".join(proposal.implementation_plan)
+            dry_run_prompt = (
+                "Analyze this proposal and show what changes would be made:\n"
+                f"Title: {proposal.title}\n"
+                f"Description: {proposal.description}\n"
+                f"Plan: {plan_summary}"
+            )
+            return [_CLAUDE_CLI_CMD, "--print", dry_run_prompt]
+
+        # Production: run claude with the implementation plan
+        prompt = f"""Implement the following solution:
+
+Title: {proposal.title}
+Description: {proposal.description}
+
+Implementation Plan:
+{chr(10).join(f"{i + 1}. {step}" for i, step in enumerate(proposal.implementation_plan))}
+
+Agent Contributions:
+"""
+        for role, contrib in proposal.agent_contributions.items():
+            if contrib:
+                prompt += f"\n--- {role} ---\n{contrib}\n"
+
+        prompt += """
+
+Execute this plan by writing the necessary code files. Return a summary of changes made."""
+
+        return [_CLAUDE_CLI_CMD, "--print", prompt]
+
+    async def _run_validation(self, sandbox_dir: Path) -> dict[str, bool]:
+        """Run test/lint/typecheck inside the sandbox repo.
+
+        Args:
+            sandbox_dir: Sandbox workspace directory containing repo/.
+
+        Returns:
+            Dict with results for pytest, ruff, and mypy checks.
+        """
+        repo_dir = sandbox_dir / "repo"
+        if not repo_dir.exists():
+            return {}
+
+        results: dict[str, bool] = {}
+        checks: dict[str, list[str]] = {
+            "pytest": ["python", "-m", "pytest", "-x", "-q"],
+            "ruff": ["ruff", "check", "."],
+            "mypy": ["mypy", "src/"],
+        }
+        for name, cmd in checks.items():
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=str(repo_dir),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            stdout, _ = await proc.communicate()
+            passed = proc.returncode == 0
+            results[name] = passed
+            if not passed:
+                logger.warning(
+                    "Sandbox validation failed",
+                    check=name,
+                    output=stdout.decode("utf-8", errors="replace")[:500],
+                )
+            else:
+                logger.debug("Sandbox validation passed", check=name)
+        return results
+
+    def _build_runsc_command(self, sandbox_dir: Path, claude_cmd: list[str]) -> list[str]:
+        """Build runsc (gVisor) command."""
+        # We need to mount the sandbox_dir as /workspace and also provide .claude config
+        return [
+            self._runsc_path,
+            "--rootless=true",
+            "--ignore-cgroups",
+            "do",
+            "-force-overlay=false",  # Persist script changes to sandbox_dir.
+            f"-volume={sandbox_dir}:/workspace",
+            f"-volume={sandbox_dir}/.claude:/home/user/.claude:ro",
+            "-cwd=/workspace",
+            "--",
+            "/bin/bash",
+            "-c",
+            " ".join(claude_cmd),
+        ]
+
+    def _build_docker_command(self, sandbox_dir: Path, claude_cmd: list[str]) -> list[str]:
+        """Build Docker fallback command with --security-opt seccomp=unconfined."""
+        # Mount workspace and .claude config, run with unconfined seccomp
+        # Use the claude-code image which has claude CLI pre-installed
+        return [
+            "docker",
+            "run",
+            "--rm",
+            "--security-opt=seccomp=unconfined",
+            f"--memory={self._default_memory}",
+            f"--cpus={self._default_cpus}",
+            f"-v={sandbox_dir}:/workspace",
+            f"-v={sandbox_dir}/.claude:/home/user/.claude:ro",
+            "-w=/workspace",
+            "-e=ANTHROPIC_API_KEY",
+            _DOCKER_FALLBACK_IMAGE,
+            "/bin/bash",
+            "-c",
+            " ".join(claude_cmd),
+        ]
 
     def _extract_changes_summary(self, output: str, _sandbox_dir: Path) -> str:
         """Extract a summary of changes from execution output.
@@ -1019,7 +584,7 @@ class SandboxExecutor:
         """
         try:
             if sandbox_dir.exists():
-                shutil.rmtree(sandbox_dir)
+                __import__("shutil").rmtree(sandbox_dir)
                 logger.debug("Cleaned up sandbox", path=str(sandbox_dir))
         except Exception as e:
             logger.warning("Failed to cleanup sandbox", path=str(sandbox_dir), error=str(e))

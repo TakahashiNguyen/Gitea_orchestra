@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
-import hmac
 import hashlib
+import hmac
 import json
 import os
 import subprocess
@@ -13,10 +12,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
-from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-# Set test environment variables before any imports
+# Set test environment variables BEFORE importing src.config (its module-level
+# settings singleton validates required env vars at import time).
 os.environ.setdefault("GITEA_WEBHOOK_SECRET", "test-webhook-secret-32-chars-long")
 os.environ.setdefault("ANTHROPIC_API_KEY", "test-anthropic-key-32-chars-long")
 os.environ.setdefault("GITEA_RUNNER_TOKEN", "runner-token-16-chars")
@@ -54,9 +53,10 @@ def _get_compose_port(service: str, container_port: int) -> int | None:
     # Output format: "0.0.0.0:32917"
     try:
         host_port = int(result.stdout.strip().split(":")[-1])
-        return host_port
     except (ValueError, IndexError):
         return None
+    else:
+        return host_port
 
 
 def _resolve_gitea_host() -> str:
@@ -67,8 +67,11 @@ def _resolve_gitea_host() -> str:
     return "http://localhost:3000"
 
 
-# Set GITEA_HOST dynamically before importing settings
+# GITEA_HOST must be resolved BEFORE importing src.config: its module-level
+# settings singleton reads the env at import time and freezes the value.
 os.environ.setdefault("GITEA_HOST", _resolve_gitea_host())
+
+import src.config as config_module  # noqa: E402  # must come after env setup
 
 # These imports MUST come after GITEA_HOST is set (E402 disabled intentionally)
 from src.config import settings  # noqa: E402
@@ -77,8 +80,8 @@ from src.orchestra.locks import lock_registry  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
+
     from playwright.async_api import Browser, BrowserContext, Page
-    from playwright.async_api import async_playwright as _async_playwright
 
 try:
     from playwright.async_api import Browser, BrowserContext, Page, async_playwright
@@ -270,7 +273,6 @@ def sample_issue_payload() -> dict:
 @pytest.fixture
 def webhook_headers() -> callable:
     """Generate webhook headers with valid HMAC signature for a given payload."""
-    from src.config import settings as app_settings
 
     def _headers(payload: dict) -> dict[str, str]:
         # Gitea's X-Gitea-Signature is a bare lowercase hex digest (no "sha256=" prefix).
@@ -291,10 +293,9 @@ def webhook_headers() -> callable:
 @pytest.fixture
 def webhook_headers_raw() -> callable:
     """Generate webhook headers with raw hex HMAC signature (no sha256= prefix)."""
-    from src.config import settings as app_settings
 
     def _headers(payload: dict) -> dict[str, str]:
-        secret = app_settings.GITEA_WEBHOOK_SECRET
+        secret = settings.GITEA_WEBHOOK_SECRET
         body = json.dumps(payload).encode()
         signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
@@ -343,7 +344,5 @@ def sandbox_workspace(tmp_path: Path) -> Path:
 def _override_sandbox_workspace(sandbox_workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Override sandbox workspace setting for all tests."""
     monkeypatch.setenv("SANDBOX_WORKSPACE", str(sandbox_workspace))
-    # Re-import settings to pick up the new value
-    import src.config as config_module
 
     config_module.settings.SANDBOX_WORKSPACE = str(sandbox_workspace)
