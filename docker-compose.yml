@@ -71,6 +71,31 @@ services:
       timeout: 5s
       retries: 3
 
+  # Gitea MCP Server - Provides Gitea API tools to AI agents
+  gitea-mcp:
+    image: docker.gitea.com/gitea-mcp-server:latest
+    container_name: gitea-mcp
+    restart: unless-stopped
+    environment:
+      - GITEA_HOST=http://gitea:3000
+      - GITEA_ACCESS_TOKEN=${MCP_GITEA_TOKEN:-}
+      - GITEA_SCOPES=issue,pull_request
+      - MCP_MODE=http
+      - GITEA_MCP_HEALTHCHECK_FILE=/tmp/gitea-mcp-healthcheck
+    networks:
+      - orchestra-network
+    depends_on:
+      gitea:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "/app/gitea-mcp", "-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
   # AI Orchestra Runner - Webhook listener & Agent Orchestrator
   ai-orchestra-runner:
     build:
@@ -104,10 +129,12 @@ services:
       - OTEL_CONSOLE_EXPORT=false
       - WORKSPACE_ROOT=/workspace
       - LLM_MOCK=${LLM_MOCK:-false}
+      - ORCHESTRA_STATE_PATH=/workspace/.agent-workflow
+      - MCP_GITEA_TOKEN=${MCP_GITEA_TOKEN:-}
+      - MCP_GITEA_SCOPES=issue,pull_request
     volumes:
       - runner-workspace:/workspace
       - ./skills:/app/skills:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     # gVisor re-execs itself; Docker's default seccomp profile blocks that syscall.
     security_opt:
       - seccomp:unconfined
@@ -119,6 +146,8 @@ services:
       gitea:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      gitea-mcp:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:5678/healthz"]

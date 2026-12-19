@@ -257,10 +257,21 @@ class WebhookHandler:
             # Start the first phase based on trigger command
             state_manager.update_state(context.issue_number, state)
 
-            # TODO: Execute the role workflow
-            # This will be implemented in the workflow executor
+            # Execute the role workflow
+            async def run_workflow() -> None:
+                await WorkflowExecutor.run_workflow(
+                    context.issue_number,
+                    context.owner,
+                    context.repo,
+                    trigger_command.role,
+                    trigger_command.action,
+                )
+
+            task = asyncio.create_task(run_workflow())
+            _ = task  # Store reference to prevent task being garbage collected
+
             logger.info(
-                "Workflow initialized, ready for role execution",
+                "Workflow execution started",
                 issue_id=context.issue_number,
             )
 
