@@ -83,6 +83,13 @@ class WorkflowState(BaseModel):
     participants: list[AgentRole] = Field(default_factory=list)
     config: WorkflowConfig = Field(default_factory=WorkflowConfig)
     phase_history: list[PhaseRecord] = Field(default_factory=list)
+    feedback_loop_count: int = Field(
+        default=0, description="Number of reviewer/security feedback loops"
+    )
+    processed_keys: list[str] = Field(
+        default_factory=list,
+        description="History of idempotency keys to prevent replay after restart",
+    )
     metadata: dict[str, Any] = Field(default_factory=dict)
     error: str | None = None
 
@@ -211,12 +218,13 @@ class CoderProposal(BaseModel):
 class ReviewFinding(BaseModel):
     """Single review finding."""
 
+    id: str
     severity: Literal["critical", "high", "medium", "low", "info"]
     file: str
     line: int | None = None
-    message: str
-    suggestion: str | None = None
-    rule_id: str | None = None
+    target: Literal["architect", "coder", "devops"]
+    suggestion: str
+    status: Literal["open", "fixed", "wont_fix", "false_positive"] = "open"
 
 
 class ReviewerProposal(BaseModel):

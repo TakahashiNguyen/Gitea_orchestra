@@ -6,9 +6,11 @@ All classes use strict typing with full type annotations and Google-style docstr
 
 from __future__ import annotations
 
+import asyncio
+import shutil
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.config import settings
 from src.observability.logging import LoggingConfig
@@ -32,13 +34,15 @@ _MAX_CHANGES_SUMMARY_LINES: int = 5
 _DEFAULT_CHANGES_SUMMARY_LIMIT: int = 20
 _FILE_OP_LOOKBACK_LIMIT: int = 10
 _GIT_SECTION_BREAK_THRESHOLD: int = 5
+_DOCKER_FALLBACK_IMAGE: str = "ghcr.io/anthropics/claude-code:latest"
+_CLAUDE_CLI_CMD: str = "claude"
 
 
 class SandboxExecutor:
     """Executes code changes in a secure gVisor sandbox.
 
     Features:
-    - Isolated filesystem via gVisor (runsc)
+    - Isolated filesystem via gVisor (runsc) or Docker fallback
     - Resource limits (CPU, memory, time)
     - Network isolation
     - Git repository cloning and manipulation
@@ -56,7 +60,16 @@ class SandboxExecutor:
         """Initialize the sandbox executor with settings from config."""
         self._sandbox_root: Path = Path(settings.SANDBOX_WORKSPACE)
         self._sandbox_root.mkdir(parents=True, exist_ok=True)
-        self._runsc_path: str = __import__("shutil").which("runsc") or "/usr/local/bin/runsc"
+
+        # Check for runsc availability, fall back to Docker if not present
+        self._runsc_path: str = shutil.which("runsc") or "/usr/local/bin/runsc"
+        self._runsc_available: bool = shutil.which("runsc") is not None
+        if not self._runsc_available:
+            logger.warning(
+                "runsc (gVisor) not found in PATH, will use Docker fallback "
+                "with --security-opt seccomp=unconfined"
+            )
+
         self._default_timeout: int = settings.SANDBOX_TIMEOUT
         self._default_memory: str = settings.SANDBOX_MEMORY
         self._default_cpus: float = settings.SANDBOX_CPUS
@@ -175,7 +188,7 @@ class SandboxExecutor:
         proposal: SolutionProposal,
         state: OrchestraState,
     ) -> ExecutionResult:
-        """Run the execution plan in gVisor sandbox.
+        """Run the execution plan in gVisor sandbox (or Docker fallback).
 
         Args:
             sandbox_dir: Sandbox workspace directory.
@@ -188,30 +201,29 @@ class SandboxExecutor:
         """
         start_time = time.time()
 
-        # Determine which script to run
-        script_name = "dry_run.sh" if dry_run else "execute.sh"
+        # Set up sandbox structure: shallow clone, symlinks
+        await self._setup_sandbox_structure(sandbox_dir, state)
 
-        # Build runsc command
-        runsc_cmd = [
-            self._runsc_path,
-            "--rootless=true",
-            "--ignore-cgroups",
-            "do",
-            "-force-overlay=false",  # Persist script changes to sandbox_dir.
-            f"-volume={sandbox_dir}:/workspace",
-            "-cwd=/workspace",
-            "--",
-            "/bin/bash",
-            f"/workspace/{script_name}",
-        ]
+        # Generate the claude command to run inside sandbox
+        claude_cmd = self._build_claude_command(proposal, dry_run)
 
-        logger.info("Running in sandbox", command=" ".join(runsc_cmd[:10]) + "...")
+        # Build sandbox command (runsc or docker fallback)
+        if self._runsc_available:
+            sandbox_cmd = self._build_runsc_command(sandbox_dir, claude_cmd)
+        else:
+            sandbox_cmd = self._build_docker_command(sandbox_dir, claude_cmd)
+
+        logger.info(
+            "Running in sandbox",
+            runtime="runsc" if self._runsc_available else "docker",
+            command=" ".join(sandbox_cmd[:15]) + "...",
+        )
 
         try:
             # Run with timeout
             proc = await __import__("asyncio").wait_for(
                 __import__("asyncio").create_subprocess_exec(
-                    *runsc_cmd,
+                    *sandbox_cmd,
                     stdout=__import__("asyncio").subprocess.PIPE,
                     stderr=__import__("asyncio").subprocess.STDOUT,
                     cwd=str(sandbox_dir),
@@ -228,8 +240,12 @@ class SandboxExecutor:
                 changes_summary = self._extract_changes_summary(output, sandbox_dir)
 
                 # If successful and not dry-run, apply changes and push
-                metadata = {}
+                metadata: dict[str, Any] = {}
                 if not dry_run:
+                    # Run test/lint/typecheck validation inside sandbox
+                    validation = await self._run_validation(sandbox_dir)
+                    metadata["validation"] = validation
+
                     # Apply the actual code changes to the repo
                     repo_dir = sandbox_dir / "repo"
                     await self._proposal_code_changes_handler.apply_changes(repo_dir, proposal)
@@ -283,6 +299,245 @@ class SandboxExecutor:
                 execution_time_seconds=execution_time,
                 dry_run=dry_run,
             )
+
+    async def _setup_sandbox_structure(self, sandbox_dir: Path, state: OrchestraState) -> None:
+        """Set up sandbox directory structure with shallow clone and symlinks.
+
+        Creates:
+        - repo/          # Shallow clone --depth=1 --branch=develop
+        - workspace/     # Symlink -> repo/
+        - .agent-workflow/ # Symlink -> .agent-workflow/<issue_id>/
+        - .claude/       # Minimal claude CLI config (NO tokens)
+        """
+        sandbox_dir.mkdir(parents=True, exist_ok=True)
+
+        issue_id = self._get_issue_id(state)
+        if not issue_id:
+            logger.warning("Could not determine issue_id for sandbox setup")
+            issue_id = "unknown"
+
+        await self._clone_repository(sandbox_dir, state)
+        self._create_workspace_symlink(sandbox_dir)
+        self._create_agent_workflow_symlink(sandbox_dir, issue_id)
+        self._create_claude_config(sandbox_dir)
+
+    def _get_issue_id(self, state: OrchestraState) -> str | None:
+        """Extract issue_id from state or payload."""
+        issue_id: str | None = None
+        if state.gitea_issue_number is not None:
+            issue_id = str(state.gitea_issue_number)
+        if not issue_id:
+            metadata_id = state.metadata.get("issue_id")
+            if metadata_id is not None:
+                issue_id = str(metadata_id)
+        if not issue_id:
+            payload = state.payload
+            if payload and hasattr(payload, "issue") and payload.issue:
+                issue_id = str(payload.issue.number)
+        return issue_id
+
+    async def _clone_repository(self, sandbox_dir: Path, state: OrchestraState) -> None:
+        """Shallow clone the repository into repo/."""
+        repo_dir = sandbox_dir / "repo"
+        repo_url = self._clone_url_handler.get_clone_url(state.payload, state)
+        if not repo_url:
+            auth_url = self._clone_url_handler.get_authenticated_clone_url(state.payload, state)
+            if auth_url:
+                repo_url = auth_url
+
+        if not repo_url:
+            return
+
+        logger.info("Shallow cloning repository", url=repo_url, target=str(repo_dir))
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "clone",
+            "--depth=1",
+            "--branch=develop",
+            repo_url,
+            str(repo_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, _stderr = await proc.communicate()
+
+        if proc.returncode != 0:
+            await self._try_authenticated_clone(repo_dir, state, repo_url)
+
+        if proc.returncode != 0:
+            _CLONE_FAILED_MSG = "Failed to clone repository: "
+            raise RuntimeError(_CLONE_FAILED_MSG + _stderr.decode())
+
+    async def _try_authenticated_clone(
+        self, repo_dir: Path, state: OrchestraState, repo_url: str
+    ) -> None:
+        """Try cloning with authenticated URL if not already used."""
+        unauth_url = self._clone_url_handler.get_clone_url(state.payload, state)
+        if repo_url != unauth_url:
+            return
+
+        auth_url = self._clone_url_handler.get_authenticated_clone_url(state.payload, state)
+        if not auth_url:
+            return
+
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "clone",
+            "--depth=1",
+            "--branch=develop",
+            auth_url,
+            str(repo_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, _stderr = await proc.communicate()
+
+    def _create_workspace_symlink(self, sandbox_dir: Path) -> None:
+        """Create workspace -> repo symlink."""
+        workspace_link = sandbox_dir / "workspace"
+        if not workspace_link.exists():
+            workspace_link.symlink_to("repo")
+            logger.debug("Created workspace symlink", link=str(workspace_link), target="repo")
+
+    def _create_agent_workflow_symlink(self, sandbox_dir: Path, issue_id: str) -> None:
+        """Create .agent-workflow -> external .agent-workflow/<issue_id>/ symlink.
+
+        IMPORTANT: NEVER delete .agent-workflow/<issue_id>/ on sandbox cleanup.
+        """
+        agent_workflow_link = sandbox_dir / ".agent-workflow"
+        external_agent_workflow = Path(settings.ORCHESTRA_STATE_PATH) / str(issue_id)
+        if not agent_workflow_link.exists():
+            agent_workflow_link.symlink_to(external_agent_workflow)
+            logger.debug(
+                "Created .agent-workflow symlink",
+                link=str(agent_workflow_link),
+                target=str(external_agent_workflow),
+            )
+
+    def _create_claude_config(self, sandbox_dir: Path) -> None:
+        """Create .claude directory with minimal config (NO tokens)."""
+        claude_dir = sandbox_dir / ".claude"
+        claude_dir.mkdir(parents=True, exist_ok=True)
+
+        claude_config = claude_dir / "settings.json"
+        if not claude_config.exists():
+            config_content = """{
+  "apiKeyHelper": "echo $ANTHROPIC_API_KEY"
+}"""
+            claude_config.write_text(config_content)
+            logger.debug("Created minimal .claude config", path=str(claude_config))
+
+    def _build_claude_command(self, proposal: SolutionProposal, dry_run: bool) -> list[str]:
+        """Build the claude CLI command to execute inside sandbox."""
+        if dry_run:
+            # Dry run: just show what would be done
+            plan_summary = "; ".join(proposal.implementation_plan)
+            dry_run_prompt = (
+                "Analyze this proposal and show what changes would be made:\n"
+                f"Title: {proposal.title}\n"
+                f"Description: {proposal.description}\n"
+                f"Plan: {plan_summary}"
+            )
+            return [_CLAUDE_CLI_CMD, "--print", dry_run_prompt]
+
+        # Production: run claude with the implementation plan
+        prompt = f"""Implement the following solution:
+
+Title: {proposal.title}
+Description: {proposal.description}
+
+Implementation Plan:
+{chr(10).join(f"{i + 1}. {step}" for i, step in enumerate(proposal.implementation_plan))}
+
+Agent Contributions:
+"""
+        for role, contrib in proposal.agent_contributions.items():
+            if contrib:
+                prompt += f"\n--- {role} ---\n{contrib}\n"
+
+        prompt += """
+
+Execute this plan by writing the necessary code files. Return a summary of changes made."""
+
+        return [_CLAUDE_CLI_CMD, "--print", prompt]
+
+    async def _run_validation(self, sandbox_dir: Path) -> dict[str, bool]:
+        """Run test/lint/typecheck inside the sandbox repo.
+
+        Args:
+            sandbox_dir: Sandbox workspace directory containing repo/.
+
+        Returns:
+            Dict with results for pytest, ruff, and mypy checks.
+        """
+        repo_dir = sandbox_dir / "repo"
+        if not repo_dir.exists():
+            return {}
+
+        results: dict[str, bool] = {}
+        checks: dict[str, list[str]] = {
+            "pytest": ["python", "-m", "pytest", "-x", "-q"],
+            "ruff": ["ruff", "check", "."],
+            "mypy": ["mypy", "src/"],
+        }
+        for name, cmd in checks.items():
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=str(repo_dir),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+            )
+            stdout, _ = await proc.communicate()
+            passed = proc.returncode == 0
+            results[name] = passed
+            if not passed:
+                logger.warning(
+                    "Sandbox validation failed",
+                    check=name,
+                    output=stdout.decode("utf-8", errors="replace")[:500],
+                )
+            else:
+                logger.debug("Sandbox validation passed", check=name)
+        return results
+
+    def _build_runsc_command(self, sandbox_dir: Path, claude_cmd: list[str]) -> list[str]:
+        """Build runsc (gVisor) command."""
+        # We need to mount the sandbox_dir as /workspace and also provide .claude config
+        return [
+            self._runsc_path,
+            "--rootless=true",
+            "--ignore-cgroups",
+            "do",
+            "-force-overlay=false",  # Persist script changes to sandbox_dir.
+            f"-volume={sandbox_dir}:/workspace",
+            f"-volume={sandbox_dir}/.claude:/home/user/.claude:ro",
+            "-cwd=/workspace",
+            "--",
+            "/bin/bash",
+            "-c",
+            " ".join(claude_cmd),
+        ]
+
+    def _build_docker_command(self, sandbox_dir: Path, claude_cmd: list[str]) -> list[str]:
+        """Build Docker fallback command with --security-opt seccomp=unconfined."""
+        # Mount workspace and .claude config, run with unconfined seccomp
+        # Use the claude-code image which has claude CLI pre-installed
+        return [
+            "docker",
+            "run",
+            "--rm",
+            "--security-opt=seccomp=unconfined",
+            f"--memory={self._default_memory}",
+            f"--cpus={self._default_cpus}",
+            f"-v={sandbox_dir}:/workspace",
+            f"-v={sandbox_dir}/.claude:/home/user/.claude:ro",
+            "-w=/workspace",
+            "-e=ANTHROPIC_API_KEY",
+            _DOCKER_FALLBACK_IMAGE,
+            "/bin/bash",
+            "-c",
+            " ".join(claude_cmd),
+        ]
 
     def _extract_changes_summary(self, output: str, _sandbox_dir: Path) -> str:
         """Extract a summary of changes from execution output.

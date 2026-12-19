@@ -1,6 +1,8 @@
 """Tests for sandbox module."""
 
+import os
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -225,3 +227,52 @@ class TestSandboxCleanup:
             await cleanup.cleanup(sandbox_dir, success=False)
 
             assert not sandbox_dir.exists()
+
+
+class TestTtlCleanup:
+    """Tests for TTL-based sandbox cleanup."""
+
+    @pytest.fixture
+    def cleanup(self) -> SandboxCleanup:
+        """Create a SandboxCleanup instance."""
+        return SandboxCleanup()
+
+    @pytest.mark.asyncio
+    async def test_cleanup_expired_removes_old_dirs(self, cleanup: SandboxCleanup) -> None:
+        """Sandbox dirs older than TTL are removed, fresh ones kept."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            old_dir = base / "exec_old"
+            fresh_dir = base / "exec_fresh"
+            old_dir.mkdir()
+            fresh_dir.mkdir()
+            (old_dir / "repo").mkdir()
+            (fresh_dir / "repo").mkdir()
+
+            # Make old_dir appear 8 days old
+            eight_days_ago = time.time() - (8 * 86400)
+            os.utime(old_dir, (eight_days_ago, eight_days_ago))
+
+            removed = await cleanup.cleanup_expired_sandboxes(base, ttl_days=7)
+
+            assert removed == 1
+            assert not old_dir.exists()
+            assert fresh_dir.exists()
+
+    @pytest.mark.asyncio
+    async def test_cleanup_expired_missing_base_returns_zero(self, cleanup: SandboxCleanup) -> None:
+        """Missing base path is a no-op returning 0."""
+        removed = await cleanup.cleanup_expired_sandboxes(Path("/nonexistent/ttl-test"))
+        assert removed == 0
+
+    @pytest.mark.asyncio
+    async def test_ttl_job_lifecycle(self, cleanup: SandboxCleanup) -> None:
+        """Background TTL job starts once and stops cleanly."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            task = cleanup.start_ttl_cleanup_job(Path(tmpdir))
+            assert not task.done()
+            # Calling again returns the same running task
+            assert cleanup.start_ttl_cleanup_job(Path(tmpdir)) is task
+
+            await cleanup.stop_ttl_cleanup_job()
+            assert cleanup._ttl_task is None

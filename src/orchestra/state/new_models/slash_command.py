@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import ClassVar
 
+from src.orchestra import constants
 from src.orchestra.state.new_models.workflow_state import AgentRole
 
 
@@ -47,22 +48,11 @@ class SlashCommand:
 class SlashCommandParser:
     """Parses and validates slash commands."""
 
-    # Pattern: /orchestra <role> <action> [args...]
-    PATTERN = re.compile(
-        r"^/orchestra\s+(architect|coder|reviewer|devops|security)\s+(\w+)(?:\s+(.*))?$",
-        re.IGNORECASE,
-    )
+    # Pattern and actions are the single source of truth in src/orchestra/constants.py
+    PATTERN = re.compile(constants.SLASH_COMMAND_PATTERN, re.IGNORECASE)
 
     VALID_ROLES: ClassVar[set[str]] = {r.value for r in AgentRole}
-    VALID_ACTIONS: ClassVar[dict[AgentRole | str, set[str]]] = {
-        AgentRole.ARCHITECT: {"analyze", "propose", "revise"},
-        AgentRole.CODER: {"implement", "plan", "fix"},
-        AgentRole.REVIEWER: {"review", "approve", "request-changes"},
-        AgentRole.DEVOPS: {"deploy", "pipeline", "config"},
-        AgentRole.SECURITY: {"scan", "audit", "threat-model"},
-        # Global actions (not role-specific)
-        "global": {"approve", "reject", "status", "cancel"},
-    }
+    VALID_ACTIONS: ClassVar[dict[str, tuple[str, ...]]] = dict(constants.VALID_ACTIONS)
 
     def parse(self, text: str) -> SlashCommand | None:
         """Parse slash command from text. Returns None if not a valid command."""

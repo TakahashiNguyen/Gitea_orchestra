@@ -41,7 +41,9 @@ class ExecutionScriptGenerator:
         plan = self._generate_plan(proposal, _state)
 
         # Sanitize proposal title for shell use - escape all shell metacharacters
-        safe_title = re.sub(r"[\s/\"'`$\\]", "_", proposal.title)
+        # Sanitize proposal title for shell AND git branch names - git
+        # check-ref-format rejects spaces, ~ ^ : ? * [ \ and consecutive dots.
+        safe_title = re.sub(r"[\s/\"'`$\\:~^?*\[\]]+|(\.\.)", "_", proposal.title)
 
         script_parts = [
             "#!/bin/bash",

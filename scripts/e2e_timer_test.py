@@ -339,14 +339,16 @@ This is a test of the AI Orchestra pipeline."""
         Note: Exact implementation varies by LLM proposal. We verify
         structural markers and minimum sizes to ensure files aren't stubs.
         """
-        required_files = {
+        required_files: dict[str, dict[str, Any]] = {
             "index.html": {
                 "min_size": 500,
-                "required": [".js", "script"],  # HTML references a script
+                # HTML references an external script or contains an inline one
+                "required_any": [".js", "<script"],
             },
             "script.js": {
                 "min_size": 500,
-                "required": ["function", "const", "let", "var"],  # Has JS code structure
+                # Has JS code structure (any one of these tokens)
+                "required_any": ["function", "const", "let", "var"],
             },
             "style.css": {
                 "min_size": 300,
@@ -385,11 +387,22 @@ This is a test of the AI Orchestra pipeline."""
                 # LLM output can inject arbitrary whitespace inside tokens,
                 # so match against whitespace-stripped content.
                 normalized = "".join(content.split())
-                missing = [s for s in spec["required"] if "".join(s.split()) not in normalized]
-                if missing:
-                    msg = f"Missing expected content in {file_path}: {missing}"
-                    logger.error(msg)
-                    raise AssertionError(msg)
+                required_any: list[str] | None = spec.get("required_any")
+                if required_any is not None:
+                    # Any one token proves the structure exists.
+                    found = [s for s in required_any if "".join(s.split()) in normalized]
+                    if not found:
+                        msg = f"Missing expected content in {file_path}: {required_any}"
+                        logger.error(msg)
+                        raise AssertionError(msg)
+                else:
+                    missing = [
+                        s for s in spec.get("required", []) if "".join(s.split()) not in normalized
+                    ]
+                    if missing:
+                        msg = f"Missing expected content in {file_path}: {missing}"
+                        logger.error(msg)
+                        raise AssertionError(msg)
 
                 logger.info(f"  ✓ All required content found in {file_path}")
 

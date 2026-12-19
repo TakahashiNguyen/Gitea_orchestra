@@ -294,6 +294,7 @@ class BaseAgent(ABC):
             "503",
             "504",
             "502",
+            "interrupted",  # proxy mid-stream abort: "stream interrupted (type: api_error)"
         ]
         return any(pattern in error_str for pattern in retryable_patterns)
 
