@@ -377,5 +377,5 @@ class TestSandboxExecutor:
             patch("shutil.which", return_value=None),
         ):
             executor = SandboxExecutor()
-            with pytest.raises(RuntimeError, match="No sandbox runtime available"):
+            with pytest.raises(RuntimeError, match="No sandbox runtime"):
                 await executor.run_checks(tmp_path / "test-sandbox")

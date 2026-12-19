@@ -42,7 +42,7 @@ class ApprovalHandler:
     async def process(
         self,
         trigger_command: SlashCommand,
-        context: WebhookHandler.Context,
+        context: WebhookContext,
     ) -> None:
         """Process an approval or rejection command.
 

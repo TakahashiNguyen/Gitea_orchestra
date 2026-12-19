@@ -36,6 +36,7 @@ _FILE_OP_LOOKBACK_LIMIT: int = 10
 _GIT_SECTION_BREAK_THRESHOLD: int = 5
 _DOCKER_FALLBACK_IMAGE: str = "ghcr.io/anthropics/claude-code:latest"
 _CLAUDE_CLI_CMD: str = "claude"
+_MSG_NO_SANDBOX_RUNTIME: str = "No sandbox runtime (runsc or docker)"
 
 
 class SandboxExecutor:
@@ -588,6 +589,121 @@ Execute this plan by writing the necessary code files. Return a summary of chang
                 logger.debug("Cleaned up sandbox", path=str(sandbox_dir))
         except Exception as e:
             logger.warning("Failed to cleanup sandbox", path=str(sandbox_dir), error=str(e))
+
+    async def prepare(
+        self,
+        repo: str,
+        issue_id: str,
+        role: str,
+    ) -> Path:
+        """Prepare sandbox environment for a specific repo and issue.
+
+        Creates sandbox directory structure with:
+        - repo/          # Shallow clone --depth=1 --branch=develop
+        - workspace/     # Symlink -> repo/
+        - .agent-workflow/ # Symlink -> .agent-workflow/<issue_id>/
+        - .claude/       # Minimal claude CLI config (NO tokens)
+        - Branch checkout based on role (feature/issue-<id> for coder, devops/issue-<id> for devops)
+
+        Args:
+            repo: Repository name (e.g., "owner/repo").
+            issue_id: Issue/PR number.
+            role: Role executing (architect, coder, reviewer, devops, security).
+
+        Returns:
+            Path to the prepared sandbox directory.
+        """
+        sandbox_base = Path(settings.ORCHESTRA_SANDBOX_BASE_PATH)
+        sandbox_dir = sandbox_base / repo / str(issue_id)
+
+        logger.info(
+            "Preparing sandbox",
+            repo=repo,
+            issue_id=issue_id,
+            role=role,
+        )
+
+        # Create sandbox directory
+        sandbox_dir.mkdir(parents=True, exist_ok=True)
+
+        # Create a minimal state-like object for _setup_sandbox_structure
+        class _PrepState:
+            def __init__(self, issue_id_val: str) -> None:
+                self.gitea_issue_number: int | None = (
+                    int(issue_id_val) if issue_id_val.isdigit() else None
+                )
+                self.gitea_pr_number: int | None = None
+                self.gitea_owner: str | None = None
+                self.gitea_repo: str | None = None
+                self.metadata: dict[str, Any] = {"issue_id": issue_id_val}
+                self.payload: Any = None
+
+        prep_state = _PrepState(issue_id)
+
+        # Set up sandbox structure (clone, symlinks, config)
+        await self._setup_sandbox_structure(sandbox_dir, prep_state)  # type: ignore[arg-type]
+
+        # Checkout role-specific branch
+        await self._checkout_role_branch(sandbox_dir, role, issue_id)
+
+        return sandbox_dir
+
+    async def _checkout_role_branch(self, sandbox_dir: Path, role: str, issue_id: str) -> None:
+        """Checkout role-specific branch in the cloned repo.
+
+        Args:
+            sandbox_dir: Sandbox workspace directory.
+            role: Role executing (coder, devops, etc.).
+            issue_id: Issue/PR number.
+        """
+        repo_dir = sandbox_dir / "repo"
+        if not repo_dir.exists():
+            return
+
+        # Determine branch name based on role
+        if role == "coder":
+            branch_name = f"feature/issue-{issue_id}"
+        elif role == "devops":
+            branch_name = f"devops/issue-{issue_id}"
+        else:
+            # Other roles use develop branch (already checked out during clone)
+            return
+
+        logger.info("Checking out role branch", branch=branch_name, role=role)
+        proc = await asyncio.create_subprocess_exec(
+            "git",
+            "-C",
+            str(repo_dir),
+            "checkout",
+            "-b",
+            branch_name,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            logger.warning(
+                "Failed to checkout role branch",
+                branch=branch_name,
+                error=stderr.decode("utf-8", errors="replace"),
+            )
+
+    async def run_checks(self, sandbox_dir: Path) -> dict[str, bool]:
+        """Run validation checks (pytest, ruff, mypy) in the sandbox repo.
+
+        Args:
+            sandbox_dir: Sandbox workspace directory containing repo/.
+
+        Returns:
+            Dict with results for pytest, ruff, and mypy checks.
+
+        Raises:
+            RuntimeError: If neither runsc nor Docker is available.
+        """
+        if not self._runsc_available and not shutil.which("docker"):
+            raise RuntimeError(_MSG_NO_SANDBOX_RUNTIME)
+
+        return await self._run_validation(sandbox_dir)
 
     async def dry_run_proposal(
         self,

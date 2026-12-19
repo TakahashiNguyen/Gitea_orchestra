@@ -215,10 +215,10 @@ class TestCleanupMergedNotDevelopToMain:
 
     @pytest.mark.asyncio
     async def test_no_cleanup_for_non_develop_main_merge(self, cleanup: SandboxCleanup) -> None:
-        """cleanup_repo_issue still runs regardless of branch - caller should check.
+        """cleanup_pr_merged skips cleanup for non-develop->main merges.
 
-        Note: The branch checking logic is in the webhook/handler, not cleanup.
-        cleanup_repo_issue performs the removal; callers should gate it.
+        When a PR is merged from feature -> develop (not develop -> main),
+        sandbox cleanup should be skipped.
         """
         import tempfile
 
@@ -232,9 +232,43 @@ class TestCleanupMergedNotDevelopToMain:
             sandbox_dir.mkdir(parents=True)
             (sandbox_dir / "repo").mkdir()
 
-            # cleanup_repo_issue will still remove it - callers must check branch
-            await cleanup.cleanup_repo_issue(repo_name, issue_id, base_path=base_path)
+            # PR merged from feature -> develop (NOT develop -> main)
+            result = await cleanup.cleanup_pr_merged(
+                repo_name,
+                issue_id,
+                head_branch="feature/my-feature",
+                base_branch="develop",
+                base_path=base_path,
+            )
 
-            # Directory is removed by cleanup_repo_issue
-            # Branch logic is caller's responsibility
-            assert not sandbox_dir.exists()
+            # Cleanup should be skipped
+            assert result is False, "cleanup_pr_merged should skip non-develop->main merge"
+            assert sandbox_dir.exists(), "Sandbox should NOT be cleaned up for feature->develop"
+
+    @pytest.mark.asyncio
+    async def test_cleanup_for_develop_main_merge(self, cleanup: SandboxCleanup) -> None:
+        """cleanup_pr_merged performs cleanup for develop -> main merges."""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_path = Path(tmpdir)
+            repo_name = "test-repo"
+            issue_id = 42
+
+            # Create sandbox dir
+            sandbox_dir = base_path / repo_name / str(issue_id)
+            sandbox_dir.mkdir(parents=True)
+            (sandbox_dir / "repo").mkdir()
+
+            # PR merged from develop -> main
+            result = await cleanup.cleanup_pr_merged(
+                repo_name,
+                issue_id,
+                head_branch="develop",
+                base_branch="main",
+                base_path=base_path,
+            )
+
+            # Cleanup should be performed
+            assert result is True, "cleanup_pr_merged should return True for develop->main merge"
+            assert not sandbox_dir.exists(), "Sandbox should be cleaned up for develop->main merge"
