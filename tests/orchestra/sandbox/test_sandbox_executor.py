@@ -15,26 +15,63 @@ from src.orchestra.sandbox.executor import SandboxExecutor
 class TestSandboxExecutor:
     """Tests for SandboxExecutor prepare and run_checks methods."""
 
+    MIN_GIT_CLONE_ARGS = 6
+    MIN_GIT_ARGS_FOR_CHECKOUT = 3
+    FIRST_ARG_INDEX = 0
+    SECOND_ARG_INDEX = 1
+
     @pytest.fixture
     def sandbox_base(self, tmp_path: Path) -> str:
         """Temporary sandbox base path."""
         return str(tmp_path / "orchestra-sandbox")
 
-    async def test_prepare_creates_directory_structure(self, sandbox_base: str) -> None:
-        """prepare() creates repo/, workspace/, .claude/ directories."""
-        captured_cmd: list[str] = []
+    @staticmethod
+    def _create_mock_exec(
+        captured: dict[str, Any] | None = None,
+        captured_cmd: list[str] | None = None,
+        captured_checkout: dict[str, Any] | None = None,
+    ) -> MagicMock:
+        """Create a mock exec function with common patterns."""
 
-        async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-            captured_cmd.extend(args)
-            # Simulate git clone creating the repo directory
-            if "git" in args and "clone" in args and len(args) >= 6:
-                repo_path = Path(args[5])
-                repo_path.mkdir(parents=True, exist_ok=True)
-                (repo_path / ".git").mkdir(exist_ok=True)
+        def create_mock_process() -> AsyncMock:
             mock = AsyncMock()
             mock.communicate = AsyncMock(return_value=(b"", b""))
             mock.returncode = 0
             return mock
+
+        def sync_mock_exec(*args: str, **_kwargs: dict[str, Any]) -> AsyncMock:
+            if captured_cmd is not None:
+                captured_cmd.extend(args)
+            if (
+                captured is not None
+                and args
+                and args[TestSandboxExecutor.FIRST_ARG_INDEX] == "git"
+                and "clone" in args
+            ):
+                captured["args"] = args
+                # Simulate git clone creating the repo directory
+                if len(args) >= TestSandboxExecutor.MIN_GIT_CLONE_ARGS:
+                    repo_path = Path(args[5])
+                    repo_path.mkdir(parents=True, exist_ok=True)
+                    (repo_path / ".git").mkdir(exist_ok=True)
+            if (
+                captured_checkout is not None
+                and args
+                and len(args) > TestSandboxExecutor.MIN_GIT_ARGS_FOR_CHECKOUT
+                and args[TestSandboxExecutor.FIRST_ARG_INDEX] == "git"
+                and args[TestSandboxExecutor.SECOND_ARG_INDEX] == "-C"
+                and "checkout" in args
+            ):
+                captured_checkout["args"] = args
+            return create_mock_process()
+
+        return MagicMock(side_effect=sync_mock_exec)
+
+    async def test_prepare_creates_directory_structure(self, sandbox_base: str) -> None:
+        """prepare() creates repo/, workspace/, .claude/ directories."""
+        captured: dict[str, Any] = {}
+        captured_cmd: list[str] = []
+        mock_exec = self._create_mock_exec(captured=captured, captured_cmd=captured_cmd)
 
         mock_handler = MagicMock()
         mock_handler.get_clone_url.return_value = "https://gitea.example.com/testuser/test-repo.git"
@@ -69,12 +106,7 @@ class TestSandboxExecutor:
 
     async def test_prepare_workspace_symlink_points_to_repo(self, sandbox_base: str) -> None:
         """Workspace symlink should point to repo/."""
-
-        async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-            mock = AsyncMock()
-            mock.communicate = AsyncMock(return_value=(b"", b""))
-            mock.returncode = 0
-            return mock
+        mock_exec = self._create_mock_exec()
 
         mock_handler = MagicMock()
         mock_handler.get_clone_url.return_value = "https://gitea.example.com/testuser/test-repo.git"
@@ -105,16 +137,7 @@ class TestSandboxExecutor:
     async def test_prepare_coder_branch(self, sandbox_base: str) -> None:
         """prepare() creates feature/issue-<id> for coder role."""
         captured_checkout: dict[str, Any] = {}
-
-        async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-            # Capture git checkout command
-            if args and len(args) > 2 and args[0] == "git":
-                if args[1] == "-C" and "checkout" in args:
-                    captured_checkout["args"] = args
-            mock = AsyncMock()
-            mock.communicate = AsyncMock(return_value=(b"", b""))
-            mock.returncode = 0
-            return mock
+        mock_exec = self._create_mock_exec(captured_checkout=captured_checkout)
 
         mock_handler = MagicMock()
         mock_handler.get_clone_url.return_value = "https://gitea.example.com/testuser/test-repo.git"
@@ -152,15 +175,7 @@ class TestSandboxExecutor:
     async def test_prepare_devops_branch(self, sandbox_base: str) -> None:
         """prepare() creates devops/issue-<id> for devops role."""
         captured_checkout: dict[str, Any] = {}
-
-        async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-            if args and len(args) > 2 and args[0] == "git":
-                if args[1] == "-C" and "checkout" in args:
-                    captured_checkout["args"] = args
-            mock = AsyncMock()
-            mock.communicate = AsyncMock(return_value=(b"", b""))
-            mock.returncode = 0
-            return mock
+        mock_exec = self._create_mock_exec(captured_checkout=captured_checkout)
 
         mock_handler = MagicMock()
         mock_handler.get_clone_url.return_value = "https://gitea.example.com/testuser/test-repo.git"
@@ -196,19 +211,7 @@ class TestSandboxExecutor:
     async def test_prepare_git_clone_branch_is_develop(self) -> None:
         """prepare() clones with --branch=develop."""
         captured: dict[str, Any] = {}
-
-        async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-            if args and args[0] == "git" and "clone" in args:
-                captured["args"] = args
-                # Simulate git clone creating the repo directory
-                if len(args) >= 6:
-                    repo_path = Path(args[5])
-                    repo_path.mkdir(parents=True, exist_ok=True)
-                    (repo_path / ".git").mkdir(exist_ok=True)
-            mock = AsyncMock()
-            mock.communicate = AsyncMock(return_value=(b"", b""))
-            mock.returncode = 0
-            return mock
+        mock_exec = self._create_mock_exec(captured=captured)
 
         mock_handler = MagicMock()
         mock_handler.get_clone_url.return_value = "https://gitea.example.com/testuser/test-repo.git"
@@ -241,19 +244,7 @@ class TestSandboxExecutor:
     async def test_prepare_clone_command_has_no_token(self) -> None:
         """prepare() should not embed Gitea token in clone URL."""
         captured_cmd: list[str] = []
-
-        async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-            if args and args[0] == "git" and "clone" in args:
-                captured_cmd.extend(args)
-                # Simulate git clone creating the repo directory
-                if len(args) >= 6:
-                    repo_path = Path(args[5])
-                    repo_path.mkdir(parents=True, exist_ok=True)
-                    (repo_path / ".git").mkdir(exist_ok=True)
-            mock = AsyncMock()
-            mock.communicate = AsyncMock(return_value=(b"", b""))
-            mock.returncode = 0
-            return mock
+        mock_exec = self._create_mock_exec(captured_cmd=captured_cmd, captured={})
 
         mock_handler = MagicMock()
         mock_handler.get_clone_url.return_value = "https://gitea.example.com/testuser/test-repo.git"
@@ -291,17 +282,7 @@ class TestSandboxExecutor:
 
     async def test_prepare_claude_config_no_token(self, sandbox_base: str) -> None:
         """prepare() creates .claude config without embedded token."""
-
-        async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-            # Simulate git clone creating the repo directory
-            if "git" in args and "clone" in args and len(args) >= 6:
-                repo_path = Path(args[5])
-                repo_path.mkdir(parents=True, exist_ok=True)
-                (repo_path / ".git").mkdir(exist_ok=True)
-            mock = AsyncMock()
-            mock.communicate = AsyncMock(return_value=(b"", b""))
-            mock.returncode = 0
-            return mock
+        mock_exec = self._create_mock_exec(captured={})
 
         mock_handler = MagicMock()
         mock_handler.get_clone_url.return_value = "https://gitea.example.com/testuser/test-repo.git"
@@ -353,11 +334,7 @@ class TestSandboxExecutor:
             sandbox_dir.mkdir(parents=True, exist_ok=True)
             (tmp_path / "test-sandbox" / ".claude").mkdir(exist_ok=True)
 
-            async def mock_exec(*args: str, **kwargs: Any) -> AsyncMock:
-                mock = AsyncMock()
-                mock.communicate = AsyncMock(return_value=(b"", b""))
-                mock.returncode = 0
-                return mock
+            mock_exec = self._create_mock_exec()
 
             with patch("asyncio.create_subprocess_exec", side_effect=mock_exec) as mock_proc:
                 await executor.run_checks(tmp_path / "test-sandbox")

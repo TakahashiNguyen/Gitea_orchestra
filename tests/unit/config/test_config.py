@@ -56,6 +56,8 @@ class TestConfig:
                 "LOG_FORMAT": "json",
                 "CLAUDE_MODEL": "claude-sonnet-5-5",
                 "SANDBOX_RUNTIME": "runsc",
+                # Override .env values to test code defaults
+                "GITEA_ADMIN_PASSWORD": "gitea_admin_password",
             },
             clear=True,
         ):
@@ -77,7 +79,7 @@ class TestConfig:
             assert settings.PLAYWRIGHT_TIMEOUT == _PLAYWRIGHT_TIMEOUT_DEFAULT
             assert settings.GITEA_HOST == "http://localhost:3000"
             assert settings.GITEA_ADMIN_USER == "gitea_admin"
-            assert settings.GITEA_ADMIN_PASSWORD == "gitea_admin"
+            assert settings.GITEA_ADMIN_PASSWORD == "gitea_admin_password"
 
     def test_settings_runner_token(self) -> None:
         """Test that GITEA_RUNNER_TOKEN works."""
