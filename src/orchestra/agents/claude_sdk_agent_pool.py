@@ -61,6 +61,8 @@ class ClaudeSDKAgentPool:
             Configured ClaudeSDKAgent instance.
         """
         wd = working_dir or self.sandbox_base / "workspace"
+        # Ensure working directory exists
+        wd.mkdir(parents=True, exist_ok=True)
         return ClaudeSDKAgent(
             ClaudeSDKAgent.Config(
                 role=role,

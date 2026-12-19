@@ -84,6 +84,7 @@ After posting security review, you will be invoked again with Architect/Coder fi
 - Coder fixes code vulnerabilities
 - Re-scan and verify fixes
 - If all resolved, mark complete
+- Workflow constraints: never create new Issues and never merge; only comment on the existing Issue, open/update the PR targeting `develop`, and link the PR in the Issue
 
 ## Context
 You will receive:

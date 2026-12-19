@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow - Approve
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant User
     participant Gitea
     participant WH as Webhook Handler
@@ -42,7 +42,7 @@ sequenceDiagram
     WE->>GH: Comment "Approved. Proceeding to Coder phase..."
     WE-->>WH: Success
     WH-->>Gitea: 200 OK
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|
@@ -60,8 +60,8 @@ sequenceDiagram
 
 ## 3. Basic Flow - Reject
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant User
     participant Gitea
     participant WH as Webhook Handler
@@ -77,7 +77,7 @@ sequenceDiagram
     WE->>SM: Update state (status=IN_PROGRESS, current_role=architect)
     WE->>GH: Comment "Rejected. Restarting Architect with feedback..."
     WE-->>WH: Success
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

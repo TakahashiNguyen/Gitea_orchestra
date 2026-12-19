@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow (Happy Path)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant User
     participant Gitea
     participant WH as Webhook Handler
@@ -37,7 +37,7 @@ sequenceDiagram
     SM-->>WH: WorkflowState
     WH-->>Gitea: 200 OK (async background)
     WH->>WH: spawn workflow task (Architect)
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

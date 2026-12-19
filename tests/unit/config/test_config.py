@@ -56,6 +56,8 @@ class TestConfig:
                 "LOG_FORMAT": "json",
                 "CLAUDE_MODEL": "claude-sonnet-5-5",
                 "SANDBOX_RUNTIME": "runsc",
+                # Override .env values to test code defaults
+                "GITEA_ADMIN_PASSWORD": "gitea_admin_password",
             },
             clear=True,
         ):

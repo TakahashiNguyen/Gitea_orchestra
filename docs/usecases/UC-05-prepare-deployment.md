@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow (Happy Path)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant WF as WorkflowExecutor
     participant DEV as DevOps Agent
     participant MCP as MCP Client
@@ -40,7 +40,7 @@ sequenceDiagram
     DEV-->>WF: DevOpsProposal
     WF->>SM: update state (status=AWAITING_APPROVAL)
     WF->>GH: comment "Deployment config ready. Approve: /orchestra devops approve"
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

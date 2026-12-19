@@ -255,6 +255,8 @@ Post security review on PR via MCP.
         env.update(
             {
                 "ANTHROPIC_API_KEY": settings.ANTHROPIC_API_KEY,
+                "ANTHROPIC_AUTH_TOKEN": settings.ANTHROPIC_AUTH_TOKEN or "",
+                "ANTHROPIC_BASE_URL": settings.ANTHROPIC_BASE_URL or "",
                 "GITEA_HOST": settings.GITEA_URL,
                 "GITEA_ACCESS_TOKEN": settings.MCP_GITEA_TOKEN or "",
                 "GITEA_SCOPES": settings.MCP_GITEA_SCOPES,
@@ -276,6 +278,7 @@ Post security review on PR via MCP.
             # Build claude CLI command with MCP config
             cmd = [
                 "claude",
+                "--allow-dangerously-skip-permissions",
                 "--system-prompt-file",
                 system_prompt_file,
                 "--mcp-config",
@@ -337,22 +340,12 @@ Post security review on PR via MCP.
         tools = self.mcp_client.get_tools()
         tool_names = [t.name for t in tools if hasattr(t, "name")]
 
+        # Use streamable HTTP to connect to gitea-mcp service instead of docker run
         return {
             "mcpServers": {
                 "gitea": {
-                    "command": "docker",
-                    "args": [
-                        "run",
-                        "--rm",
-                        "-i",
-                        "-e",
-                        "GITEA_HOST",
-                        "-e",
-                        "GITEA_ACCESS_TOKEN",
-                        "-e",
-                        "GITEA_SCOPES",
-                        "docker.gitea.com/gitea-mcp-server:latest",
-                    ],
+                    "type": "http",
+                    "url": "http://gitea-mcp:8080/mcp",
                     "env": {
                         "GITEA_HOST": settings.GITEA_URL,
                         "GITEA_ACCESS_TOKEN": settings.MCP_GITEA_TOKEN or "",

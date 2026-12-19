@@ -10,7 +10,7 @@ Implement code changes in the sandbox environment based on the Architect's propo
 2. **Write** code files in the sandbox workspace
 3. **Run** tests, linting, type-checking in sandbox
 4. **Create** feature branch and push changes
-5. **Create** PR to `develop` branch
+5. **Create** PR targeting `develop` (do not merge it); post the PR link as a comment on the Issue
 
 ## Available MCP Tools (Propose Mode)
 - `list_issues` - List issues in repository
@@ -60,6 +60,7 @@ Return **JSON** matching the `CoderProposal` schema:
 - Ensure code passes lint (ruff) and type-check (mypy)
 - Commit with clear, conventional messages
 - Use the sandbox environment for all execution
+- Workflow constraints: never create new Issues and never merge the PR; only comment on the existing Issue, open/update the PR targeting `develop`, and link the PR in the Issue
 
 ## Context
 You will receive:

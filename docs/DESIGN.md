@@ -24,48 +24,45 @@ Gitea Orchestra is a multi-agent AI orchestration system that receives Gitea web
 
 ### 2.1 Component Diagram
 
-```mermaid
-flowchart TB
-    subgraph EXT [External]
-        USER[User\nGitea Web UI]
-        GITEA[Gitea Server\nWebhooks + MCP]
-    end
-    
-    subgraph APP [Orchestra Application]
-        WH[Webhook Handler\nFastAPI + HMAC]
-        LOCK[File Lock Manager]
-        STATE[State Manager\n.agent-workflow/]
-        
-        subgraph ROLES [Role Agents]
-            ARCH[Architect\nClaude CLI]
-            CODER[Coder\nClaude CLI + Sandbox]
-            REV[Reviewer\nClaude CLI]
-            DEV[DevOps\nClaude CLI]
-            SEC[Security\nClaude CLI]
-        end
-        
-        SANDBOX[Sandbox Executor\ngVisor/runsc]
-        MCP[Gitea MCP Client\nAnthropic SDK]
-    end
-    
-    USER -->|Slash Command\nComment| GITEA
-    GITEA -->|POST /webhook| WH
-    WH -->|Validate| LOCK
-    LOCK -->|Acquire| STATE
-    STATE -->|Init| ARCH
-    ARCH -->|Handoff| CODER
-    CODER -->|Clone/Build/Test| SANDBOX
-    CODER -->|Handoff| REV
-    REV -->|Direct Interaction| CODER
-    REV -->|Handoff| DEV
-    DEV -->|Handoff| SEC
-    SEC -->|Direct Interaction| ARCH
-    SEC -->|Direct Interaction| CODER
-    SEC -->|Complete| STATE
-    STATE -->|Cleanup| SANDBOX
-    ALL ROLES --> MCP
-    MCP --> GITEA
-```
+```plantuml
+@startuml
+' direction: flowchart TB
+package "External" as EXT {
+rectangle "User Gitea Web UI" as USER
+rectangle "Gitea Server Webhooks + MCP" as GITEA
+}
+package "Orchestra Application" as APP {
+rectangle "Webhook Handler FastAPI + HMAC" as WH
+rectangle "File Lock Manager" as LOCK
+rectangle "State Manager .agent-workflow/" as STATE
+package "Role Agents" as ROLES {
+rectangle "Architect Claude CLI" as ARCH
+rectangle "Coder Claude CLI + Sandbox" as CODER
+rectangle "Reviewer Claude CLI" as REV
+rectangle "DevOps Claude CLI" as DEV
+rectangle "Security Claude CLI" as SEC
+}
+rectangle "Sandbox Executor gVisor/runsc" as SANDBOX
+rectangle "Gitea MCP Client Anthropic SDK" as MCP
+}
+USER --> GITEA : Slash Command Comment
+GITEA --> WH : POST /webhook
+WH --> LOCK : Validate
+LOCK --> STATE : Acquire
+STATE --> ARCH : Init
+ARCH --> CODER : Handoff
+CODER --> SANDBOX : Clone/Build/Test
+CODER --> REV : Handoff
+REV --> CODER : Direct Interaction
+REV --> DEV : Handoff
+DEV --> SEC : Handoff
+SEC --> ARCH : Direct Interaction
+SEC --> CODER : Direct Interaction
+SEC --> STATE : Complete
+STATE --> SANDBOX : Cleanup
+ALL ROLES --> MCP
+MCP --> GITEA
+@enduml```
 
 ### 2.2 Technology Stack
 

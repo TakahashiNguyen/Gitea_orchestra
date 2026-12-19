@@ -52,6 +52,101 @@ class SandboxCleanup:
         else:
             await self._remove_directory(sandbox_dir)
 
+    async def cleanup_repo_issue(
+        self, repo: str, issue_id: int | str, base_path: Path | None = None
+    ) -> None:
+        """Clean up sandbox for a specific repo issue.
+
+        Removes sandbox directories (repo/, workspace/, .claude/) but preserves
+        .agent-workflow/ directory.
+
+        Args:
+            repo: Repository name.
+            issue_id: Issue/PR number.
+            base_path: Root sandbox directory. Defaults to SANDBOX_BASE_PATH.
+        """
+        if base_path is None:
+            base_path = SANDBOX_BASE_PATH
+
+        sandbox_dir = base_path / repo / str(issue_id)
+
+        if not sandbox_dir.exists():
+            return
+
+        # Remove repo, workspace, .claude subdirectories but preserve .agent-workflow/
+        for item_name in ("repo", "workspace", ".claude"):
+            await self._remove_item(sandbox_dir / item_name)
+
+        # If only .agent-workflow exists, remove it along with the parent dir
+        remaining_items = [item for item in sandbox_dir.iterdir() if item.name != ".agent-workflow"]
+        if not remaining_items:
+            await self._remove_agent_workflow_and_parent(sandbox_dir)
+
+    async def cleanup_pr_merged(
+        self,
+        repo: str,
+        issue_id: int | str,
+        head_branch: str | None,
+        base_branch: str | None,
+        base_path: Path | None = None,
+    ) -> bool:
+        """Clean up sandbox when PR is merged, only for develop -> main merges.
+
+        Args:
+            repo: Repository name.
+            issue_id: PR number.
+            head_branch: Source branch of the PR (e.g., "feature/my-feature").
+            base_branch: Target branch of the PR (e.g., "main", "develop").
+            base_path: Root sandbox directory. Defaults to SANDBOX_BASE_PATH.
+
+        Returns:
+            True if cleanup was performed, False if skipped due to branch mismatch.
+        """
+        # Only cleanup on develop -> main merges
+        if base_branch != "main" or head_branch != "develop":
+            logger.info(
+                "Skipping sandbox cleanup - not a develop -> main merge",
+                repo=repo,
+                issue_id=issue_id,
+                head_branch=head_branch,
+                base_branch=base_branch,
+            )
+            return False
+
+        logger.info(
+            "Cleaning up sandbox for develop -> main merge",
+            repo=repo,
+            issue_id=issue_id,
+        )
+        await self.cleanup_repo_issue(repo, issue_id, base_path)
+        return True
+
+    async def _remove_item(self, item_path: Path) -> None:
+        """Remove a sandbox item (file, dir, or symlink)."""
+        if not item_path.exists():
+            return
+        try:
+            if item_path.is_symlink():
+                item_path.unlink()
+            else:
+                shutil.rmtree(item_path)
+            logger.debug("Removed sandbox item", path=str(item_path))
+        except Exception as e:
+            logger.warning("Failed to remove sandbox item", path=str(item_path), error=str(e))
+
+    async def _remove_agent_workflow_and_parent(self, sandbox_dir: Path) -> None:
+        """Remove .agent-workflow (symlink or dir) and then the parent sandbox dir."""
+        agent_workflow_path = sandbox_dir / ".agent-workflow"
+        if agent_workflow_path.exists():
+            await self._remove_item(agent_workflow_path)
+        try:
+            sandbox_dir.rmdir()
+            logger.debug("Removed empty sandbox directory", path=str(sandbox_dir))
+        except Exception as e:
+            logger.warning(
+                "Failed to remove empty sandbox dir", path=str(sandbox_dir), error=str(e)
+            )
+
     async def _remove_directory(self, sandbox_dir: Path) -> None:
         """Remove sandbox directory.
 
@@ -94,6 +189,9 @@ class SandboxCleanup:
 
         for sandbox_dir in base_path.iterdir():
             if not sandbox_dir.is_dir():
+                continue
+            # Skip .agent-workflow directories - they are external state
+            if sandbox_dir.name == ".agent-workflow":
                 continue
             try:
                 mtime = sandbox_dir.stat().st_mtime

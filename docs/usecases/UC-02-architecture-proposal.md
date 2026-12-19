@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow (Happy Path)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant WF as WorkflowExecutor
     participant ARC as Architect Agent
     participant MCP as MCP Client
@@ -42,7 +42,7 @@ sequenceDiagram
     ARC-->>WF: ArchitectProposal
     WF->>SM: update state (status=AWAITING_APPROVAL)
     WF->>GH: comment "Architecture ready. Approve: /orchestra architect approve"
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|
