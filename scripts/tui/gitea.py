@@ -53,15 +53,15 @@ class GiteaBootstrap:
 
         # Playwright is optional at import time so this module stays importable in
         # the unit-test job (no Playwright installed there).
-        from playwright.async_api import async_playwright
+        from playwright.async_api import async_playwright  # noqa: PLC0415
 
         # The _signup_admin_user function uses module-level constants from
         # tests.e2e.gitea_bootstrap, so we need to set them before calling
-        from tests.e2e import gitea_bootstrap
+        from tests.e2e import gitea_bootstrap  # noqa: PLC0415
 
-        gitea_bootstrap.ADMIN_USER = self._admin_user
-        gitea_bootstrap.ADMIN_PASSWORD = self._admin_password
-        gitea_bootstrap.ADMIN_EMAIL = admin_email
+        gitea_bootstrap.ADMIN_USER = self._admin_user  # type: ignore[misc]
+        gitea_bootstrap.ADMIN_PASSWORD = self._admin_password  # type: ignore[misc]
+        gitea_bootstrap.ADMIN_EMAIL = admin_email  # type: ignore[misc]
 
         async with async_playwright() as pw:
             browser = await pw.chromium.launch(headless=True)
@@ -217,8 +217,9 @@ class GiteaBootstrap:
             runner_url: The AI Orchestra runner URL (e.g., http://host.docker.internal:5647/webhook).
             secret: Webhook secret for HMAC verification.
             recreate_on_conflict: Delete and recreate when it already exists.
-            use_internal_network: If True, use internal Docker network address (ai-orchestra-runner:5647)
-                instead of host.docker.internal for container-to-container communication.
+            use_internal_network: If True, use internal Docker network address
+                (ai-orchestra-runner:5647) instead of host.docker.internal
+                for container-to-container communication.
 
         Returns:
             The created webhook data.
@@ -289,7 +290,7 @@ class GiteaBootstrap:
             if resp.status_code >= HTTP_BAD_REQUEST:
                 msg = f"system webhook creation failed ({resp.status_code}): {text}"
                 raise RuntimeError(msg)
-            return resp.json()
+            return resp.json()  # type: ignore[no-any-return]
 
     async def create_repo_webhook(
         self,
@@ -373,4 +374,81 @@ class GiteaBootstrap:
             if resp.status_code >= HTTP_BAD_REQUEST:
                 msg = f"repo webhook creation failed ({resp.status_code}): {text}"
                 raise RuntimeError(msg)
-            return resp.json()
+            return resp.json()  # type: ignore[no-any-return]
+
+    async def create_template_repo(  # noqa: PLR0913
+        self,
+        owner: str,
+        repo: str,
+        *,
+        description: str = "",
+        runner_url: str = "",
+        secret: str = "",
+        private: bool = False,
+        recreate_on_conflict: bool = True,
+    ) -> dict[str, Any]:
+        """Create a template repository with webhook."""
+        auth = (
+            "Basic "
+            + base64.b64encode(f"{self._admin_user}:{self._admin_password}".encode()).decode()
+        )
+
+        # First, check if repo exists
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.get(
+                f"{self._base_url}/api/v1/repos/{owner}/{repo}",
+                headers={"Authorization": auth},
+            )
+
+            if resp.status_code == HTTP_OK:
+                if not recreate_on_conflict:
+                    msg = f"Repository {owner}/{repo} already exists"
+                    raise RuntimeError(msg)
+                print(f"  Repository {owner}/{repo} already exists, deleting and recreating...")
+                resp = await client.delete(
+                    f"{self._base_url}/api/v1/repos/{owner}/{repo}",
+                    headers={"Authorization": auth},
+                )
+                if resp.status_code >= HTTP_BAD_REQUEST:
+                    msg = f"Failed to delete existing repo: {resp.text}"
+                    raise RuntimeError(msg)
+
+            # Create the repository
+            payload = {
+                "name": repo,
+                "description": description,
+                "private": private,
+                "auto_init": True,
+                "default_branch": "main",
+                "template": True,
+            }
+
+            # If owner is not the admin user, it must be an organization
+            if owner != self._admin_user:
+                payload["owner"] = owner
+
+            resp = await client.post(
+                f"{self._base_url}/api/v1/user/repos",
+                headers={"Authorization": auth},
+                json=payload,
+            )
+            text = resp.text
+
+            if resp.status_code >= HTTP_BAD_REQUEST:
+                msg = f"Repository creation failed ({resp.status_code}): {text}"
+                raise RuntimeError(msg)
+
+            repo_data = resp.json()
+            print(f"  Template repository {owner}/{repo} created")
+
+            # Create webhook if runner_url and secret provided
+            if runner_url and secret:
+                try:
+                    await self.create_repo_webhook(
+                        owner, repo, runner_url, secret, recreate_on_conflict
+                    )
+                    print(f"  Webhook registered for {owner}/{repo}")
+                except Exception as e:
+                    print(f"  Warning: Failed to create webhook: {e}")
+
+            return repo_data  # type: ignore[no-any-return]

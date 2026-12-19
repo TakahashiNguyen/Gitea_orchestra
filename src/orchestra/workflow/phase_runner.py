@@ -6,6 +6,7 @@ Handles execution of individual workflow phases.
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 from src.config import settings
@@ -34,8 +35,19 @@ logger = LoggingConfig.get_logger(__name__)
 class PhaseRunner:
     """Runs individual workflow phases."""
 
+    @staticmethod
+    def _extract_json_from_markdown(output: str) -> str:
+        """Extract JSON from markdown code blocks in LLM output."""
+        match = re.search(r"```(?:json)?\s*\n(.*?)\n```", output, re.DOTALL)
+        if match:
+            return match.group(1).strip()
+        match = re.search(r"\{.*\}", output, re.DOTALL)
+        if match:
+            return match.group(0).strip()
+        return output.strip()
+
     def __init__(self, config: _PhaseRunnerConfig) -> None:
-        """Initialize phase runner.
+        """Initialize the phase runner with dependencies.
 
         Args:
             config: _PhaseRunnerConfig containing all dependencies.
@@ -48,10 +60,26 @@ class PhaseRunner:
         self.agent_pool = config.agent_pool
         self.sandbox_manager = config.sandbox_manager
 
+    def _save_state(self, state: WorkflowState) -> None:
+        """Persist the current workflow state."""
+        self.state_manager.update_state(self.issue_id, state)
+
+    def _write_proposal(
+        self,
+        role: AgentRole,
+        proposal: ArchitectProposal
+        | CoderProposal
+        | ReviewerProposal
+        | DevOpsProposal
+        | SecurityProposal,
+    ) -> None:
+        """Write a phase proposal to persistent storage."""
+        self.state_manager._write_proposal(self.issue_id, role, proposal)
+
     async def run_architect(self, state: WorkflowState) -> bool:
         """Run Architect phase: analyze issue and produce architecture proposal."""
         state.start_phase(AgentRole.ARCHITECT)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
 
         context = {
             "issue_id": self.issue_id,
@@ -67,12 +95,11 @@ class PhaseRunner:
         if not result.success:
             state.status = WorkflowStatus.FAILED
             state.error = f"Architect failed: {result.error}"
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             return False
 
-        # Parse and save proposal
         try:
-            proposal_data = json.loads(result.output)
+            proposal_data = json.loads(self._extract_json_from_markdown(result.output))
             proposal = ArchitectProposal.model_validate(proposal_data)
         except Exception as e:
             logger.warning("Failed to parse architect proposal, using raw output", error=str(e))
@@ -84,35 +111,32 @@ class PhaseRunner:
                 diagrams=Diagrams(),
             )
 
-        self.state_manager._write_proposal(self.issue_id, AgentRole.ARCHITECT, proposal)
-        await self._generate_architect_docs(proposal)
+        self._write_proposal(AgentRole.ARCHITECT, proposal)
+        await self._generate_architect_docs(proposal, await self.sandbox_manager._default_branch())
 
-        # Check if human approval required
         if settings.ORCHESTRA_REQUIRE_APPROVAL.get("architect", True):
             state.await_approval(AgentRole.ARCHITECT)
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             logger.info("Architect phase awaiting human approval", issue_id=self.issue_id)
             return True
 
         state.complete_phase(AgentRole.ARCHITECT)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
         return True
 
     async def run_coder(self, state: WorkflowState) -> bool:
-        """Run Coder phase with sandbox."""
+        """Run Coder phase: implement changes in the sandbox and create a PR."""
         logger.info("Starting Coder phase", issue_id=self.issue_id)
 
         state.start_phase(AgentRole.CODER)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
 
-        # Read architect proposal
         arch_proposal_data = self.state_manager.read_proposal(self.issue_id, AgentRole.ARCHITECT)
         if not arch_proposal_data:
             logger.error("No architect proposal found", issue_id=self.issue_id)
             return False
 
-        # Setup sandbox
-        sandbox_path = await self.sandbox_manager.setup()
+        await self.sandbox_manager.setup()
 
         context = {
             "issue_id": self.issue_id,
@@ -121,7 +145,7 @@ class PhaseRunner:
             "phase": "coder",
             "action": "implement",
             "architect_proposal": arch_proposal_data,
-            "sandbox_path": str(sandbox_path),
+            "sandbox_path": str(self.sandbox_manager.repo_path),
         }
 
         agent = self.agent_pool.create_agent(
@@ -134,12 +158,11 @@ class PhaseRunner:
         if not result.success:
             state.status = WorkflowStatus.FAILED
             state.error = f"Coder failed: {result.error}"
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             return False
 
-        # Parse and save proposal
         try:
-            proposal_data = json.loads(result.output)
+            proposal_data = json.loads(self._extract_json_from_markdown(result.output))
             proposal = CoderProposal.model_validate(proposal_data)
         except Exception as e:
             logger.warning("Failed to parse coder proposal", error=str(e))
@@ -149,30 +172,48 @@ class PhaseRunner:
                 test_strategy=TestStrategy(),
             )
 
-        self.state_manager._write_proposal(self.issue_id, AgentRole.CODER, proposal)
+        self._write_proposal(AgentRole.CODER, proposal)
 
-        # Run guardrails (tests, lint, typecheck)
+        # Commit, push, and create PR
+        pr_number: int | None = None
+        base_branch = await self.sandbox_manager._default_branch()
+        if await self.sandbox_manager.commit_and_push(
+            message=f"chore(issue-{self.issue_id}): implement changes from Coder phase"
+        ):
+            pr_number = await self.sandbox_manager.create_pull_request(
+                _issue_id=self.issue_id,
+                title=f"feat: implement issue #{self.issue_id}",
+                body=(
+                    f"Implements issue #{self.issue_id} from Coder phase.\n\n"
+                    f"Feature branch: `feature/issue-{self.issue_id}`\n"
+                    f"Target: `{base_branch}`"
+                ),
+            )
+        if pr_number:
+            state.complete_phase(AgentRole.CODER, pr_number=pr_number)
+        else:
+            state.complete_phase(AgentRole.CODER)
+        self._save_state(state)
+
         guardrail_passed = await self.sandbox_manager.run_guardrails()
-
         if not guardrail_passed:
             logger.warning("Coder guardrails failed", issue_id=self.issue_id)
 
-        # Check if human approval required
         if settings.ORCHESTRA_REQUIRE_APPROVAL.get("coder", True):
             state.await_approval(AgentRole.CODER)
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             return True
 
         state.complete_phase(AgentRole.CODER)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
         return True
 
     async def run_reviewer(self, state: WorkflowState) -> bool:
-        """Run Reviewer phase with direct Coder interaction."""
+        """Run Reviewer phase: review the PR and resolve findings."""
         logger.info("Starting Reviewer phase", issue_id=self.issue_id)
 
         state.start_phase(AgentRole.REVIEWER)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
 
         pr_number = self._get_pr_number(state, AgentRole.CODER)
         if not pr_number:
@@ -194,33 +235,31 @@ class PhaseRunner:
         if not result.success:
             state.status = WorkflowStatus.FAILED
             state.error = f"Reviewer failed: {result.error}"
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             return False
 
-        # Parse and save findings
         try:
-            proposal_data = json.loads(result.output)
+            proposal_data = json.loads(self._extract_json_from_markdown(result.output))
             proposal = ReviewerProposal.model_validate(proposal_data)
         except Exception as e:
             logger.warning("Failed to parse reviewer proposal", error=str(e))
             proposal = ReviewerProposal(findings=[], summary=result.output)
 
-        self.state_manager._write_proposal(self.issue_id, AgentRole.REVIEWER, proposal)
+        self._write_proposal(AgentRole.REVIEWER, proposal)
 
-        # Direct interaction with Coder if findings exist
         if proposal.findings:
-            await self._reviewer_coder_interaction(state, proposal, pr_number)
+            await self._reviewer_coder_interaction(proposal, pr_number)
 
         state.complete_phase(AgentRole.REVIEWER)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
         return True
 
     async def run_devops(self, state: WorkflowState) -> bool:
-        """Run DevOps phase."""
+        """Run DevOps phase: analyze deployment requirements."""
         logger.info("Starting DevOps phase", issue_id=self.issue_id)
 
         state.start_phase(AgentRole.DEVOPS)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
 
         context = {
             "issue_id": self.issue_id,
@@ -236,33 +275,33 @@ class PhaseRunner:
         if not result.success:
             state.status = WorkflowStatus.FAILED
             state.error = f"DevOps failed: {result.error}"
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             return False
 
         try:
-            proposal_data = json.loads(result.output)
+            proposal_data = json.loads(self._extract_json_from_markdown(result.output))
             proposal = DevOpsProposal.model_validate(proposal_data)
         except Exception as e:
             logger.warning("Failed to parse devops proposal", error=str(e))
             proposal = DevOpsProposal()
 
-        self.state_manager._write_proposal(self.issue_id, AgentRole.DEVOPS, proposal)
+        self._write_proposal(AgentRole.DEVOPS, proposal)
 
         if settings.ORCHESTRA_REQUIRE_APPROVAL.get("devops", True):
             state.await_approval(AgentRole.DEVOPS)
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             return True
 
         state.complete_phase(AgentRole.DEVOPS)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
         return True
 
     async def run_security(self, state: WorkflowState) -> bool:
-        """Run Security phase with direct Architect/Coder interaction."""
+        """Run Security phase: audit code and dependencies."""
         logger.info("Starting Security phase", issue_id=self.issue_id)
 
         state.start_phase(AgentRole.SECURITY)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
 
         pr_number = self._get_pr_number(state, AgentRole.CODER)
 
@@ -281,131 +320,106 @@ class PhaseRunner:
         if not result.success:
             state.status = WorkflowStatus.FAILED
             state.error = f"Security failed: {result.error}"
-            self.state_manager.update_state(self.issue_id, state)
+            self._save_state(state)
             return False
 
         try:
-            proposal_data = json.loads(result.output)
+            proposal_data = json.loads(self._extract_json_from_markdown(result.output))
             proposal = SecurityProposal.model_validate(proposal_data)
         except Exception as e:
             logger.warning("Failed to parse security proposal", error=str(e))
             proposal = SecurityProposal()
 
-        self.state_manager._write_proposal(self.issue_id, AgentRole.SECURITY, proposal)
+        self._write_proposal(AgentRole.SECURITY, proposal)
 
         if proposal.vulnerabilities or proposal.threat_model:
-            await self._security_arch_coder_interaction(state, proposal, pr_number)
+            await self._security_arch_coder_interaction(proposal, pr_number)
 
         state.complete_phase(AgentRole.SECURITY)
-        self.state_manager.update_state(self.issue_id, state)
+        self._save_state(state)
         return True
 
-    async def _generate_architect_docs(self, proposal: ArchitectProposal) -> None:
-        """Generate architecture docs via MCP."""
+    async def _generate_architect_docs(self, proposal: ArchitectProposal, _branch: str) -> None:
         async with self.mcp_client.connect():
-            overview_content = f"""# Architecture Overview
-
-{proposal.overview}
-
-## Components
-
-"""
-            for comp in proposal.components:
-                overview_content += f"""### {comp.name}
-
-{comp.description}
-
-**Responsibilities:**
-"""
-                for resp in comp.responsibilities:
-                    overview_content += f"- {resp}\n"
-                if comp.interfaces:
-                    overview_content += "\n**Interfaces:**\n"
-                    for iface in comp.interfaces:
-                        overview_content += f"- {iface}\n"
-                overview_content += "\n"
-
-            overview_content += "## Technology Stack\n\n"
-            tech = proposal.tech_stack
-            if tech.languages:
-                overview_content += f"**Languages:** {', '.join(tech.languages)}\n"
-            if tech.frameworks:
-                overview_content += f"**Frameworks:** {', '.join(tech.frameworks)}\n"
-            if tech.databases:
-                overview_content += f"**Databases:** {', '.join(tech.databases)}\n"
-            if tech.infrastructure:
-                overview_content += f"**Infrastructure:** {', '.join(tech.infrastructure)}\n"
-            if tech.tools:
-                overview_content += f"**Tools:** {', '.join(tech.tools)}\n"
-
             await self.mcp_client.create_or_update_file(
                 CreateOrUpdateFileParams(
                     owner=self.owner,
                     repo=self.repo,
                     path="docs/architecture/overview.md",
-                    content=overview_content,
+                    content=self._architect_overview(proposal),
                     message=f"docs(arch): Add architecture overview for issue #{self.issue_id}",
-                    branch_name="develop",
+                    branch_name=_branch,
                 )
             )
-
             for i, adr in enumerate(proposal.decisions):
-                adr_content = f"""# ADR {i + 1}: {adr.title}
-
-**Context:** {adr.context}
-
-**Decision:** {adr.decision}
-
-**Consequences:** {adr.consequences}
-
-**Date:** {adr.created_at.isoformat()}
-"""
                 await self.mcp_client.create_or_update_file(
                     CreateOrUpdateFileParams(
                         owner=self.owner,
                         repo=self.repo,
                         path=f"docs/architecture/adr/{adr.title.lower().replace(' ', '-')}.md",
-                        content=adr_content,
+                        content=(
+                            f"# ADR {i + 1}: {adr.title}\n\n"
+                            f"**Context:** {adr.context}\n\n"
+                            f"**Decision:** {adr.decision}\n\n"
+                            f"**Consequences:** {adr.consequences}\n\n"
+                            f"**Date:** {adr.created_at.isoformat()}\n"
+                        ),
                         message=f"docs(arch): Add ADR {i + 1} for issue #{self.issue_id}",
-                        branch_name="develop",
+                        branch_name=_branch,
                     )
                 )
-
-            usecase_content = f"""# Use Case Specification
-
-## Issue #{self.issue_id}
-
-### Activity Diagram
-
-```mermaid
-{proposal.diagrams.activity}
-```
-
-### Sequence Diagram
-
-```mermaid
-{proposal.diagrams.sequence}
-```
-
-### Components
-
-"""
-            for comp in proposal.components:
-                usecase_content += f"#### {comp.name}\n\n{comp.description}\n\n"
-
             await self.mcp_client.create_or_update_file(
                 CreateOrUpdateFileParams(
                     owner=self.owner,
                     repo=self.repo,
                     path="docs/usecase/use-case.md",
-                    content=usecase_content,
+                    content=self._usecase_spec(self.issue_id, proposal),
                     message=f"docs(usecase): Add use case spec for issue #{self.issue_id}",
-                    branch_name="develop",
+                    branch_name=_branch,
                 )
             )
 
+    @staticmethod
+    def _architect_overview(proposal: ArchitectProposal) -> str:
+        lines = [f"# Architecture Overview\n\n{proposal.overview}\n\n## Components\n"]
+        for comp in proposal.components:
+            lines.append(f"### {comp.name}\n{comp.description}\n**Responsibilities:**\n")
+            for resp in comp.responsibilities:
+                lines.append(f"- {resp}")
+            if comp.interfaces:
+                lines.append("\n**Interfaces:**")
+                for iface in comp.interfaces:
+                    lines.append(f"- {iface}")
+            lines.append("")
+        tech = proposal.tech_stack
+        lines.append("\n## Technology Stack\n")
+        if tech.languages:
+            lines.append(f"**Languages:** {', '.join(tech.languages)}")
+        if tech.frameworks:
+            lines.append(f"**Frameworks:** {', '.join(tech.frameworks)}")
+        if tech.databases:
+            lines.append(f"**Databases:** {', '.join(tech.databases)}")
+        if tech.infrastructure:
+            lines.append(f"**Infrastructure:** {', '.join(tech.infrastructure)}")
+        if tech.tools:
+            lines.append(f"**Tools:** {', '.join(tech.tools)}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _usecase_spec(issue_id: int, proposal: ArchitectProposal) -> str:
+        lines = [
+            f"# Use Case Specification\n\n## Issue #{issue_id}",
+            "\n### Activity Diagram\n\n```mermaid\n",
+            proposal.diagrams.activity,
+            "\n```\n\n### Sequence Diagram\n\n```mermaid\n",
+            proposal.diagrams.sequence,
+            "\n```\n\n### Components\n",
+        ]
+        for comp in proposal.components:
+            lines.append(f"\n#### {comp.name}\n\n{comp.description}\n")
+        return "".join(lines)
+
     def _get_pr_number(self, state: WorkflowState, role: AgentRole) -> int | None:
-        """Get PR number from phase history."""
         for phase in reversed(state.phase_history):
             if phase.role == role and phase.pr_number:
                 return phase.pr_number
@@ -413,19 +427,16 @@ class PhaseRunner:
 
     async def _reviewer_coder_interaction(
         self,
-        _state: WorkflowState,
         proposal: ReviewerProposal,
         pr_number: int,
     ) -> None:
-        """Direct interaction between Reviewer and Coder to resolve findings."""
         logger.info(
             "Starting Reviewer-Coder interaction",
             issue_id=self.issue_id,
             findings=len(proposal.findings),
         )
 
-        max_iterations = 3
-        for iteration in range(max_iterations):
+        for iteration in range(3):
             context = {
                 "issue_id": self.issue_id,
                 "owner": self.owner,
@@ -435,14 +446,12 @@ class PhaseRunner:
                 "pr_number": pr_number,
                 "review_findings": [f.model_dump() for f in proposal.findings],
             }
-
             agent = self.agent_pool.create_agent(
                 AgentRole.CODER,
                 mode="apply",
                 working_dir=self.sandbox_manager.repo_path,
             )
             result = await agent.run(context)
-
             if not result.success:
                 logger.warning("Coder fix failed", iteration=iteration)
                 break
@@ -457,7 +466,6 @@ class PhaseRunner:
             }
             agent = self.agent_pool.create_agent(AgentRole.REVIEWER, mode="propose")
             result = await agent.run(context)
-
             if result.success:
                 try:
                     new_proposal = ReviewerProposal.model_validate(json.loads(result.output))
@@ -467,7 +475,7 @@ class PhaseRunner:
                     proposal = new_proposal
                 except Exception as e:
                     logger.exception(
-                        "Error in reviewer-coder interaction, continuing with current proposal",
+                        "Error in reviewer-coder interaction",
                         error=str(e),
                         issue_id=self.issue_id,
                     )
@@ -476,9 +484,7 @@ class PhaseRunner:
 
     async def _security_arch_coder_interaction(
         self,
-        _state: WorkflowState,
         _proposal: SecurityProposal,
         _pr_number: int | None,
     ) -> None:
-        """Direct interaction between Security and Architect/Coder."""
         logger.info("Starting Security-Arch/Coder interaction", issue_id=self.issue_id)

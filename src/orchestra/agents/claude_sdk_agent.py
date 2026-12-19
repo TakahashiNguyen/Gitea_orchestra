@@ -283,24 +283,25 @@ Post security review on PR via MCP.
                 system_prompt_file,
                 "--mcp-config",
                 mcp_config_file,
-                "--print",  # Non-interactive mode
-                task_prompt,
+                # Using stdin instead of --print to avoid hanging
             ]
 
             logger.info(
                 "Running agent", role=self.role.value, issue_id=self.issue_id, cmd=" ".join(cmd[:4])
             )
 
-            # Run claude CLI
+            # Run claude CLI with prompt via stdin
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=str(self.working_dir),
                 env=env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                stdin=asyncio.subprocess.PIPE,
             )
 
-            stdout, stderr = await process.communicate()
+            # Send task prompt via stdin
+            stdout, stderr = await process.communicate(input=task_prompt.encode("utf-8"))
 
             if process.returncode != 0:
                 error_msg = stderr.decode("utf-8") if stderr else "Unknown error"

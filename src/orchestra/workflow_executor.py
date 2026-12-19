@@ -93,32 +93,54 @@ class WorkflowExecutor:
             return await self._resume_workflow(state)
 
     async def _run_full_workflow(self, state: WorkflowState) -> bool:
-        """Run the complete workflow from Architect to Security."""
+        """Run the complete workflow from Architect to Security.
+
+        Stops at each human approval gate and resumes on the next
+        `/orchestra <role> approve` command.
+        """
         success = True
         try:
-            # Phase 1: Architect
-            if not await self._phase_runner.run_architect(state):
-                success = False
-
-            # Phase 2: Coder
-            if success and not await self._phase_runner.run_coder(state):
-                success = False
-
-            # Phase 3: Reviewer (with direct Coder interaction)
-            if success and not await self._phase_runner.run_reviewer(state):
-                success = False
-
-            # Phase 4: DevOps
-            if success and not await self._phase_runner.run_devops(state):
-                success = False
-
-            # Phase 5: Security (with direct Arch/Coder interaction)
-            if success and not await self._phase_runner.run_security(state):
-                success = False
-
-            # Complete
+            role_order = [
+                AgentRole.ARCHITECT,
+                AgentRole.CODER,
+                AgentRole.REVIEWER,
+                AgentRole.DEVOPS,
+                AgentRole.SECURITY,
+            ]
+            phase_runners = {
+                AgentRole.ARCHITECT: self._phase_runner.run_architect,
+                AgentRole.CODER: self._phase_runner.run_coder,
+                AgentRole.REVIEWER: self._phase_runner.run_reviewer,
+                AgentRole.DEVOPS: self._phase_runner.run_devops,
+                AgentRole.SECURITY: self._phase_runner.run_security,
+            }
+            for role in role_order:
+                # Refresh state to catch a human approval gate set by the previous phase
+                refreshed = self.state_manager.get_state(self.issue_id)
+                if refreshed is None:
+                    logger.error("Workflow state lost", issue_id=self.issue_id)
+                    return False
+                current_state = refreshed
+                awaiting = (
+                    isinstance(current_state.status, str)
+                    and current_state.status == WorkflowStatus.AWAITING_APPROVAL.value
+                )
+                if awaiting:
+                    logger.info(
+                        "Workflow awaiting approval, waiting for human decision",
+                        issue_id=self.issue_id,
+                        role=current_state.current_role.value
+                        if current_state.current_role
+                        else None,
+                    )
+                    return True
+                if not await phase_runners[role](current_state):
+                    success = False
+                    break
             if success:
-                await self._complete_workflow(state)
+                final_state = self.state_manager.get_state(self.issue_id)
+                if final_state is not None:
+                    await self._complete_workflow(final_state)
 
         except Exception as e:
             logger.exception("Workflow execution failed", issue_id=self.issue_id, error=str(e))

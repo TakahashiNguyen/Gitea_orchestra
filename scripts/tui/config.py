@@ -41,6 +41,9 @@ class TuiConfig:
     do_restart: bool
     auto_yes: bool
     allow_reset: bool
+    template_repo_name: str | None
+    template_repo_desc: str | None
+    template_repo_owner: str | None
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -93,6 +96,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="restart",
         action="store_false",
         help="Leave docker compose untouched (services are assumed to be running)",
+    )
+    parser.add_argument(
+        "--template-repo-name", default=None, help="Template repository name (e.g., web-calendar)"
+    )
+    parser.add_argument(
+        "--template-repo-desc", default=None, help="Template repository description"
+    )
+    parser.add_argument(
+        "--template-repo-owner", default=None, help="Template repository owner (org/user)"
     )
     return parser.parse_args(argv)
 
@@ -151,7 +163,7 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
     # Use internal Docker network address for webhook (container-to-container)
     # The webhook is called from Gitea container to runner container
     # Internal runner port is hardcoded to 5678
-    runner_url = f"http://ai-orchestra-runner:5678"
+    runner_url = "http://ai-orchestra-runner:5678"
 
     # Webhook secret
     webhook_secret = (
@@ -261,4 +273,7 @@ def collect_config(args: argparse.Namespace) -> TuiConfig:
         do_restart=args.restart,
         auto_yes=args.yes,
         allow_reset=args.reset,
+        template_repo_name=args.template_repo_name,
+        template_repo_desc=args.template_repo_desc,
+        template_repo_owner=args.template_repo_owner,
     )
