@@ -2,58 +2,51 @@
 
 ## Docker Compose Topology
 
-```mermaid
-flowchart TB
-    subgraph HOST [Host Machine]
-        FS[(Host FS\n.agent-workflow/)]
-        DOCKER_SOCK[/var/run/docker.sock]
-    end
-
-    subgraph COMPOSE [Docker Compose Network: orchestra-network]
-        subgraph GITEA_SVC [gitea:3000]
-            GIT_APP[Gitea 28.4]
-            GIT_DB[(SQLite\n/data/gitea/gitea.db)]
-        end
-
-        subgraph REDIS_SVC [redis:6379]
-            REDIS_APP[Redis 7-alpine]
-            REDIS_DB[(Redis DB 0)]
-        end
-
-        subgraph RUNNER_SVC [ai-orchestra-runner:5678]
-            RUNNER_APP[FastAPI App]
-            SANDBOX_EXEC[SandboxExecutor]
-            
-            subgraph SANDBOXES [gVisor Sandboxes (ephemeral)]
-                SAND1[/tmp/orchestra-sandbox/issue-1/]
-                SAND2[/tmp/orchestra-sandbox/issue-2/]
-                SANDN[...]
-            end
-        end
-    end
-
-    %% Connections
-    GIT_APP --> GIT_DB
-    REDIS_APP --> REDIS_DB
-    
-    RUNNER_APP -->|MCP HTTP| GITEA_SVC
-    RUNNER_APP -->|Locks/Queue| REDIS_SVC
-    RUNNER_APP -->|State I/O| FS
-    RUNNER_APP -->|Docker API| DOCKER_SOCK
-    RUNNER_APP -.->|runsc| SANDBOXES
-    SANDBOXES -.->|git push| GITEA_SVC
-    SANDBOXES -.->|state symlink| FS
-
-    classDef svc fill:#e3f2fd,stroke:#1565c0;
-    classDef db fill:#e8f5e9,stroke:#2e7d32;
-    classDef host fill:#e8eaf6,stroke:#3f51b5;
-    classDef sandbox fill:#fff3e0,stroke:#ef6c00;
-
-    class GIT_APP,REDIS_APP,RUNNER_APP svc;
-    class GIT_DB,REDIS_DB db;
-    class FS,DOCKER_SOCK host;
-    class SANDBOXES sandbox;
-```
+```plantuml
+@startuml
+' direction: flowchart TB
+package "Host Machine" as HOST {
+database "Host FS .agent-workflow/" as FS
+rectangle "/var/run/docker.sock" as DOCKER_SOCK
+}
+package "Docker Compose Network: orchestra-network" as COMPOSE {
+package "gitea:3000" as GITEA_SVC {
+rectangle "Gitea 28.4" as GIT_APP
+database "SQLite /data/gitea/gitea.db" as GIT_DB
+}
+package "redis:6379" as REDIS_SVC {
+rectangle "Redis 7-alpine" as REDIS_APP
+database "Redis DB 0" as REDIS_DB
+}
+package "ai-orchestra-runner:5678" as RUNNER_SVC {
+rectangle "FastAPI App" as RUNNER_APP
+rectangle "SandboxExecutor" as SANDBOX_EXEC
+package "gVisor Sandboxes (ephemeral)" as SANDBOXES {
+rectangle "/tmp/orchestra-sandbox/issue-1/" as SAND1
+rectangle "/tmp/orchestra-sandbox/issue-2/" as SAND2
+rectangle "..." as SANDN
+}
+}
+}
+' Connections
+GIT_APP --> GIT_DB
+REDIS_APP --> REDIS_DB
+RUNNER_APP --> GITEA_SVC : MCP HTTP
+RUNNER_APP --> REDIS_SVC : Locks/Queue
+RUNNER_APP --> FS : State I/O
+RUNNER_APP --> DOCKER_SOCK : Docker API
+RUNNER_APP ..> SANDBOXES : runsc
+SANDBOXES ..> GITEA_SVC : git push
+SANDBOXES ..> FS : state symlink
+' style stripped: classDef svc fill:#e3f2fd,stroke:#1565c0;
+' style stripped: classDef db fill:#e8f5e9,stroke:#2e7d32;
+' style stripped: classDef host fill:#e8eaf6,stroke:#3f51b5;
+' style stripped: classDef sandbox fill:#fff3e0,stroke:#ef6c00;
+' style stripped: class GIT_APP,REDIS_APP,RUNNER_APP svc;
+' style stripped: class GIT_DB,REDIS_DB db;
+' style stripped: class FS,DOCKER_SOCK host;
+' style stripped: class SANDBOXES sandbox;
+@enduml```
 
 ---
 
@@ -86,40 +79,35 @@ flowchart TB
 
 ## Sandbox Architecture
 
-```mermaid
-flowchart TB
-    subgraph RUNNER_CONTAINER [ai-orchestra-runner]
-        SANDBOX_EXEC[SandboxExecutor]
-        
-        subgraph ISSUE_1 [Issue 1 Workspace]
-            REPO1[repo/\nshallow clone develop]
-            WS1[workspace/ -> repo/]
-            STATE_SYMLINK1[.agent-workflow/ -> host FS]
-            CLAUDE1[.claude/\nminimal config]
-        end
-        
-        subgraph ISSUE_N [Issue N Workspace]
-            REPON[repo/]
-            WSN[workspace/]
-            STATE_SYMLINKN[.agent-workflow/]
-            CLAUDEN[.claude/]
-        end
-    end
-
-    HOST_FS[(Host FS\n.agent-workflow/)] <--symlink--> STATE_SYMLINK1
-    HOST_FS <--symlink--> STATE_SYMLINKN
-
-    SANDBOX_EXEC -->|runsc run| ISSUE_1
-    SANDBOX_EXEC -->|runsc run| ISSUE_N
-
-    classDef exec fill:#e3f2fd,stroke:#1565c0;
-    classDef ws fill:#fff3e0,stroke:#ef6c00;
-    classDef host fill:#e8eaf6,stroke:#3f51b5;
-
-    class SANDBOX_EXEC exec;
-    class REPO1,WS1,STATE_SYMLINK1,CLAUDE1,REPON,WSN,STATE_SYMLINKN,CLAUDEN ws;
-    class HOST_FS host;
-```
+```plantuml
+@startuml
+' direction: flowchart TB
+package "ai-orchestra-runner" as RUNNER_CONTAINER {
+rectangle "SandboxExecutor" as SANDBOX_EXEC
+package "Issue 1 Workspace" as ISSUE_1 {
+rectangle "repo/ shallow clone develop" as REPO1
+WS1[workspace/ --> repo/]
+STATE_SYMLINK1[.agent-workflow/ --> host FS]
+rectangle ".claude/ minimal config" as CLAUDE1
+}
+package "Issue N Workspace" as ISSUE_N {
+rectangle "repo/" as REPON
+rectangle "workspace/" as WSN
+rectangle ".agent-workflow/" as STATE_SYMLINKN
+rectangle ".claude/" as CLAUDEN
+}
+}
+HOST_FS[(Host FS\n.agent-workflow/)] <--symlink --> STATE_SYMLINK1
+HOST_FS <--symlink --> STATE_SYMLINKN
+SANDBOX_EXEC --> ISSUE_1 : runsc run
+SANDBOX_EXEC --> ISSUE_N : runsc run
+' style stripped: classDef exec fill:#e3f2fd,stroke:#1565c0;
+' style stripped: classDef ws fill:#fff3e0,stroke:#ef6c00;
+' style stripped: classDef host fill:#e8eaf6,stroke:#3f51b5;
+' style stripped: class SANDBOX_EXEC exec;
+' style stripped: class REPO1,WS1,STATE_SYMLINK1,CLAUDE1,REPON,WSN,STATE_SYMLINKN,CLAUDEN ws;
+' style stripped: class HOST_FS host;
+@enduml```
 
 ### Sandbox Filesystem Layout
 

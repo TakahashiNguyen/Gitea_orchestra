@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow (Happy Path)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant User
     participant Gitea
     participant WH as Webhook Handler
@@ -40,7 +40,7 @@ sequenceDiagram
     WH->>SM: archive_state(issue_id)
     SM->>FS: mv .agent-workflow/<issue_id>/ -> .agent-workflow/archive/<issue_id>/
     WH->>Gitea: Comment "Release complete. Workflow archived."
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

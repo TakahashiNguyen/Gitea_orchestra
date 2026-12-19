@@ -2,9 +2,9 @@
 
 ## Class Diagram (Workflow Core)
 
-```mermaid
-classDiagram
-    %% Core workflow state
+```plantuml
+@startuml
+' Core workflow state
     class WorkflowState {
         +int issue_id
         +int pr_number?
@@ -46,7 +46,7 @@ classDiagram
         AWAITING_APPROVAL
     }
 
-    %% Proposals (immutable per phase)
+' Proposals (immutable per phase)
     class ArchitectProposal {
         +str overview
         +list[ADR] decisions
@@ -78,7 +78,7 @@ classDiagram
         +list[str] recommendations
     }
 
-    %% Supporting types
+' Supporting types
     class ADR {
         +str title
         +str context
@@ -139,7 +139,7 @@ classDiagram
         +list[Mitigation] mitigations
     }
 
-    %% State manager
+' State manager
     class StateManager {
         +Path base_path
         +get_state(issue_id) WorkflowState?
@@ -149,7 +149,7 @@ classDiagram
         +_append_history(issue_id, event) void
     }
 
-    %% Workflow executor
+' Workflow executor
     class WorkflowExecutor {
         +int issue_id
         +str owner
@@ -167,7 +167,7 @@ classDiagram
         +_security_arch_coder_interaction(state, proposal, pr) void
     }
 
-    %% Agent pool + agents
+' Agent pool + agents
     class ClaudeSDKAgentPool {
         +int issue_id
         +GiteaMCPClient mcp_client
@@ -188,7 +188,7 @@ classDiagram
         +run(context) ExecutionResult
     }
 
-    %% MCP client
+' MCP client
     class GiteaMCPClient {
         +connect() AsyncContextManager
         +create_or_update_file(params) FileResponse
@@ -198,7 +198,7 @@ classDiagram
         +list_pull_requests(owner, repo) list
     }
 
-    %% Relationships
+' Relationships
     WorkflowState "1" *-- "0..*" PhaseRecord
     WorkflowState "1" --> "1" AgentRole
     WorkflowState "1" --> "1" WorkflowStatus
@@ -219,14 +219,14 @@ classDiagram
     ClaudeSDKAgentPool "1" --> "1..*" ClaudeSDKAgent : creates
     ClaudeSDKAgent ..|> Agent
     GiteaMCPClient ..> WorkflowExecutor : used by
-```
+@enduml```
 
 ---
 
 ## Feedback-Loop Sequence Diagram (Reviewer ↔ Coder)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     autonumber
     participant WF as WorkflowExecutor
     participant REV as Reviewer Agent
@@ -253,7 +253,7 @@ sequenceDiagram
     else no blocking findings
         WF->>WF: advance to DevOps
     end
-```
+@enduml```
 
 **Loop budget**: `MAX_FEEDBACK_LOOPS = 3` (see `state-diagram.md`).
 
@@ -261,8 +261,8 @@ sequenceDiagram
 
 ## Feedback-Loop Sequence Diagram (Security → Architect/Coder/DevOps)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     autonumber
     participant WF as WorkflowExecutor
     participant SEC as Security Agent
@@ -303,7 +303,7 @@ sequenceDiagram
     else clean
         WF->>WF: complete workflow
     end
-```
+@enduml```
 
 **Loop budget**: `MAX_FEEDBACK_LOOPS = 3` per target role.
 
@@ -311,8 +311,8 @@ sequenceDiagram
 
 ## Human-Approval Sequence (Architect / Coder / DevOps)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     autonumber
     participant USR as User (Gitea Web UI)
     participant WF as WorkflowExecutor
@@ -332,6 +332,6 @@ sequenceDiagram
     WF->>WF: execute(trigger_role=architect, action=approve)
     WF->>WF: resume workflow
     WF->>PR: comment "Approved, proceeding..."
-```
+@enduml```
 
 **No approval needed**: Reviewer, Security (autonomous roles).

@@ -2,112 +2,100 @@
 
 ## Activity Diagram - Overall Workflow
 
-```mermaid
-flowchart TD
-    START([Webhook Received]) --> IDEMPOTENT{Idempotency\nCheck}
-    IDEMPOTENT -->|Duplicate| SKIP[Log & Skip]
-    IDEMPOTENT -->|New| LOCK{Acquire\nFile Lock}
-    LOCK -->|Fail| RETRY[Exponential Backoff]
-    RETRY --> LOCK
-    LOCK -->|Success| INIT[Init .agent-workflow/\n<issue_id>/]
-    
-    INIT --> ARCH[Architect Phase]
-    
-    subgraph ARCH_P [Architect Phase]
-        ARCH_READ[Read Issue &\nRepo Context] --> ARCH_ANALYZE[Analyze\nRequirements]
-        ARCH_ANALYZE --> ARCH_PROPOSE[Generate\nProposal]
-        ARCH_PROPOSE --> ARCH_DOCS[Write Docs:\narchitecture/, usecase/]
-        ARCH_DOCS --> ARCH_DIAG[Generate Activity &\nSequence Diagrams]
-        ARCH_DIAG --> ARCH_PR[Create Design PR\n(optional)]
-        ARCH_PR --> ARCH_GUARD{Guardrail:\nStructure & Tech}
-        ARCH_GUARD -->|Fail| ARCH_PROPOSE
-        ARCH_GUARD -->|Pass| ARCH_HUMAN{Human Approval\nRequired?}
-        ARCH_HUMAN -->|Yes| ARCH_WAIT[Wait for Approval]
-        ARCH_WAIT -->|Approve| ARCH_DONE
-        ARCH_WAIT -->|Reject| ARCH_PROPOSE
-        ARCH_HUMAN -->|No| ARCH_DONE
-    end
-    
-    ARCH_DONE --> CODER[Coder Phase]
-    
-    subgraph CODER_P [Coder Phase]
-        CODER_READ[Read Architect\nProposal] --> CODER_PLAN[Create\nImplementation Plan]
-        CODER_PLAN --> CODER_CLONE[Clone Repo to\nSandbox Workspace]
-        CODER_CLONE --> CODER_BRANCH[Create Branch\nfeature/issue-<id>]
-        CODER_BRANCH --> CODER_WRITE[Generate Code via\nClaude CLI in Sandbox]
-        CODER_WRITE --> CODER_TEST[Run Tests, Lint,\nType-check in Sandbox]
-        CODER_TEST --> CODER_PR[Create PR to\ndevelop]
-        CODER_PR --> CODER_GUARD{Guardrail:\nCompile, Test, Lint}
-        CODER_GUARD -->|Fail| CODER_PLAN
-        CODER_GUARD -->|Pass| CODER_HUMAN{Human Approval\nRequired?}
-        CODER_HUMAN -->|Yes| CODER_WAIT[Wait for Approval]
-        CODER_WAIT -->|Approve| CODER_DONE
-        CODER_WAIT -->|Reject| CODER_PLAN
-        CODER_HUMAN -->|No| CODER_DONE
-    end
-    
-    CODER_DONE --> REVIEWER[Reviewer Phase]
-    
-    subgraph REVIEWER_P [Reviewer Phase - No Human Gate]
-        REV_FETCH[Fetch PR Diff] --> REV_RUN[Run Code Review]
-        REV_RUN --> REV_WRITE[Write Findings to\n.agent-workflow/]
-        REV_WRITE --> REV_POST[Post Review on PR]
-        REV_POST --> REV_INTERACT[Direct Interaction\nwith Coder]
-        REV_INTERACT --> REV_CHECK{Findings\nFixed?}
-        REV_CHECK -->|No| REV_RUN
-        REV_CHECK -->|Yes| REV_DONE
-    end
-    
-    REV_DONE --> DEVOPS[DevOps Phase]
-    
-    subgraph DEVOPS_P [DevOps Phase]
-        DEV_ANALYZE[Analyze Deployment\nNeeds] --> DEV_CI[Generate/Update\nCI Pipeline]
-        DEV_CI --> DEV_K8S[Generate K8s\nManifests]
-        DEV_K8S --> DEV_CONFIG[Update Deploy\nConfig]
-        DEV_CONFIG --> DEV_GUARD{Guardrail:\nConfig Valid?}
-        DEV_GUARD -->|Fail| DEV_ANALYZE
-        DEV_GUARD -->|Pass| DEV_HUMAN{Human Approval\nRequired?}
-        DEV_HUMAN -->|Yes| DEV_WAIT[Wait for Approval]
-        DEV_WAIT -->|Approve| DEV_DONE
-        DEV_WAIT -->|Reject| DEV_ANALYZE
-        DEV_HUMAN -->|No| DEV_DONE
-    end
-    
-    DEV_DONE --> SEC[Security Phase]
-    
-    subgraph SEC_P [Security Phase - No Human Gate]
-        SEC_SCAN[Scan Code &\nSecrets] --> SEC_DEPS[Scan Dependencies]
-        SEC_DEPS --> SEC_THREAT[Threat Modeling]
-        SEC_THREAT --> SEC_WRITE[Write Findings to\n.agent-workflow/]
-        SEC_WRITE --> SEC_POST[Post Security Review]
-        SEC_POST --> SEC_INTERACT[Direct Interaction\nwith Arch/Coder]
-        SEC_INTERACT --> SEC_CHECK{Findings\nFixed?}
-        SEC_CHECK -->|No| SEC_SCAN
-        SEC_CHECK -->|Yes| SEC_DONE
-    end
-    
-    SEC_DONE --> READY[Ready to Merge]
-    READY --> USER_MERGE[User Creates PR\ndevelop → main]
-    USER_MERGE --> CLEANUP_SAND[Cleanup Sandbox\nWorkspace]
-    CLEANUP_SAND --> CLEANUP_LOCK[Cleanup Locks &\nArchive State]
-    CLEANUP_LOCK --> END([Complete])
-    
-    SKIP --> END
-    
-    style START fill:#e8f5e9,stroke:#2e7d32
-    style END fill:#c8e6c9,stroke:#2e7d32
-    style SKIP fill:#ffcdd2,stroke:#c62828
-    style ARCH_HUMAN fill:#e3f2fd,stroke:#1565c0
-    style CODER_HUMAN fill:#e3f2fd,stroke:#1565c0
-    style DEV_HUMAN fill:#e3f2fd,stroke:#1565c0
-    style REV_INTERACT fill:#e8eaf6,stroke:#3f51b5
-    style SEC_INTERACT fill:#e8eaf6,stroke:#3f51b5
-```
+```plantuml
+@startuml
+' direction: flowchart TD
+START([Webhook Received]) --> IDEMPOTENT{Idempotency\nCheck}
+IDEMPOTENT --> SKIP[Log & Skip] : Duplicate
+IDEMPOTENT --> LOCK{Acquire\nFile Lock} : New
+LOCK --> RETRY[Exponential Backoff] : Fail
+RETRY --> LOCK
+LOCK --> INIT[Init .agent-workflow/\n<issue_id>/] : Success
+INIT --> ARCH[Architect Phase]
+package "Architect Phase" as ARCH_P {
+ARCH_READ[Read Issue &\nRepo Context] --> ARCH_ANALYZE[Analyze\nRequirements]
+ARCH_ANALYZE --> ARCH_PROPOSE[Generate\nProposal]
+ARCH_PROPOSE --> ARCH_DOCS[Write Docs:\narchitecture/, usecase/]
+ARCH_DOCS --> ARCH_DIAG[Generate Activity &\nSequence Diagrams]
+ARCH_DIAG --> ARCH_PR[Create Design PR\n(optional)]
+ARCH_PR --> ARCH_GUARD{Guardrail:\nStructure & Tech}
+ARCH_GUARD --> ARCH_PROPOSE : Fail
+ARCH_GUARD --> ARCH_HUMAN{Human Approval\nRequired?} : Pass
+ARCH_HUMAN --> ARCH_WAIT[Wait for Approval] : Yes
+ARCH_WAIT --> ARCH_DONE : Approve
+ARCH_WAIT --> ARCH_PROPOSE : Reject
+ARCH_HUMAN --> ARCH_DONE : No
+}
+ARCH_DONE --> CODER[Coder Phase]
+package "Coder Phase" as CODER_P {
+CODER_READ[Read Architect\nProposal] --> CODER_PLAN[Create\nImplementation Plan]
+CODER_PLAN --> CODER_CLONE[Clone Repo to\nSandbox Workspace]
+CODER_CLONE --> CODER_BRANCH[Create Branch\nfeature/issue-<id>]
+CODER_BRANCH --> CODER_WRITE[Generate Code via\nClaude CLI in Sandbox]
+CODER_WRITE --> CODER_TEST[Run Tests, Lint,\nType-check in Sandbox]
+CODER_TEST --> CODER_PR[Create PR to\ndevelop]
+CODER_PR --> CODER_GUARD{Guardrail:\nCompile, Test, Lint}
+CODER_GUARD --> CODER_PLAN : Fail
+CODER_GUARD --> CODER_HUMAN{Human Approval\nRequired?} : Pass
+CODER_HUMAN --> CODER_WAIT[Wait for Approval] : Yes
+CODER_WAIT --> CODER_DONE : Approve
+CODER_WAIT --> CODER_PLAN : Reject
+CODER_HUMAN --> CODER_DONE : No
+}
+CODER_DONE --> REVIEWER[Reviewer Phase]
+package "Reviewer Phase - No Human Gate" as REVIEWER_P {
+REV_FETCH[Fetch PR Diff] --> REV_RUN[Run Code Review]
+REV_RUN --> REV_WRITE[Write Findings to\n.agent-workflow/]
+REV_WRITE --> REV_POST[Post Review on PR]
+REV_POST --> REV_INTERACT[Direct Interaction\nwith Coder]
+REV_INTERACT --> REV_CHECK{Findings\nFixed?}
+REV_CHECK --> REV_RUN : No
+REV_CHECK --> REV_DONE : Yes
+}
+REV_DONE --> DEVOPS[DevOps Phase]
+package "DevOps Phase" as DEVOPS_P {
+DEV_ANALYZE[Analyze Deployment\nNeeds] --> DEV_CI[Generate/Update\nCI Pipeline]
+DEV_CI --> DEV_K8S[Generate K8s\nManifests]
+DEV_K8S --> DEV_CONFIG[Update Deploy\nConfig]
+DEV_CONFIG --> DEV_GUARD{Guardrail:\nConfig Valid?}
+DEV_GUARD --> DEV_ANALYZE : Fail
+DEV_GUARD --> DEV_HUMAN{Human Approval\nRequired?} : Pass
+DEV_HUMAN --> DEV_WAIT[Wait for Approval] : Yes
+DEV_WAIT --> DEV_DONE : Approve
+DEV_WAIT --> DEV_ANALYZE : Reject
+DEV_HUMAN --> DEV_DONE : No
+}
+DEV_DONE --> SEC[Security Phase]
+package "Security Phase - No Human Gate" as SEC_P {
+SEC_SCAN[Scan Code &\nSecrets] --> SEC_DEPS[Scan Dependencies]
+SEC_DEPS --> SEC_THREAT[Threat Modeling]
+SEC_THREAT --> SEC_WRITE[Write Findings to\n.agent-workflow/]
+SEC_WRITE --> SEC_POST[Post Security Review]
+SEC_POST --> SEC_INTERACT[Direct Interaction\nwith Arch/Coder]
+SEC_INTERACT --> SEC_CHECK{Findings\nFixed?}
+SEC_CHECK --> SEC_SCAN : No
+SEC_CHECK --> SEC_DONE : Yes
+}
+SEC_DONE --> READY[Ready to Merge]
+READY --> USER_MERGE[User Creates PR\ndevelop → main]
+USER_MERGE --> CLEANUP_SAND[Cleanup Sandbox\nWorkspace]
+CLEANUP_SAND --> CLEANUP_LOCK[Cleanup Locks &\nArchive State]
+CLEANUP_LOCK --> END([Complete])
+SKIP --> END
+' style stripped: style START fill:#e8f5e9,stroke:#2e7d32
+' style stripped: style END fill:#c8e6c9,stroke:#2e7d32
+' style stripped: style SKIP fill:#ffcdd2,stroke:#c62828
+' style stripped: style ARCH_HUMAN fill:#e3f2fd,stroke:#1565c0
+' style stripped: style CODER_HUMAN fill:#e3f2fd,stroke:#1565c0
+' style stripped: style DEV_HUMAN fill:#e3f2fd,stroke:#1565c0
+' style stripped: style REV_INTERACT fill:#e8eaf6,stroke:#3f51b5
+' style stripped: style SEC_INTERACT fill:#e8eaf6,stroke:#3f51b5
+@enduml```
 
 ## Sequence Diagram - Webhook to Completion
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant User
     participant Gitea
     participant Webhook as Webhook Handler
@@ -206,12 +194,12 @@ sequenceDiagram
     else Lock failed
         Webhook->>Gitea: MCP: comment_issue "Another workflow running, retry later"
     end
-```
+@enduml```
 
 ## Sequence Diagram - Direct Interaction (Reviewer ↔ Coder, Security ↔ Arch/Coder)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant Reviewer
     participant State as .agent-workflow/
     participant Coder
@@ -237,10 +225,10 @@ sequenceDiagram
             Reviewer->>State: Mark REVIEWER_DONE
         end
     end
-```
+@enduml```
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant Security
     participant State as .agent-workflow/
     participant Architect
@@ -275,4 +263,4 @@ sequenceDiagram
             Security->>State: Mark SECURITY_DONE
         end
     end
-```
+@enduml```

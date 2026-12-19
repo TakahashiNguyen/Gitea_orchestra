@@ -2,30 +2,27 @@
 
 ## C4 Context Diagram
 
-```mermaid
-flowchart LR
-    subgraph EXT [External]
-        USER[User\nGitea Web UI]
-        GITEA[Gitea Server\nWebhooks + MCP]
-    end
-
-    subgraph SYS [Gitea Orchestra]
-        APP[Orchestra Application]
-    end
-
-    USER -->|Slash Command\n/orchestra ...| GITEA
-    GITEA -->|POST /webhook| APP
-    APP -->|MCP Tools| GITEA
-    APP -.->|Sandbox| SGV[(gVisor\nSandbox)]
-
-    classDef ext fill:#e8eaf6,stroke:#3f51b5;
-    classDef sys fill:#c8e6c9,stroke:#2e7d32;
-    classDef sandbox fill:#fff3e0,stroke:#ef6c00;
-
-    class USER,GITEA ext;
-    class APP sys;
-    class SGV sandbox;
-```
+```plantuml
+@startuml
+left to right direction
+package "External" as EXT {
+rectangle "User Gitea Web UI" as USER
+rectangle "Gitea Server Webhooks + MCP" as GITEA
+}
+package "Gitea Orchestra" as SYS {
+rectangle "Orchestra Application" as APP
+}
+USER --> GITEA : Slash Command /orchestra ...
+GITEA --> APP : POST /webhook
+APP --> GITEA : MCP Tools
+APP ..> SGV[(gVisor\nSandbox)] : Sandbox
+' style stripped: classDef ext fill:#e8eaf6,stroke:#3f51b5;
+' style stripped: classDef sys fill:#c8e6c9,stroke:#2e7d32;
+' style stripped: classDef sandbox fill:#fff3e0,stroke:#ef6c00;
+' style stripped: class USER,GITEA ext;
+' style stripped: class APP sys;
+' style stripped: class SGV sandbox;
+@enduml```
 
 **System Boundary**: Orchestra Application receives webhooks, runs agents in
 sandboxes, and acts on Gitea via MCP.
@@ -34,81 +31,75 @@ sandboxes, and acts on Gitea via MCP.
 
 ## C4 Container Diagram
 
-```mermaid
-flowchart TB
-    subgraph APP [Orchestra Application]
-        WH[Webhook Handler\nFastAPI + HMAC]
-        LOCK[File Lock Manager]
-        STATE[State Manager\n.agent-workflow/]
-        
-        subgraph ROLES [Role Agents]
-            ARCH[Architect\nClaude CLI]
-            CODER[Coder\nClaude CLI + Sandbox]
-            REV[Reviewer\nClaude CLI]
-            DEV[DevOps\nClaude CLI]
-            SEC[Security\nClaude CLI]
-        end
-        
-        SANDBOX[Sandbox Executor\ngVisor/runsc]
-        MCP[Gitea MCP Client\nAnthropic SDK]
-    end
-
-    WH -->|Validate| LOCK
-    LOCK -->|Acquire| STATE
-    STATE -->|Init| ARCH
-    ARCH -.->|Handoff| CODER
-    CODER -->|Clone/Build/Test| SANDBOX
-    CODER -.->|Handoff| REV
-    REV -.->|Direct Interaction| CODER
-    REV -.->|Handoff| DEV
-    DEV -.->|Handoff| SEC
-    SEC -.->|Direct Interaction| ARCH
-    SEC -.->|Direct Interaction| CODER
-    SEC -.->|Complete| STATE
-    STATE -.->|Cleanup| SANDBOX
-    ROLES --> MCP
-    MCP --> GITEA[(Gitea)]
-
-    classDef fastapi fill:#e3f2fd,stroke:#1565c0;
-    classDef role fill:#fff3e0,stroke:#ef6c00;
-    classDef infra fill:#e8f5e9,stroke:#2e7d32;
-    classDef state fill:#fce4ec,stroke:#c2185b;
-    classDef external fill:#e8eaf6,stroke:#3f51b5;
-
-    class WH fastapi;
-    class ARCH,CODER,REV,DEV,SEC role;
-    class SANDBOX,MCP infra;
-    class LOCK,STATE state;
-    class GITEA external;
-```
+```plantuml
+@startuml
+' direction: flowchart TB
+package "Orchestra Application" as APP {
+rectangle "Webhook Handler FastAPI + HMAC" as WH
+rectangle "File Lock Manager" as LOCK
+rectangle "State Manager .agent-workflow/" as STATE
+package "Role Agents" as ROLES {
+rectangle "Architect Claude CLI" as ARCH
+rectangle "Coder Claude CLI + Sandbox" as CODER
+rectangle "Reviewer Claude CLI" as REV
+rectangle "DevOps Claude CLI" as DEV
+rectangle "Security Claude CLI" as SEC
+}
+rectangle "Sandbox Executor gVisor/runsc" as SANDBOX
+rectangle "Gitea MCP Client Anthropic SDK" as MCP
+}
+WH --> LOCK : Validate
+LOCK --> STATE : Acquire
+STATE --> ARCH : Init
+ARCH ..> CODER : Handoff
+CODER --> SANDBOX : Clone/Build/Test
+CODER ..> REV : Handoff
+REV ..> CODER : Direct Interaction
+REV ..> DEV : Handoff
+DEV ..> SEC : Handoff
+SEC ..> ARCH : Direct Interaction
+SEC ..> CODER : Direct Interaction
+SEC ..> STATE : Complete
+STATE ..> SANDBOX : Cleanup
+ROLES --> MCP
+MCP --> GITEA[(Gitea)]
+' style stripped: classDef fastapi fill:#e3f2fd,stroke:#1565c0;
+' style stripped: classDef role fill:#fff3e0,stroke:#ef6c00;
+' style stripped: classDef infra fill:#e8f5e9,stroke:#2e7d32;
+' style stripped: classDef state fill:#fce4ec,stroke:#c2185b;
+' style stripped: classDef external fill:#e8eaf6,stroke:#3f51b5;
+' style stripped: class WH fastapi;
+' style stripped: class ARCH,CODER,REV,DEV,SEC role;
+' style stripped: class SANDBOX,MCP infra;
+' style stripped: class LOCK,STATE state;
+' style stripped: class GITEA external;
+@enduml```
 
 ---
 
 ## C4 Component Diagram (Role Internals)
 
-```mermaid
-flowchart TB
-    subgraph ROLE [Role Agent (per phase)]
-        PROP[Propose Mode\nread-only MCP tools]
-        APPLY[Apply Mode\nwrite MCP tools]
-        SDK[Claude Code SDK\nclaude-code-sdk Python]
-        PROMPT[.claude/prompts/<role>.md]
-    end
-
-    PROP -->|loads| SDK
-    APPLY -->|loads| SDK
-    SDK -->|reads| PROMPT
-    SDK -->|calls| PROP
-    SDK -->|calls| APPLY
-
-    classDef mode fill:#e3f2fd,stroke:#1565c0;
-    classDef sdk fill:#fff3e0,stroke:#ef6c00;
-    classDef prompt fill:#e8f5e9,stroke:#2e7d32;
-
-    class PROP,APPLY mode;
-    class SDK sdk;
-    class PROMPT prompt;
-```
+```plantuml
+@startuml
+' direction: flowchart TB
+package "Role Agent (per phase)" as ROLE {
+rectangle "Propose Mode read-only MCP tools" as PROP
+rectangle "Apply Mode write MCP tools" as APPLY
+rectangle "Claude Code SDK claude-code-sdk Python" as SDK
+rectangle ".claude/prompts/<role>.md" as PROMPT
+}
+PROP --> SDK : loads
+APPLY --> SDK : loads
+SDK --> PROMPT : reads
+SDK --> PROP : calls
+SDK --> APPLY : calls
+' style stripped: classDef mode fill:#e3f2fd,stroke:#1565c0;
+' style stripped: classDef sdk fill:#fff3e0,stroke:#ef6c00;
+' style stripped: classDef prompt fill:#e8f5e9,stroke:#2e7d32;
+' style stripped: class PROP,APPLY mode;
+' style stripped: class SDK sdk;
+' style stripped: class PROMPT prompt;
+@enduml```
 
 ---
 
@@ -130,26 +121,24 @@ flowchart TB
 
 ## Deployment Topology (summary)
 
-```mermaid
-flowchart TB
-    subgraph DOCKER [Docker Compose]
-        GIT[Gitea 28.4\nSQLite]
-        REDIS[Redis 7-alpine]
-        RUNNER[ai-orchestra-runner\nFastAPI + gVisor]
-    end
-
-    RUNNER -.->|runsc| SAND[(Sandbox\nWorkspaces)]
-    RUNNER -->|MCP| GIT
-    RUNNER -->|Locks/Queue| REDIS
-    RUNNER -->|State| FS[(Host FS\n.agent-workflow/)]
-
-    classDef svc fill:#e3f2fd,stroke:#1565c0;
-    classDef data fill:#e8f5e9,stroke:#2e7d32;
-    classDef sandbox fill:#fff3e0,stroke:#ef6c00;
-
-    class GIT,REDIS,RUNNER svc;
-    class FS data;
-    class SAND sandbox;
-```
+```plantuml
+@startuml
+' direction: flowchart TB
+package "Docker Compose" as DOCKER {
+rectangle "Gitea 28.4 SQLite" as GIT
+rectangle "Redis 7-alpine" as REDIS
+rectangle "ai-orchestra-runner FastAPI + gVisor" as RUNNER
+}
+RUNNER ..> SAND[(Sandbox\nWorkspaces)] : runsc
+RUNNER --> GIT : MCP
+RUNNER --> REDIS : Locks/Queue
+RUNNER --> FS[(Host FS\n.agent-workflow/)] : State
+' style stripped: classDef svc fill:#e3f2fd,stroke:#1565c0;
+' style stripped: classDef data fill:#e8f5e9,stroke:#2e7d32;
+' style stripped: classDef sandbox fill:#fff3e0,stroke:#ef6c00;
+' style stripped: class GIT,REDIS,RUNNER svc;
+' style stripped: class FS data;
+' style stripped: class SAND sandbox;
+@enduml```
 
 Full deployment diagram: [deployment.md](deployment.md).
