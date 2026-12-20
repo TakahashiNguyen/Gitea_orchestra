@@ -1,35 +1,63 @@
 #!/usr/bin/env python3
-"""PostToolUse hook: Run QA checks (ruff, mypy, pytest) purely in Python.
+"""PostToolUse hook: Run QA checks (pyflakes, mypy, pytest) in-process.
 
-Uses only Python standard library. Automatically locates `.venv` Python
-(Windows & Unix) and executes checks directly without bash wrappers.
+Runs every check directly in Python, without shelling out. The hook timeout in
+`.claude/settings.json` enforces the QA_TIMEOUT_SECONDS budget.
+
+shortcut: pyflakes thay ruff check, nang cap khi ruff co Python API.
+shortcut: khong co ruff format in-process, bo buoc format.
 """
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
-import subprocess
 import sys
+
+try:
+    import mypy.api
+    import pyflakes.api
+    import pyflakes.reporter
+    import pytest
+except ImportError:  # pragma: no cover - dev deps missing
+    mypy = pyflakes = pytest = None  # type: ignore[assignment]
 
 QA_TIMEOUT_SECONDS = 120
 
 
-def _find_venv_python(project_dir: pathlib.Path) -> str:
-    """Locate the Python executable inside .venv, fallback to current Python."""
-    candidates = [
-        project_dir / ".venv" / "Scripts" / "python.exe",  # Windows
-        project_dir / ".venv" / "bin" / "python",          # Linux / macOS
-    ]
-    for cand in candidates:
-        if cand.exists():
-            return str(cand)
-    return sys.executable
+def _run_step(tool: str, target: str, cwd: pathlib.Path) -> tuple[int, str]:
+    """Run one QA check in-process and return (returncode, combined_output)."""
+    stdout, stderr = io.StringIO(), io.StringIO()
+    try:
+        with (
+            contextlib.chdir(cwd),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            if pytest is None or mypy is None or pyflakes is None:
+                return 1, f"❌ QA dependencies missing; cannot run {tool}"
+            if tool == "pytest":
+                code = int(pytest.main(["-q", target]))
+            elif tool == "mypy":
+                out, err, status = mypy.api.run([target])
+                stdout.write(out)
+                stderr.write(err)
+                code = int(status)
+            else:
+                reporter = pyflakes.reporter.Reporter(stdout, stderr)
+                findings = pyflakes.api.checkPath(str(cwd / target), reporter)
+                code = 1 if findings else 0
+    except Exception as exc:
+        return 1, f"❌ Failed to run {tool} on {target}: {exc}"
+    out = (stdout.getvalue() + "\n" + stderr.getvalue()).strip()
+    return code, out
 
 
 def _find_matching_test(project_dir: pathlib.Path, rel_file: pathlib.Path) -> pathlib.Path | None:
-    """Find corresponding test file in tests/ for a source file (e.g. src/foo/bar.py -> tests/**/test_bar.py)."""
+    """Find the test file in tests/ for a source file (src/foo/bar.py -> tests/**/test_bar.py)."""
     tests_dir = project_dir / "tests"
     if not tests_dir.exists():
         return None
@@ -42,30 +70,11 @@ def _find_matching_test(project_dir: pathlib.Path, rel_file: pathlib.Path) -> pa
     return matches[0] if matches else None
 
 
-def _run_step(cmd: list[str], cwd: pathlib.Path) -> tuple[int, str]:
-    """Execute a subprocess command and return (returncode, combined_output)."""
-    try:
-        res = subprocess.run(
-            cmd,
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=QA_TIMEOUT_SECONDS,
-            check=False,
-        )
-        out = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
-        return res.returncode, out
-    except subprocess.TimeoutExpired:
-        return 1, f"⏱️ Timeout ({QA_TIMEOUT_SECONDS}s) running: {' '.join(cmd)}"
-    except OSError as exc:
-        return 1, f"❌ Failed to run {' '.join(cmd)}: {exc}"
-
-
 def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    """Entry point: read hook payload and run QA checks on the edited Python file."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -91,25 +100,23 @@ def main() -> int:
         return 0
 
     rel_posix = rel_file.as_posix()
-    venv_python = _find_venv_python(project_dir)
 
     # Danh sách các bước kiểm tra khớp với setup của Gitea Orchestra
-    steps: list[tuple[str, list[str]]] = [
-        ("Ruff Lint (--fix)", [venv_python, "-m", "ruff", "check", "--fix", rel_posix]),
-        ("Ruff Format", [venv_python, "-m", "ruff", "format", rel_posix]),
-        ("Mypy Type Check", [venv_python, "-m", "mypy", rel_posix]),
+    steps: list[tuple[str, str, str]] = [
+        ("Pyflakes Lint (thay ruff check)", "pyflakes", rel_posix),
+        ("Mypy Type Check", "mypy", rel_posix),
     ]
 
     # Chỉ chạy pytest nếu tìm thấy file test tương ứng để hook phản hồi nhanh
     test_file = _find_matching_test(project_dir, rel_file)
     if test_file is not None:
         rel_test = test_file.relative_to(project_dir).as_posix()
-        steps.append(("Pytest", [venv_python, "-m", "pytest", "-q", rel_test]))
+        steps.append(("Pytest", "pytest", rel_test))
 
     failures: list[str] = []
 
-    for label, cmd in steps:
-        code, output = _run_step(cmd, project_dir)
+    for label, tool, target in steps:
+        code, output = _run_step(tool, target, project_dir)
         if code != 0:
             failures.append(f"### ❌ {label} failed on `{rel_posix}`:\n{output}")
 

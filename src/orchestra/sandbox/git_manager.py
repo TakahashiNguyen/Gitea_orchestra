@@ -1,16 +1,17 @@
 """Git Manager for Orchestra.
 
-Handles git operations for the workflow.
+Handles git operations for the workflow using gitpython instead of subprocess.
 """
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
+from git import Repo
+
 from src.config import settings
+from src.gitea_client.client import GiteaClient
 from src.observability.logging import LoggingConfig
-from src.orchestra.sandbox.clone_url_handler import CloneURLHandler
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -19,7 +20,7 @@ logger = LoggingConfig.get_logger(__name__)
 
 
 class GitManager:
-    """Manages git operations for a workflow."""
+    """Manages git operations for a workflow using gitpython."""
 
     def __init__(self, repo_path: Path, owner: str, repo: str) -> None:
         """Initialize git manager.
@@ -32,93 +33,52 @@ class GitManager:
         self.repo_path = repo_path
         self.owner = owner
         self.repo = repo
-        self.clone_url_handler = CloneURLHandler(
-            gitea_url=settings.GITEA_URL,
-            gitea_root_url=settings.GITEA_ROOT_URL,
-            gitea_runner_token=settings.GITEA_RUNNER_TOKEN,
-        )
 
     async def get_default_branch(self) -> str:
-        """Get the default branch from remote.
+        """Get the default branch name via the Gitea REST API.
+
+        Replaces the former `git ls-remote` subprocess with a direct
+        HTTP call to /api/v1/repos/{owner}/{repo}.
 
         Returns:
-            Default branch name.
+            Default branch name, or "main" when it cannot be determined.
         """
-        clone_url = f"{settings.GITEA_URL}/{self.owner}/{self.repo}.git"
-        clone_url = self.clone_url_handler._rewrite_clone_url(clone_url)
         token = settings.MCP_GITEA_TOKEN or settings.GITEA_RUNNER_TOKEN
-        auth_url = clone_url.replace("http://", f"http://oauth2:{token}@")
-
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            "ls-remote",
-            "--symref",
-            auth_url,
-            "HEAD",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, _stderr = await proc.communicate()
-        default_branch = "main"
-        if proc.returncode == 0 and stdout:
-            for line in stdout.decode().splitlines():
-                if line.startswith("ref:"):
-                    ref_part = line.split("refs/heads/")[-1]
-                    default_branch = ref_part.split("\t")[0].strip()
-                    break
+        async with GiteaClient(base_url=settings.GITEA_URL, token=token) as client:
+            try:
+                data = await client.files.get_repo(self.owner, self.repo)
+            except Exception as exc:
+                logger.warning("Failed to get default branch", repo=self.repo, error=str(exc))
+                return "main"
+        default_branch = str(data.get("default_branch") or "main")
         return default_branch
 
     async def clone(self, branch: str, auth_url: str) -> None:
-        """Clone repository.
+        """Clone repository using gitpython.
 
         Args:
             branch: Branch to clone.
             auth_url: Authenticated clone URL.
         """
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            "clone",
-            "--depth=1",
-            f"--branch={branch}",
-            auth_url,
-            str(self.repo_path),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        await proc.communicate()
+        Repo.clone_from(auth_url, str(self.repo_path), depth=1, branch=branch)
         logger.info("Repository cloned", repo=self.repo, branch=branch)
 
     async def checkout_branch(self, branch_name: str) -> None:
-        """Create and checkout a new branch.
+        """Create and checkout a new branch using gitpython.
 
         Args:
             branch_name: Name of the branch to create.
         """
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            "checkout",
-            "-b",
-            branch_name,
-            cwd=str(self.repo_path),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        await proc.communicate()
+        repo = Repo(str(self.repo_path))
+        new_branch = repo.create_head(branch_name)
+        new_branch.checkout()
         logger.info("Branch created", branch=branch_name)
 
     async def get_current_branch(self) -> str:
-        """Get current branch name.
+        """Get current branch name using gitpython.
 
         Returns:
             Current branch name.
         """
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            "branch",
-            "--show-current",
-            cwd=str(self.repo_path),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, _ = await proc.communicate()
-        return stdout.decode().strip()
+        repo = Repo(str(self.repo_path))
+        return str(repo.active_branch)

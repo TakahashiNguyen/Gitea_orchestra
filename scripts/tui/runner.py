@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
-import subprocess
+from pathlib import Path
 from typing import Final
 
 import httpx
 
-from .docker import DockerManager
+from scripts.tui.docker import DockerManager
 
 _MAX_HEALTH_ATTEMPTS: Final[int] = 60
 _HEALTH_RETRY_SECONDS: Final[float] = 2.0
@@ -19,6 +20,7 @@ MCP_IMAGE: Final[str] = "docker.gitea.com/gitea-mcp-server:latest"
 # Must match the runner's RUNNER_PORT in docker-compose.yml (in-container only).
 RUNNER_SERVICE: Final[str] = "ai-orchestra-runner"
 RUNNER_PORT: Final[int] = 5678
+MCP_JSON_PATH: Final[Path] = Path(".mcp.json")
 
 
 class RunnerManager:
@@ -56,17 +58,15 @@ class RunnerManager:
         Returns:
             True when curl exits 0.
         """
-        result = self._docker.compose(
-            [
-                "exec",
-                "-T",
+        try:
+            output = self._docker._compose.compose.execute(
                 self._service,
-                "curl",
-                "-sf",
-                f"http://localhost:{RUNNER_PORT}/{endpoint}",
-            ]
-        )
-        return result.returncode == 0
+                ["curl", "-sf", f"http://localhost:{RUNNER_PORT}/{endpoint}"],
+                tty=False,
+            )
+        except Exception:
+            return False
+        return bool(output)
 
     async def wait_ready(self) -> tuple[bool, bool]:
         """Poll runner /healthz + /readyz until both answer OK.
@@ -154,40 +154,68 @@ class RunnerManager:
             [s for s in scope_list if s in {"issue", "pull_request", "repository", "branch"}]
         )
 
-        cmd = [
-            "claude",
-            "mcp",
-            "add",
-            MCP_SERVER_NAME,
-            "-e",
-            f"GITEA_HOST={host}",
-            "-e",
-            f"GITEA_ACCESS_TOKEN={token}",
-            "-e",
-            f"GITEA_SCOPES={effective_scopes}",
-            "--scope",
-            "project",
-            "--",
-            "docker",
-            "run",
-            "--rm",
-            "-i",
-            "-e",
-            "GITEA_HOST",
-            "-e",
-            "GITEA_ACCESS_TOKEN",
-            MCP_IMAGE,
-        ]
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        output = f"{result.stdout}\n{result.stderr}"
-        if result.returncode == 0:
-            print(f"  gitea-mcp registered in .mcp.json as '{MCP_SERVER_NAME}'")
-            return True
-        if "already exists" in output.lower():
-            print(f"  gitea-mcp already registered as '{MCP_SERVER_NAME}'")
-            return True
-        print(f"  gitea-mcp registration failed: {output.strip()}")
-        return False
+        server_config = {
+            "type": "stdio",
+            "command": "docker",
+            "args": [
+                "run",
+                "--rm",
+                "-i",
+                "-e",
+                "GITEA_HOST",
+                "-e",
+                "GITEA_ACCESS_TOKEN",
+                MCP_IMAGE,
+            ],
+            "env": {
+                "GITEA_HOST": host,
+                "GITEA_ACCESS_TOKEN": token,
+                "GITEA_SCOPES": effective_scopes,
+            },
+        }
+
+        try:
+            existing: dict[str, object] = {}
+            if MCP_JSON_PATH.exists():
+                existing = json.loads(MCP_JSON_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+
+        mcp_servers = existing.get("mcpServers")
+        if not isinstance(mcp_servers, dict):
+            mcp_servers = {}
+
+        if MCP_SERVER_NAME in mcp_servers:
+            try:
+                current = mcp_servers[MCP_SERVER_NAME]
+                if isinstance(current, dict):
+                    current_args = current.get("args")
+                    current_env = current.get("env")
+                    if (
+                        isinstance(current_args, list)
+                        and isinstance(current_env, dict)
+                        and MCP_IMAGE in current_args
+                        and current_env.get("GITEA_HOST") == host
+                        and current_env.get("GITEA_ACCESS_TOKEN") == token
+                    ):
+                        print(f"  gitea-mcp already registered as '{MCP_SERVER_NAME}'")
+                        return True
+            except Exception:
+                pass
+
+        mcp_servers[MCP_SERVER_NAME] = server_config
+        existing["mcpServers"] = mcp_servers
+
+        try:
+            MCP_JSON_PATH.write_text(
+                json.dumps(existing, indent=2) + "\n", encoding="utf-8"
+            )
+        except OSError as exc:
+            print(f"  gitea-mcp registration failed: {exc}")
+            return False
+
+        print(f"  gitea-mcp registered in .mcp.json as '{MCP_SERVER_NAME}'")
+        return True
 
     @staticmethod
     def _ask_yes_cli(prompt: str, default: bool) -> bool:
@@ -200,6 +228,6 @@ class RunnerManager:
         Returns:
             The boolean answer.
         """
-        from .prompts import _ask_yes
+        from scripts.tui.prompts import _ask_yes
 
         return _ask_yes(prompt, default)

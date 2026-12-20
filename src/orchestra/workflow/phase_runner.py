@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.config import settings
-from src.gitea_orchestra.mcp_params import CreateOrUpdateFileParams
+from src.gitea_orchestra.mcp_params import MCPParams
+
+CreateOrUpdateFileParams = MCPParams.CreateOrUpdateFileParams
 from src.observability.logging import LoggingConfig
 from src.orchestra.state.new_models.workflow_state import (
     AgentRole,
@@ -81,12 +83,16 @@ class PhaseRunner:
         state.start_phase(AgentRole.ARCHITECT)
         self._save_state(state)
 
+        # Ensure the feature branch exists before writing architecture docs.
+        await self.sandbox_manager.setup()
+
         context = {
             "issue_id": self.issue_id,
             "owner": self.owner,
             "repo": self.repo,
             "phase": "architect",
             "action": "analyze",
+            "feature_branch": self.sandbox_manager.feature_branch,
         }
 
         agent = self.agent_pool.create_agent(AgentRole.ARCHITECT, mode="propose")
@@ -112,7 +118,7 @@ class PhaseRunner:
             )
 
         self._write_proposal(AgentRole.ARCHITECT, proposal)
-        await self._generate_architect_docs(proposal, await self.sandbox_manager._default_branch())
+        await self._generate_architect_docs(proposal)
 
         if settings.ORCHESTRA_REQUIRE_APPROVAL.get("architect", True):
             state.await_approval(AgentRole.ARCHITECT)
@@ -125,7 +131,7 @@ class PhaseRunner:
         return True
 
     async def run_coder(self, state: WorkflowState) -> bool:
-        """Run Coder phase: implement changes in the sandbox and create a PR."""
+        """Run Coder phase: implement changes on the feature branch and create a PR."""
         logger.info("Starting Coder phase", issue_id=self.issue_id)
 
         state.start_phase(AgentRole.CODER)
@@ -136,23 +142,17 @@ class PhaseRunner:
             logger.error("No architect proposal found", issue_id=self.issue_id)
             return False
 
-        await self.sandbox_manager.setup()
-
-        context = {
+        context: dict[str, Any] = {
             "issue_id": self.issue_id,
             "owner": self.owner,
             "repo": self.repo,
             "phase": "coder",
             "action": "implement",
             "architect_proposal": arch_proposal_data,
-            "sandbox_path": str(self.sandbox_manager.repo_path),
+            "feature_branch": self.sandbox_manager.feature_branch,
         }
 
-        agent = self.agent_pool.create_agent(
-            AgentRole.CODER,
-            mode="apply",
-            working_dir=self.sandbox_manager.repo_path,
-        )
+        agent = self.agent_pool.create_agent(AgentRole.CODER, mode="apply")
         result = await agent.run(context)
 
         if not result.success:
@@ -174,21 +174,17 @@ class PhaseRunner:
 
         self._write_proposal(AgentRole.CODER, proposal)
 
-        # Commit, push, and create PR
+        # Create PR from the feature branch to the default branch via MCP.
         pr_number: int | None = None
         base_branch = await self.sandbox_manager._default_branch()
-        if await self.sandbox_manager.commit_and_push(
-            message=f"chore(issue-{self.issue_id}): implement changes from Coder phase"
-        ):
-            pr_number = await self.sandbox_manager.create_pull_request(
-                _issue_id=self.issue_id,
-                title=f"feat: implement issue #{self.issue_id}",
-                body=(
-                    f"Implements issue #{self.issue_id} from Coder phase.\n\n"
-                    f"Feature branch: `feature/issue-{self.issue_id}`\n"
-                    f"Target: `{base_branch}`"
-                ),
-            )
+        pr_number = await self.sandbox_manager.create_pull_request(
+            title=f"feat: implement issue #{self.issue_id}",
+            body=(
+                f"Implements issue #{self.issue_id} from Coder phase.\n\n"
+                f"Feature branch: `{self.sandbox_manager.feature_branch}`\n"
+                f"Target: `{base_branch}`"
+            ),
+        )
         if pr_number:
             state.complete_phase(AgentRole.CODER, pr_number=pr_number)
         else:
@@ -227,6 +223,7 @@ class PhaseRunner:
             "phase": "reviewer",
             "action": "review",
             "pr_number": pr_number,
+            "feature_branch": self.sandbox_manager.feature_branch,
         }
 
         agent = self.agent_pool.create_agent(AgentRole.REVIEWER, mode="propose")
@@ -339,45 +336,45 @@ class PhaseRunner:
         self._save_state(state)
         return True
 
-    async def _generate_architect_docs(self, proposal: ArchitectProposal, _branch: str) -> None:
-        async with self.mcp_client.connect():
+    async def _generate_architect_docs(self, proposal: ArchitectProposal) -> None:
+        """Write architecture docs to the feature branch via MCP."""
+        await self.mcp_client.create_or_update_file(
+            CreateOrUpdateFileParams(
+                owner=self.owner,
+                repo=self.repo,
+                path="docs/architecture/overview.md",
+                content=self._architect_overview(proposal),
+                message=f"docs(arch): Add architecture overview for issue #{self.issue_id}",
+                branch_name=self.sandbox_manager.feature_branch,
+            )
+        )
+        for i, adr in enumerate(proposal.decisions):
             await self.mcp_client.create_or_update_file(
                 CreateOrUpdateFileParams(
                     owner=self.owner,
                     repo=self.repo,
-                    path="docs/architecture/overview.md",
-                    content=self._architect_overview(proposal),
-                    message=f"docs(arch): Add architecture overview for issue #{self.issue_id}",
-                    branch_name=_branch,
+                    path=f"docs/architecture/adr/{adr.title.lower().replace(' ', '-')}.md",
+                    content=(
+                        f"# ADR {i + 1}: {adr.title}\n\n"
+                        f"**Context:** {adr.context}\n\n"
+                        f"**Decision:** {adr.decision}\n\n"
+                        f"**Consequences:** {adr.consequences}\n\n"
+                        f"**Date:** {adr.created_at.isoformat()}\n"
+                    ),
+                    message=f"docs(arch): Add ADR {i + 1} for issue #{self.issue_id}",
+                    branch_name=self.sandbox_manager.feature_branch,
                 )
             )
-            for i, adr in enumerate(proposal.decisions):
-                await self.mcp_client.create_or_update_file(
-                    CreateOrUpdateFileParams(
-                        owner=self.owner,
-                        repo=self.repo,
-                        path=f"docs/architecture/adr/{adr.title.lower().replace(' ', '-')}.md",
-                        content=(
-                            f"# ADR {i + 1}: {adr.title}\n\n"
-                            f"**Context:** {adr.context}\n\n"
-                            f"**Decision:** {adr.decision}\n\n"
-                            f"**Consequences:** {adr.consequences}\n\n"
-                            f"**Date:** {adr.created_at.isoformat()}\n"
-                        ),
-                        message=f"docs(arch): Add ADR {i + 1} for issue #{self.issue_id}",
-                        branch_name=_branch,
-                    )
-                )
-            await self.mcp_client.create_or_update_file(
-                CreateOrUpdateFileParams(
-                    owner=self.owner,
-                    repo=self.repo,
-                    path="docs/usecase/use-case.md",
-                    content=self._usecase_spec(self.issue_id, proposal),
-                    message=f"docs(usecase): Add use case spec for issue #{self.issue_id}",
-                    branch_name=_branch,
-                )
+        await self.mcp_client.create_or_update_file(
+            CreateOrUpdateFileParams(
+                owner=self.owner,
+                repo=self.repo,
+                path="docs/usecase/use-case.md",
+                content=self._usecase_spec(self.issue_id, proposal),
+                message=f"docs(usecase): Add use case spec for issue #{self.issue_id}",
+                branch_name=self.sandbox_manager.feature_branch,
             )
+        )
 
     @staticmethod
     def _architect_overview(proposal: ArchitectProposal) -> str:
@@ -436,7 +433,7 @@ class PhaseRunner:
             findings=len(proposal.findings),
         )
 
-        for iteration in range(3):
+        for _iteration in range(3):
             context = {
                 "issue_id": self.issue_id,
                 "owner": self.owner,
@@ -444,16 +441,16 @@ class PhaseRunner:
                 "phase": "coder",
                 "action": "fix",
                 "pr_number": pr_number,
+                "feature_branch": self.sandbox_manager.feature_branch,
                 "review_findings": [f.model_dump() for f in proposal.findings],
             }
             agent = self.agent_pool.create_agent(
                 AgentRole.CODER,
                 mode="apply",
-                working_dir=self.sandbox_manager.repo_path,
             )
             result = await agent.run(context)
             if not result.success:
-                logger.warning("Coder fix failed", iteration=iteration)
+                logger.warning("Coder fix failed", iteration=_iteration)
                 break
 
             context = {
@@ -463,6 +460,7 @@ class PhaseRunner:
                 "phase": "reviewer",
                 "action": "review",
                 "pr_number": pr_number,
+                "feature_branch": self.sandbox_manager.feature_branch,
             }
             agent = self.agent_pool.create_agent(AgentRole.REVIEWER, mode="propose")
             result = await agent.run(context)

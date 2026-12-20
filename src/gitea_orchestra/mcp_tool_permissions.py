@@ -13,14 +13,12 @@ ROLE_TOOLS_PROPOSE: dict[str, list[str]] = {
         "list_pull_requests",
         "pull_request_read",
         "get_file_contents",
-        "get_repository_tree",
     ],
     "coder": [
         "list_issues",
         "issue_read",
         "pull_request_read",
         "get_file_contents",
-        "get_repository_tree",
     ],
     "reviewer": [
         "list_pull_requests",
@@ -32,35 +30,34 @@ ROLE_TOOLS_PROPOSE: dict[str, list[str]] = {
         "pull_request_read",
         "issue_read",
         "get_file_contents",
-        "get_repository_tree",
     ],
     "security": [
         "pull_request_read",
         "get_file_contents",
-        "get_repository_tree",
     ],
 }
 
 # Role-based tool permissions for APPLY mode
 ROLE_TOOLS_APPLY: dict[str, list[str]] = {
     "architect": [
-        "issue_write",  # create design issue
-        "pull_request_write",  # create design PR
-        "create_or_update_file",  # write to docs/
+        "issue_write",
+        "pull_request_write",
+        "create_or_update_file",
     ],
     "coder": [
-        "pull_request_write",  # create/update feature PR
-        "pull_request_review_write",  # dismiss review
-        "create_or_update_file",  # write code files
+        "pull_request_write",
+        "pull_request_review_write",
+        "create_or_update_file",
+        "branch_write",
     ],
     "reviewer": [
-        "pull_request_review_write",  # create/submit review
+        "pull_request_review_write",
     ],
     "devops": [
-        "pull_request_write",  # merge, update_branch
-        "create_or_update_file",  # write to .github/workflows/, k8s/
+        "pull_request_write",
+        "create_or_update_file",
     ],
     "security": [
-        "pull_request_review_write",  # create/submit security review
+        "pull_request_review_write",
     ],
 }

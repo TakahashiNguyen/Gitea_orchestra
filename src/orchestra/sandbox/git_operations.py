@@ -6,17 +6,19 @@ All classes use strict typing with full type annotations and Google-style docstr
 
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
+from git import Repo
+
+from src.config import settings
 from src.observability.logging import LoggingConfig
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from src.orchestra.sandbox.clone_url_handler import CloneURLHandler
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.orchestra.state.solution_proposal import SolutionProposal
 
@@ -24,19 +26,10 @@ logger = LoggingConfig.get_logger(__name__)
 
 
 class GitOperationsHandler:
-    """Handles Git operations for committing and pushing changes.
+    """Handles Git operations for committing and pushing changes."""
 
-    Attributes:
-        clone_url_handler: Handler for authenticated clone URL generation.
-    """
-
-    def __init__(self, clone_url_handler: CloneURLHandler) -> None:
-        """Initialize the Git operations handler.
-
-        Args:
-            clone_url_handler: Handler for authenticated clone URL generation.
-        """
-        self._clone_url_handler = clone_url_handler
+    def __init__(self) -> None:
+        """Initialize the Git operations handler."""
 
     async def push_changes_and_create_pr(
         self,
@@ -72,7 +65,7 @@ class GitOperationsHandler:
         if "error" in result:
             return result
 
-        auth_url = self._clone_url_handler.get_authenticated_clone_url(state.payload, state)
+        auth_url = self._authenticated_clone_url(state)
         if not auth_url:
             return {"error": "Could not get authenticated clone URL"}
 
@@ -89,6 +82,25 @@ class GitOperationsHandler:
             "clone_url": auth_url,
         }
 
+    @staticmethod
+    def _authenticated_clone_url(state: OrchestraState) -> str:
+        """Build a token-bearing clone URL pointing at the internal Gitea host."""
+        token = settings.GITEA_RUNNER_TOKEN
+        internal = urlparse(settings.GITEA_URL)
+        if not internal.scheme or not internal.netloc:
+            return ""
+        path = ""
+        payload = state.payload
+        repository = getattr(payload, "repository", None) if payload is not None else None
+        clone_url = getattr(repository, "clone_url", "") if repository is not None else ""
+        if clone_url:
+            path = urlparse(clone_url).path
+        elif state.gitea_owner and state.gitea_repo:
+            path = f"/{state.gitea_owner}/{state.gitea_repo}.git"
+        if not path:
+            return ""
+        return f"{internal.scheme}://oauth2:{token}@{internal.netloc}{path}"
+
     async def _execute_git_operations(
         self,
         repo_dir: Path,
@@ -96,6 +108,8 @@ class GitOperationsHandler:
         proposal: SolutionProposal,
     ) -> dict[str, Any]:
         """Execute git config, checkout, add, and commit operations.
+
+        Uses gitpython instead of subprocess for all git operations.
 
         Args:
             repo_dir: Repository directory.
@@ -105,25 +119,44 @@ class GitOperationsHandler:
         Returns:
             Empty dict on success, error dict on failure.
         """
-        # Configure git
-        if await self._run_git_cmd(repo_dir, "config", "user.name", "AI Orchestra") != 0:
-            return {"error": "Failed to configure git user.name"}
+        repo = Repo(str(repo_dir)) if repo_dir.exists() else None
+        if repo is None:
+            return {"error": "Repository directory not found or not a git repo"}
 
-        if await self._run_git_cmd(repo_dir, "config", "user.email", "ai-orchestra@local") != 0:
-            return {"error": "Failed to configure git user.email"}
+        # Configure git identity
+        try:
+            config_writer = repo.config_writer()
+            config_writer.set_value("user", "name", "AI Orchestra").write()
+            config_writer.set_value("user", "email", "ai-orchestra@local").write()
+        except Exception as e:
+            logger.exception("Failed to configure git user")
+            return {"error": f"Failed to configure git user: {e}"}
 
         # Create and checkout new branch
-        if await self._run_git_cmd(repo_dir, "checkout", "-b", branch_name) != 0:
-            return {"error": f"Failed to create branch {branch_name}"}
+        try:
+            if branch_name in repo.heads:
+                repo.heads[branch_name].checkout()
+            else:
+                new_branch = repo.create_head(branch_name)
+                new_branch.checkout()
+        except Exception as e:
+            logger.exception("Failed to create/checkout branch")
+            return {"error": f"Failed to create branch {branch_name}: {e}"}
 
         # Add all changes
-        if await self._run_git_cmd(repo_dir, "add", "-A") != 0:
-            return {"error": "Failed to stage changes"}
+        try:
+            repo.index.add(["."])
+        except Exception as e:
+            logger.exception("Failed to stage changes")
+            return {"error": f"Failed to stage changes: {e}"}
 
         # Commit changes
         commit_msg = f"AI Orchestra: {proposal.title}\n\n{proposal.description}"
-        if await self._run_git_cmd(repo_dir, "commit", "-m", commit_msg) != 0:
-            return {"error": "Failed to commit changes"}
+        try:
+            repo.index.commit(commit_msg)
+        except Exception as e:
+            logger.exception("Failed to commit changes")
+            return {"error": f"Failed to commit changes: {e}"}
 
         return {}
 
@@ -133,7 +166,7 @@ class GitOperationsHandler:
         auth_url: str,
         branch_name: str,
     ) -> dict[str, Any]:
-        """Push branch to remote.
+        """Push branch to remote using gitpython.
 
         Args:
             repo_dir: Repository directory.
@@ -143,29 +176,25 @@ class GitOperationsHandler:
         Returns:
             Empty dict on success, error dict on failure.
         """
-        if await self._run_git_cmd(repo_dir, "push", auth_url, branch_name) != 0:
-            return {"error": "Failed to push branch"}
+        repo = Repo(str(repo_dir)) if repo_dir.exists() else None
+        if repo is None:
+            return {"error": "Repository directory not found or not a git repo"}
+
+        try:
+            # Set up remote with authenticated URL
+            if "runner-remote" in repo.remotes:
+                remote = repo.remotes["runner-remote"]
+                remote.set_url(auth_url)
+            else:
+                remote = repo.create_remote("runner-remote", auth_url)
+
+            push_infos = remote.push(refspec=f"{branch_name}:{branch_name}")
+            if any(info.flags & info.ERROR for info in push_infos):
+                logger.warning("Git push failed", op="push", dir=str(repo_dir))
+                return {"error": "Failed to push branch"}
+        except Exception as e:
+            logger.warning("Git operation failed", op="push", dir=str(repo_dir), error=str(e))
+            return {"error": f"Git operation failed: {e}"}
+
+        logger.info("Branch pushed", branch=branch_name, repo=f"{repo_dir.name}")
         return {}
-
-    async def _run_git_cmd(self, repo_dir: Path, *args: str) -> int:
-        """Run a git command and return exit code.
-
-        Args:
-            repo_dir: Repository directory.
-            *args: Git command arguments.
-
-        Returns:
-            Exit code of the command.
-        """
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            "-C",
-            str(repo_dir),
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _stdout, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            logger.error("Git command failed", args=args, stderr=stderr.decode())
-        return proc.returncode if proc.returncode is not None else -1

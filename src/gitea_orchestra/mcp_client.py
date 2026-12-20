@@ -5,35 +5,28 @@ Provides role-based tool filtering for Orchestra agents.
 
 from __future__ import annotations
 
-import json
 from contextlib import asynccontextmanager
 from datetime import datetime
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, AsyncGenerator
 
 from anthropic import AsyncAnthropic
 from anthropic.lib.tools.mcp import async_mcp_tool
-from mcp import ClientSession
-from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
+
+from mcp import ClientSession
 
 from src.config import settings
 from src.gitea_orchestra.mcp_operations import GiteaMCPOperations
 from src.gitea_orchestra.models import Issue, IssueState, PRState, PullRequest
 
-if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
-
 
 class GiteaMCPClient(GiteaMCPOperations):
     """Wrapper for Gitea MCP server using Anthropic SDK's async_mcp_tool.
 
-    Attributes:
-        _mcp_client: The MCP client session.
-        _stdio_context: The stdio transport context.
-        _tools: Filtered list of available tools.
-        _all_tools: All available tools (unfiltered).
-        _anthropic: Async Anthropic client.
+    Connects to a streamable-HTTP MCP endpoint configured via
+    ``settings.MCP_GITEA_URL`` (default ``http://localhost:8080/mcp``).
+    ``connect()`` is re-entrant: calling it while already connected yields the
+    existing client instead of opening a duplicate transport.
     """
 
     def __init__(self) -> None:
@@ -44,89 +37,40 @@ class GiteaMCPClient(GiteaMCPOperations):
         self._anthropic = AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
 
     @staticmethod
-    def _load_mcp_config() -> dict[str, Any]:
-        """Load MCP server configuration from .mcp.json.
+    def _get_gitea_mcp_params() -> str:
+        """Get the Gitea MCP streamable-HTTP endpoint URL.
 
         Returns:
-            Configuration dictionary, empty if file doesn't exist.
+            MCP server URL string (from ``settings.MCP_GITEA_URL``).
         """
-        config_path = Path(".mcp.json")
-        if config_path.exists():
-            with config_path.open() as f:
-                data: dict[str, Any] = json.load(f)
-                return data
-        return {}
-
-    @staticmethod
-    def _get_gitea_mcp_params() -> StdioServerParameters | str:
-        """Get StdioServerParameters from .mcp.json config or fallback to settings.
-
-        Returns:
-            Configured StdioServerParameters for the Gitea MCP server or SSE URL.
-        """
-        mcp_config = GiteaMCPClient._load_mcp_config()
-        gitea_config = mcp_config.get("mcpServers", {}).get("gitea", {})
-
-        if gitea_config and gitea_config.get("type") == "stdio":
-            command = gitea_config.get("command", "docker")
-            args = gitea_config.get("args", [])
-            env = gitea_config.get("env", {})
-            # Override with settings if available (allows runtime overrides)
-            if settings.GITEA_URL:
-                env["GITEA_HOST"] = settings.GITEA_URL
-            if settings.MCP_GITEA_TOKEN:
-                env["GITEA_ACCESS_TOKEN"] = settings.MCP_GITEA_TOKEN
-            if settings.MCP_GITEA_SCOPES:
-                env["GITEA_SCOPES"] = settings.MCP_GITEA_SCOPES
-            return StdioServerParameters(command=command, args=args, env=env)
-
-        # Fallback to network MCP server (gitea-mcp service) using Streamable HTTP
-        return "http://gitea-mcp:8080/mcp"
+        return settings.MCP_GITEA_URL or "http://localhost:8080/mcp"
 
     @asynccontextmanager
     async def connect(self) -> AsyncGenerator[GiteaMCPClient, None]:
-        """Connect to the Gitea MCP server using config from .mcp.json.
+        """Connect to the Gitea MCP server (streamable HTTP).
+
+        Re-entrant: if already connected, yields self without opening a new
+        transport.
 
         Yields:
             Connected GiteaMCPClient instance.
         """
-        server_params = self._get_gitea_mcp_params()
+        if self._mcp_client is not None:
+            yield self
+            return
 
-        if isinstance(server_params, str):
-            # Use Streamable HTTP client for HTTP-based MCP server
-            async with (
-                streamable_http_client(server_params) as (read, write),
-                ClientSession(read, write) as mcp_client,
-            ):
+        server_url = self._get_gitea_mcp_params()
+        async with streamable_http_client(server_url) as (read, write):
+            async with ClientSession(read, write) as mcp_client:
                 await mcp_client.initialize()
                 self._mcp_client = mcp_client
 
-                # List available tools
-                tools_result = await mcp_client.list_tools()
-                self._all_tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
-                self._tools = self._all_tools  # Default to all tools
-
                 try:
-                    yield self
-                finally:
-                    self._mcp_client = None
-                    self._tools = []
-                    self._all_tools = []
-        else:
-            # Use stdio client for local MCP server
-            async with (
-                stdio_client(server_params) as (read, write),
-                ClientSession(read, write) as mcp_client,
-            ):
-                await mcp_client.initialize()
-                self._mcp_client = mcp_client
-
-                # List available tools
-                tools_result = await mcp_client.list_tools()
-                self._all_tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
-                self._tools = self._all_tools  # Default to all tools
-
-                try:
+                    tools_result = await mcp_client.list_tools()
+                    self._all_tools = [
+                        async_mcp_tool(tool, mcp_client) for tool in tools_result.tools
+                    ]
+                    self._tools = self._all_tools
                     yield self
                 finally:
                     self._mcp_client = None

@@ -1,19 +1,17 @@
 """Claude Code SDK Agent Wrapper for Orchestra.
 
-Wraps the claude-code-sdk to run specialized agents with role-specific
-system prompts and MCP tool filtering.
+Wraps the anthropic SDK to run specialized agents in-process (no Claude CLI subprocess)
+with role-specific system prompts and MCP tool filtering using tool_runner().
 """
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import json
-import os
-import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+
+from anthropic import AsyncAnthropic
 
 from src.config import settings
 from src.observability.logging import LoggingConfig
@@ -27,13 +25,13 @@ logger = LoggingConfig.get_logger(__name__)
 
 
 class ClaudeSDKAgent:
-    """Wrapper for running Claude Code CLI as an agent.
+    """In-process agent using Anthropic SDK tool_runner (no Claude CLI subprocess).
 
     Attributes:
         role: The agent's role (ARCHITECT, CODER, REVIEWER, etc.).
         issue_id: The issue ID being worked on.
         mcp_client: Gitea MCP client for tool access.
-        working_dir: Working directory for the agent.
+        working_dir: Working directory for the agent (local scratchpad).
         mode: Operation mode ("propose" or "apply").
         owner: Repository owner.
         repo: Repository name.
@@ -90,7 +88,7 @@ class ClaudeSDKAgent:
         Returns:
             Role-specific system prompt.
         """
-        prompts = {
+        prompts: dict[AgentRole, str] = {
             AgentRole.ARCHITECT: """You are the Architect agent for Gitea Orchestra.
 Your role: Analyze requirements, design system architecture, create technical specifications.
 
@@ -120,7 +118,7 @@ Responsibilities:
 - Create PR to develop branch
 
 Output format: JSON matching CoderProposal schema.
-Available tools: MCP Gitea tools (filtered), filesystem access in sandbox.
+Available tools: MCP Gitea tools (filtered), filesystem access in workspace.
 
 Guidelines:
 - Follow project coding standards (Google docstrings, type hints, etc.)
@@ -205,7 +203,6 @@ Your task: Execute your role's responsibilities for this issue.
 Output your result as JSON matching your role's proposal schema.
 """
 
-        # Add role-specific instructions
         role_instructions = {
             AgentRole.ARCHITECT: """
 Analyze the issue and create an architecture proposal.
@@ -215,9 +212,9 @@ Create a design PR if needed.
 """,
             AgentRole.CODER: f"""
 Read the architect proposal and create an implementation plan.
-Implement code in the sandbox workspace at {self.working_dir}.
-Run tests, lint, type-check.
-Create feature branch and PR to develop.
+Implement code changes on feature branch feature/issue-{self.issue_id} in repo {self.owner}/{self.repo}.
+Write files via MCP create_or_update_file on the feature branch.
+Create feature branch and PR to main via MCP pull_request_write.
 Output JSON with: implementation_plan, file_list, test_strategy.
 """,
             AgentRole.REVIEWER: """
@@ -240,7 +237,7 @@ Post security review on PR via MCP.
         return base_prompt + role_instructions.get(self.role, "")
 
     async def run(self, context: dict[str, Any]) -> AgentExecutionResult:
-        """Run the agent with given context.
+        """Run the agent in-process using Anthropic SDK tool_runner.
 
         Args:
             context: Context dictionary with issue details.
@@ -249,72 +246,46 @@ Post security review on PR via MCP.
             AgentExecutionResult with execution outcome.
         """
         task_prompt = self._build_task_prompt(context)
+        tools = self.mcp_client.get_tools()
 
-        # Prepare environment with MCP configuration
-        env = os.environ.copy()
-        env.update(
-            {
-                "ANTHROPIC_API_KEY": settings.ANTHROPIC_API_KEY,
-                "ANTHROPIC_AUTH_TOKEN": settings.ANTHROPIC_AUTH_TOKEN or "",
-                "ANTHROPIC_BASE_URL": settings.ANTHROPIC_BASE_URL or "",
-                "GITEA_HOST": settings.GITEA_URL,
-                "GITEA_ACCESS_TOKEN": settings.MCP_GITEA_TOKEN or "",
-                "GITEA_SCOPES": settings.MCP_GITEA_SCOPES,
-            }
+        # Proxy uses ANTHROPIC_AUTH_TOKEN (Bearer); AsyncAnthropic allows only one credential
+        if settings.ANTHROPIC_AUTH_TOKEN:
+            client = AsyncAnthropic(
+                auth_token=settings.ANTHROPIC_AUTH_TOKEN,
+                base_url=settings.ANTHROPIC_BASE_URL or None,
+                timeout=600.0,
+            )
+        else:
+            client = AsyncAnthropic(
+                api_key=settings.ANTHROPIC_API_KEY,
+                base_url=settings.ANTHROPIC_BASE_URL or None,
+                timeout=600.0,
+            )
+
+        logger.info(
+            "Running agent in-process with tool_runner",
+            role=self.role.value,
+            issue_id=self.issue_id,
+            tool_count=len(tools),
         )
 
-        # Write system prompt to temp file
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
-            f.write(self.system_prompt)
-            system_prompt_file = f.name
-
-        # Write MCP config for Claude CLI
-        mcp_config = self._generate_mcp_config()
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            json.dump(mcp_config, f)
-            mcp_config_file = f.name
-
         try:
-            # Build claude CLI command with MCP config
-            cmd = [
-                "claude",
-                "--allow-dangerously-skip-permissions",
-                "--system-prompt-file",
-                system_prompt_file,
-                "--mcp-config",
-                mcp_config_file,
-                # Using stdin instead of --print to avoid hanging
-            ]
+            runner = client.beta.messages.tool_runner(
+                model=settings.CLAUDE_MODEL or "claude-sonnet-5-5",
+                max_tokens=settings.CLAUDE_MAX_TOKENS or 4096,
+                system=self.system_prompt,
+                messages=[{"role": "user", "content": task_prompt}],
+                tools=tools,
+            )
+            final_message = await runner.until_done()
+
+            output = ""
+            for block in final_message.content:
+                if hasattr(block, "text") and block.text:
+                    output += block.text
 
             logger.info(
-                "Running agent", role=self.role.value, issue_id=self.issue_id, cmd=" ".join(cmd[:4])
-            )
-
-            # Run claude CLI with prompt via stdin
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                cwd=str(self.working_dir),
-                env=env,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                stdin=asyncio.subprocess.PIPE,
-            )
-
-            # Send task prompt via stdin
-            stdout, stderr = await process.communicate(input=task_prompt.encode("utf-8"))
-
-            if process.returncode != 0:
-                error_msg = stderr.decode("utf-8") if stderr else "Unknown error"
-                logger.error("Agent failed", role=self.role.value, error=error_msg)
-                return AgentExecutionResult(
-                    success=False,
-                    output="",
-                    error=error_msg,
-                )
-
-            output = stdout.decode("utf-8") if stdout else ""
-            logger.info(
-                "Agent completed",
+                "Agent completed successfully in-process",
                 role=self.role.value,
                 issue_id=self.issue_id,
                 output_len=len(output),
@@ -325,34 +296,15 @@ Post security review on PR via MCP.
                 output=output,
             )
 
-        finally:
-            # Cleanup temp files
-            with contextlib.suppress(OSError):
-                Path(system_prompt_file).unlink()
-            with contextlib.suppress(OSError):
-                Path(mcp_config_file).unlink()
-
-    def _generate_mcp_config(self) -> dict[str, Any]:
-        """Generate MCP config for Claude CLI with allowed tools for this role/mode.
-
-        Returns:
-            MCP configuration dictionary.
-        """
-        tools = self.mcp_client.get_tools()
-        tool_names = [t.name for t in tools if hasattr(t, "name")]
-
-        # Use streamable HTTP to connect to gitea-mcp service instead of docker run
-        return {
-            "mcpServers": {
-                "gitea": {
-                    "type": "http",
-                    "url": "http://gitea-mcp:8080/mcp",
-                    "env": {
-                        "GITEA_HOST": settings.GITEA_URL,
-                        "GITEA_ACCESS_TOKEN": settings.MCP_GITEA_TOKEN or "",
-                        "GITEA_SCOPES": settings.MCP_GITEA_SCOPES,
-                    },
-                }
-            },
-            "allowedTools": tool_names,
-        }
+        except Exception as e:
+            logger.exception(
+                "Agent failed in-process",
+                role=self.role.value,
+                issue_id=self.issue_id,
+                error=str(e),
+            )
+            return AgentExecutionResult(
+                success=False,
+                output="",
+                error=str(e),
+            )

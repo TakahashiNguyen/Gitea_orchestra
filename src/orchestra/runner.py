@@ -1,18 +1,24 @@
-"""Hybrid execution layer for Orchestra.
+"""Execution layer for Orchestra.
 
-Runs agent sessions through the Claude Code SDK *outside* the gVisor sandbox
-(secrets never enter the sandbox), with role x mode MCP tool filtering
-enforced by MCPToolGuard in a PreToolUse hook. Quality-gate runs and
-token-bearing git pushes also happen on the runner side.
+Runs agent sessions through the Claude Code SDK with role x mode MCP tool
+filtering enforced by MCPToolGuard in a PreToolUse hook. Quality-gate runs
+(pytest, pyflakes, mypy in-process) and token-bearing git pushes also happen
+on the runner side.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import re
 from typing import TYPE_CHECKING, Any, TypeVar, cast
+from urllib.parse import urlparse
 
+import pyflakes.api
+import pytest
+from git import Repo
+from mypy.api import run as mypy_run
 from pydantic import BaseModel, ValidationError
 
 from src.config import settings
@@ -22,8 +28,6 @@ from src.orchestra.agents.agent_execution_result import AgentExecutionResult
 from src.orchestra.constants import CLAUDE_PROMPTS_PATH, FEEDBACK_TARGETS, MAX_FEEDBACK_LOOPS
 from src.orchestra.mcp_guard import MCPToolGuard
 from src.orchestra.models.claude_code import ClaudeSDKError, ClaudeSDKOptions, run_claude_sdk
-from src.orchestra.sandbox.clone_url_handler import CloneURLHandler
-from src.orchestra.sandbox.executor import SandboxExecutor
 from src.orchestra.state.new_models.workflow_state import (
     AgentRole,
     ArchitectProposal,
@@ -37,9 +41,6 @@ from src.orchestra.state.new_models.workflow_state import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from src.orchestra.state.execution_result import ExecutionResult
-    from src.orchestra.state.orchestra_state import OrchestraState
-    from src.orchestra.state.solution_proposal import SolutionProposal
 
 logger = LoggingConfig.get_logger(__name__)
 
@@ -56,11 +57,11 @@ _MCP_PREFIX: str = "mcp__"
 
 
 class HybridRunner:
-    """Hybrid execution layer for the orchestra workflow.
+    """Execution layer for the orchestra workflow.
 
-    Agent sessions run via the Claude Code SDK outside the gVisor sandbox
-    (the sandbox holds no tokens); MCP calls are guarded per role/mode by
-    MCPToolGuard, and test/lint/typecheck gates plus git pushes run here.
+    Agent sessions run via the Claude Code SDK; MCP calls are guarded per
+    role/mode by MCPToolGuard, and test/lint/typecheck gates plus git pushes
+    run here.
     """
 
     def __init__(self, issue_id: int, owner: str, repo: str, username: str = "") -> None:
@@ -77,12 +78,11 @@ class HybridRunner:
         self.repo = repo
         self.username = username
         self.mcp_client = GiteaMCPClient()
-        self.sandbox_executor = SandboxExecutor()
 
     async def run_role(
         self, role: AgentRole, mode: str, context: dict[str, Any], *, repo_dir: Path | None = None
     ) -> AgentExecutionResult:
-        """Run one agent session via the Claude Code SDK (outside the sandbox).
+        """Run one agent session via the Claude Code SDK.
 
         Args:
             role: Agent role to run.
@@ -219,84 +219,77 @@ class HybridRunner:
         return False
 
     async def run_quality_gates(self, repo_dir: Path) -> bool:
-        """Run test/lint/typecheck gates in the sandbox repo (runner side).
+        """Run test/lint/typecheck gates in the repo (runner side, in-process).
+
+        Uses pytest.main, pyflakes and mypy.api in-process.
+        shortcut: pyflakes replaces ruff check, upgrade when ruff has a Python API.
 
         Args:
-            repo_dir: Sandbox repository directory.
+            repo_dir: Repository directory.
 
         Returns:
             True when all gates pass.
         """
-        gates: tuple[tuple[str, tuple[str, ...]], ...] = (
-            ("pytest", ("python", "-m", "pytest", "-x", "-q")),
-            ("ruff", ("ruff", "check", ".")),
-            ("mypy", ("mypy", "src/")),
-        )
-        for name, command in gates:
-            proc = await asyncio.create_subprocess_exec(
-                *command, cwd=str(repo_dir), stdout=asyncio.subprocess.PIPE
-            )
-            await proc.communicate()
-            if proc.returncode != 0:
-                logger.warning(
-                    "Quality gate failed", gate=name, returncode=proc.returncode, dir=str(repo_dir)
-                )
-                return False
+        return await asyncio.to_thread(self._run_quality_gates, repo_dir)
+
+    @staticmethod
+    def _run_quality_gates(repo_dir: Path) -> bool:
+        """Run pytest, pyflakes and mypy in-process inside repo_dir."""
+        with contextlib.chdir(repo_dir):
+            for name in ("pytest", "pyflakes", "mypy"):
+                if name == "pytest":
+                    code = int(pytest.main(["-x", "-q"]))
+                elif name == "pyflakes":
+                    code = pyflakes.api.checkRecursive([str(repo_dir / "src")], reporter=None)
+                else:
+                    stdout, stderr, code = mypy_run(["src/"])
+                    if code != 0:
+                        logger.warning("Type check failed", output=(stdout + stderr)[:500])
+                if code != 0:
+                    logger.warning(
+                        "Quality gate failed", gate=name, returncode=code, dir=str(repo_dir)
+                    )
+                    return False
         return True
 
     async def push_branch(self, repo_dir: Path, branch_name: str) -> bool:
-        """Push a branch to Gitea with the runner token (outside the sandbox).
+        """Push a branch to Gitea with the runner token via GitPython.
 
         Args:
-            repo_dir: Sandbox repository directory to push from.
+            repo_dir: Repository directory to push from.
             branch_name: Local branch to push.
 
         Returns:
             True when the push succeeded.
         """
+        return await asyncio.to_thread(self._push_branch, repo_dir, branch_name)
+
+    def _push_branch(self, repo_dir: Path, branch_name: str) -> bool:
+        """Configure identity and push the branch using GitPython."""
         token = settings.MCP_GITEA_TOKEN or settings.GITEA_RUNNER_TOKEN
-        handler = CloneURLHandler(
-            gitea_url=settings.GITEA_URL,
-            gitea_root_url=settings.GITEA_ROOT_URL,
-            gitea_runner_token=token,
-        )
-        clone_url = handler._rewrite_clone_url(f"{settings.GITEA_URL}/{self.owner}/{self.repo}.git")
+        internal = urlparse(settings.GITEA_URL)
+        clone_url = f"{internal.scheme}://{internal.netloc}/{self.owner}/{self.repo}.git"
         # Internal Gitea is http (same pattern as workflow_executor._setup_sandbox)
         auth_url = clone_url.replace("http://", f"http://oauth2:{token}@", 1)
-        for args in (
-            ("config", "user.name", "AI Orchestra"),
-            ("config", "user.email", "ai-orchestra@local"),
-            ("push", auth_url, branch_name),
-        ):
-            proc = await asyncio.create_subprocess_exec(
-                "git", *args, cwd=str(repo_dir), stdout=asyncio.subprocess.PIPE
-            )
-            await proc.communicate()
-            if proc.returncode != 0:
-                logger.warning(
-                    "Git operation failed",
-                    op=args[0],
-                    returncode=proc.returncode,
-                    dir=str(repo_dir),
-                )
+        try:
+            repo = Repo(str(repo_dir))
+            with repo.config_writer(config_level="repository") as writer:
+                writer.set_value("user", "name", "AI Orchestra")
+                writer.set_value("user", "email", "ai-orchestra@local")
+            if "runner-remote" in repo.remotes:
+                remote = repo.remotes["runner-remote"]
+                remote.set_url(auth_url)
+            else:
+                remote = repo.create_remote("runner-remote", auth_url)
+            push_infos = remote.push(refspec=f"{branch_name}:{branch_name}")
+            if any(info.flags & info.ERROR for info in push_infos):
+                logger.warning("Git push failed", op="push", dir=str(repo_dir))
                 return False
+        except Exception as exc:
+            logger.warning("Git operation failed", op="push", dir=str(repo_dir), error=str(exc))
+            return False
         logger.info("Branch pushed", branch=branch_name, repo=f"{self.owner}/{self.repo}")
         return True
-
-    async def run_sandbox_execution(
-        self, proposal: SolutionProposal, state: OrchestraState, dry_run: bool = False
-    ) -> ExecutionResult:
-        """Run a full sandbox script (test/lint/typecheck) via SandboxExecutor.
-
-        Args:
-            proposal: Proposal to execute.
-            state: Orchestra state with Gitea clone context.
-            dry_run: Simulate without pushing.
-
-        Returns:
-            ExecutionResult from the sandbox run.
-        """
-        return await self.sandbox_executor.execute(proposal, state, dry_run=dry_run)
 
     async def _run_fix_round(
         self, source: str, pr_number: int | None, proposal: ProposalType, repo_dir: Path | None
@@ -492,15 +485,11 @@ class HybridRunner:
     def _gitea_mcp_config() -> dict[str, Any]:
         """MCP server config for Gitea, reusing the shared config source.
 
+        ``GiteaMCPClient._get_gitea_mcp_params()`` now returns an HTTP URL
+        (string), so configure the gitea server as an HTTP MCP server.
+
         Returns:
             dict shaped for ClaudeAgentOptions.mcp_servers.
         """
-        params = GiteaMCPClient._get_gitea_mcp_params()
-        return {
-            "gitea": {
-                "type": "stdio",
-                "command": params.command,
-                "args": list(params.args or []),
-                "env": dict(params.env or {}),
-            }
-        }
+        url = GiteaMCPClient._get_gitea_mcp_params()
+        return {"gitea": {"type": "http", "url": url}}

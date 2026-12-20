@@ -15,16 +15,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import os
-import subprocess
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
+import docker
 import httpx
 import pytest
+from docker.errors import DockerException
 from playwright.async_api import APIRequestContext, async_playwright
+from python_on_whales import DockerClient
 
 from src.config import settings
 
@@ -106,54 +107,54 @@ HTTP_BAD_REQUEST: Final[int] = 400
 _PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 
+def _get_compose_port(service: str, container_port: int) -> int | None:
+    """Resolve a compose service's host port via docker-py container labels."""
+    project_name = _get_e2e_project_name() or _PROJECT_ROOT.name.lower()
+    try:
+        client = docker.from_env()
+    except DockerException:
+        return None
+    try:
+        containers = client.containers.list(
+            filters={"label": f"com.docker.compose.project={project_name}"}
+        )
+    except DockerException:
+        return None
+    finally:
+        client.close()
+    for container in containers:
+        if container.labels.get("com.docker.compose.service") != service:
+            continue
+        ports = (container.attrs.get("NetworkSettings") or {}).get("Ports") or {}
+        bindings = ports.get(f"{container_port}/tcp") or []
+        if bindings:
+            try:
+                return int(bindings[0]["HostPort"])
+            except (KeyError, TypeError, ValueError):
+                return None
+    return None
+
+
 def _resolve_gitea_url() -> str:
     """Resolve the actual Gitea URL from docker compose dynamic port mapping.
 
     Only uses docker compose when E2E_PROJECT_NAME is set (CI environment).
     Falls back to resolving from default docker compose project for local development.
     """
-    project_name = os.getenv("E2E_PROJECT_NAME")
+    project_name = _get_e2e_project_name()
+    attempts = 60 if project_name else 10
+    for _ in range(attempts):
+        port = _get_compose_port("gitea", 3000)
+        if port:
+            return f"http://localhost:{port}"
+        time.sleep(1)
     if project_name:
-        # Wait for gitea container to be running and port to be assigned
-        for _ in range(60):  # 60 seconds max wait (increased for CI)
-            result = subprocess.run(
-                ["docker", "compose", "-p", project_name, "port", "gitea", "3000"],
-                capture_output=True,
-                text=True,
-                check=False,
-                cwd=_PROJECT_ROOT,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                port = result.stdout.strip().split(":")[-1]
-                return f"http://localhost:{port}"
-            time.sleep(1)
-        # Final attempt for error message
-        result = subprocess.run(
-            ["docker", "compose", "-p", project_name, "port", "gitea", "3000"],
-            capture_output=True,
-            text=True,
-            check=False,
-            cwd=_PROJECT_ROOT,
-        )
         raise PortResolutionError(
             service="Gitea",
             project_name=project_name,
-            stdout=result.stdout,
-            stderr=result.stderr,
+            stdout="",
+            stderr=f"port for gitea:3000 not assigned after {attempts}s",
         )
-    # Local development fallback - use default compose project
-    for _ in range(10):
-        result = subprocess.run(
-            ["docker", "compose", "port", "gitea", "3000"],
-            capture_output=True,
-            text=True,
-            check=False,
-            cwd=_PROJECT_ROOT,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            port = result.stdout.strip().split(":")[-1]
-            return f"http://localhost:{port}"
-        time.sleep(1)
     return "http://localhost:3000"
 
 
@@ -163,48 +164,20 @@ def _resolve_runner_url() -> str:
     Only uses docker compose when E2E_PROJECT_NAME is set (CI environment).
     Falls back to resolving from default docker compose project for local development.
     """
-    project_name = os.getenv("E2E_PROJECT_NAME")
+    project_name = _get_e2e_project_name()
+    attempts = 60 if project_name else 10
+    for _ in range(attempts):
+        port = _get_compose_port("ai-orchestra-runner", 5678)
+        if port:
+            return f"http://localhost:{port}"
+        time.sleep(1)
     if project_name:
-        # Wait for runner container to be running and port to be assigned
-        for _ in range(60):  # 60 seconds max wait (increased for CI)
-            result = subprocess.run(
-                ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "5678"],
-                capture_output=True,
-                text=True,
-                check=False,
-                cwd=_PROJECT_ROOT,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                port = result.stdout.strip().split(":")[-1]
-                return f"http://localhost:{port}"
-            time.sleep(1)
-        # Final attempt for error message
-        result = subprocess.run(
-            ["docker", "compose", "-p", project_name, "port", "ai-orchestra-runner", "5678"],
-            capture_output=True,
-            text=True,
-            check=False,
-            cwd=_PROJECT_ROOT,
-        )
         raise PortResolutionError(
             service="Runner",
             project_name=project_name,
-            stdout=result.stdout,
-            stderr=result.stderr,
+            stdout="",
+            stderr=f"port for ai-orchestra-runner:5678 not assigned after {attempts}s",
         )
-    # Local development fallback - use default compose project
-    for _ in range(10):
-        result = subprocess.run(
-            ["docker", "compose", "port", "ai-orchestra-runner", "5678"],
-            capture_output=True,
-            text=True,
-            check=False,
-            cwd=_PROJECT_ROOT,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            port = result.stdout.strip().split(":")[-1]
-            return f"http://localhost:{port}"
-        time.sleep(1)
     return "http://localhost:5678"
 
 
@@ -219,31 +192,30 @@ def _get_e2e_project_name() -> str | None:
 
 
 def _get_compose_services() -> list[dict[str, Any]]:
-    """Get docker compose services status."""
-    project_name = _get_e2e_project_name()
-    cmd = ["docker", "compose", "ps", "--format", "json"]
-    if project_name:
-        cmd = ["docker", "compose", "-p", project_name, "ps", "--format", "json"]
-    result = subprocess.run(
-        cmd,
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=_PROJECT_ROOT,
-    )
-    if result.returncode != 0:
+    """Get docker compose services status via docker-py container labels."""
+    project_name = _get_e2e_project_name() or _PROJECT_ROOT.name.lower()
+    try:
+        client = docker.from_env()
+    except DockerException:
         return []
-    # docker compose ps --format json emits NDJSON (one JSON object per line),
-    # not a single JSON array — parse each line separately.
+    try:
+        containers = client.containers.list(
+            filters={"label": f"com.docker.compose.project={project_name}"}
+        )
+    except DockerException:
+        return []
+    finally:
+        client.close()
     services: list[dict[str, Any]] = []
-    for raw_line in result.stdout.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            services.append(json.loads(line))
-        except json.JSONDecodeError:
-            return []
+    for container in containers:
+        state = container.attrs.get("State") or {}
+        health = (state.get("Health") or {}).get("Status", "")
+        services.append(
+            {
+                "Service": container.labels.get("com.docker.compose.service", ""),
+                "Health": health,
+            }
+        )
     return services
 
 
@@ -289,18 +261,13 @@ def _ensure_services_healthy() -> None:
 
     if project_name:
         print(f"Starting docker compose services (project: {project_name})...")
-        subprocess.run(
-            ["docker", "compose", "-p", project_name, "up", "-d", "--build"],
-            cwd=_PROJECT_ROOT,
-            check=True,
-        )
     else:
         print("Starting docker compose services...")
-        subprocess.run(
-            ["docker", "compose", "up", "-d", "--build"],
-            cwd=_PROJECT_ROOT,
-            check=True,
-        )
+    # shortcut: python-on-whales shells out to docker compose binary, no pure-Python compose SDK
+    DockerClient(
+        compose_project_directory=str(_PROJECT_ROOT),
+        compose_project_name=project_name,
+    ).compose.up(detach=True, build=True)
 
     print("Waiting for services to become healthy...")
     target_services = {"gitea", "redis", "ai-orchestra-runner"}

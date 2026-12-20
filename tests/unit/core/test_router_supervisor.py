@@ -39,7 +39,6 @@ parse_webhook_payload = WebhookPayloadParser.parse_webhook_payload
 def supervisor() -> MultiAgentSupervisor:
     """Create a supervisor with patched heavy components."""
     with (
-        patch("src.orchestra.router.supervisor.SkillLoader", MagicMock()),
         patch("src.orchestra.router.supervisor.SolutionProposer", MagicMock()),
         patch("src.orchestra.router.supervisor.SandboxExecutor", MagicMock()),
         patch("src.orchestra.router.supervisor.GiteaClient", MagicMock()),
@@ -82,16 +81,14 @@ class TestSupervisorInit:
     """Tests for MultiAgentSupervisor initialization."""
 
     def test_init_creates_components(self) -> None:
-        """__init__ creates skill loader, agents, proposer, executor, client, graph."""
+        """__init__ creates agents, proposer, executor, client, graph."""
         with (
-            patch("src.orchestra.router.supervisor.SkillLoader") as mock_loader,
             patch("src.orchestra.router.supervisor.SolutionProposer") as mock_proposer,
             patch("src.orchestra.router.supervisor.SandboxExecutor") as mock_executor,
             patch("src.orchestra.router.supervisor.GiteaClient") as mock_client,
             patch.object(MultiAgentSupervisor, "_build_graph", return_value="graph") as build,
         ):
             supervisor = MultiAgentSupervisor()
-            assert supervisor.skill_loader is mock_loader.return_value
             assert supervisor.proposer is mock_proposer.return_value
             assert supervisor.executor is mock_executor.return_value
             assert supervisor.gitea_client is mock_client.return_value
@@ -101,7 +98,6 @@ class TestSupervisorInit:
     def test_init_agents_dict(self) -> None:
         """All six roles map to agent instances."""
         with (
-            patch("src.orchestra.router.supervisor.SkillLoader", MagicMock()),
             patch("src.orchestra.router.supervisor.SolutionProposer", MagicMock()),
             patch("src.orchestra.router.supervisor.SandboxExecutor", MagicMock()),
             patch("src.orchestra.router.supervisor.GiteaClient", MagicMock()),

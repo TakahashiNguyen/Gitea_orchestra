@@ -199,7 +199,15 @@ class Settings(BaseSettings):
     ]
     MCP_GITEA_SCOPES: Annotated[
         str,
-        Field(default="issue,pull_request", description="gitea-mcp tool scopes"),
+        Field(default="issue,pull_request,file,branch,repository",
+              description="gitea-mcp tool scopes"),
+    ]
+    MCP_GITEA_URL: Annotated[
+        str,
+        Field(
+            default="http://localhost:8080/mcp",
+            description="gitea-mcp streamable HTTP endpoint",
+        ),
     ]
 
     # Anthropic Configuration
@@ -420,7 +428,7 @@ class Settings(BaseSettings):
     ORCHESTRA_STATE_PATH: Annotated[
         str,
         Field(
-            default=".agent-workflow",
+            default="/tmp/orchestra-state",
             description="Path for file-based workflow state",
         ),
     ]

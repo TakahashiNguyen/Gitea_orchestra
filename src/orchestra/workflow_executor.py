@@ -6,13 +6,9 @@ with guardrails, human approval gates, and direct interaction protocols.
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from src.config import settings
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
 from src.observability.logging import LoggingConfig
 from src.orchestra.agents.claude_sdk_agent_pool import ClaudeSDKAgentPool
-from src.orchestra.sandbox.clone_url_handler import CloneURLHandler
 from src.orchestra.sandbox.sandbox_manager import SandboxManager
 from src.orchestra.state.new_models.state_manager import StateManager
 from src.orchestra.state.new_models.workflow_state import (
@@ -42,17 +38,8 @@ class WorkflowExecutor:
         self.repo = repo
         self.state_manager = StateManager()
         self.mcp_client = GiteaMCPClient()
-        # Sandbox path includes owner/repo for multi-repo support
-        self.sandbox_base = (
-            Path(settings.ORCHESTRA_SANDBOX_BASE_PATH) / owner / repo / str(issue_id)
-        )
-        self.agent_pool = ClaudeSDKAgentPool(issue_id, self.mcp_client, self.sandbox_base)
-        self.sandbox_manager = SandboxManager(self.sandbox_base, owner, repo)
-        self.clone_url_handler = CloneURLHandler(
-            gitea_url=settings.GITEA_URL,
-            gitea_root_url=settings.GITEA_ROOT_URL,
-            gitea_runner_token=settings.GITEA_RUNNER_TOKEN,
-        )
+        self.agent_pool = ClaudeSDKAgentPool(issue_id, self.mcp_client)
+        self.sandbox_manager = SandboxManager(self.mcp_client, owner, repo, issue_id)
         self._phase_runner = PhaseRunner(
             _PhaseRunnerConfig(
                 issue_id=issue_id,
@@ -160,18 +147,17 @@ class WorkflowExecutor:
         self.state_manager.update_state(self.issue_id, state)
 
         # Post final comment via MCP
-        async with self.mcp_client.connect():
-            await self.mcp_client.comment_issue(
-                owner=self.owner,
-                repo=self.repo,
-                number=self.issue_id,
-                body=(
-                    "✅ **Orchestra Workflow Complete**\n\n"
-                    f"All phases passed for issue #{self.issue_id}.\n"
-                    "The feature branch is ready. Please create a PR from `develop`\n"
-                    "to `main` to merge."
-                ),
-            )
+        await self.mcp_client.comment_issue(
+            owner=self.owner,
+            repo=self.repo,
+            number=self.issue_id,
+            body=(
+                "✅ **Orchestra Workflow Complete**\n\n"
+                f"All phases passed for issue #{self.issue_id}.\n"
+                f"The feature branch `{self.sandbox_manager.feature_branch}` is ready.\n"
+                "Please create a PR from the feature branch to `main` to merge."
+            ),
+        )
 
     async def _resume_workflow(self, state: WorkflowState) -> bool:
         """Resume workflow from the current role after approval."""

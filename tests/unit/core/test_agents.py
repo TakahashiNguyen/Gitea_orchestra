@@ -31,11 +31,10 @@ class TestBaseAgent:
     @pytest.fixture
     def mock_skill_loader(self) -> Iterator[MagicMock]:
         """Mock skill loader."""
-        with patch("src.skills.loader.SkillLoader") as mock:
-            mock_instance = MagicMock()
-            mock_instance.get_skills_for_agent.return_value = []
-            mock.return_value = mock_instance
-            yield mock_instance
+        mock_instance = MagicMock()
+        mock_instance.get_skills_for_agent.return_value = []
+        mock_instance.format_skills_for_prompt.return_value = ""
+        yield mock_instance
 
     @pytest.fixture
     def sample_user(self) -> User:

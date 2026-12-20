@@ -6,7 +6,7 @@ All classes and functions use strict typing with full type annotations and Googl
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.observability.logging import LoggingConfig
 from src.orchestra.agents.base import BaseAgent
@@ -16,7 +16,6 @@ from src.webhook.models.types import AnyPayload
 
 if TYPE_CHECKING:
     from src.orchestra.state.orchestra_state import OrchestraState
-    from src.skills.loader import SkillLoader
 
 logger = LoggingConfig.get_logger(__name__)
 
@@ -29,7 +28,7 @@ class DevOpsAgent(BaseAgent):
         skill_loader: Skill loader instance.
     """
 
-    def __init__(self, skill_loader: SkillLoader) -> None:
+    def __init__(self, skill_loader: Any = None) -> None:
         """Initialize the DevOps agent.
 
         Args:
