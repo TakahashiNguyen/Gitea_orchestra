@@ -111,17 +111,31 @@ class OrchestraSetupTUI:
     async def start_runner(self) -> tuple[bool, bool]:
         """Start the runner service.
 
+        The Orchestra runner runs in-process on the host (no Docker container),
+        so this step only probes the host port. If a runner container exists in
+        compose, start it; otherwise skip and probe localhost directly.
+
         Returns:
             Tuple of (health_ok, ready_ok).
         """
         print("\nStep 5/9 — Starting the runner")
-        if self._cfg.do_restart:
-            print("  (first run builds the runner image; this can take a few minutes)")
+        if self._cfg.do_restart and self._runner_service_exists():
+            print("  (starting runner container via compose)")
             self._docker.up_service(RUNNER_SERVICE)
+        else:
+            print("  Runner runs in-process on host — skipping compose start")
         health, ready = await self._runner.wait_ready()
         print(f"  runner /healthz: {'OK' if health else 'not ready'}")
         print(f"  runner /readyz:  {'OK' if ready else 'not ready'}")
         return health, ready
+
+    def _runner_service_exists(self) -> bool:
+        """Check whether the runner service is defined in docker-compose."""
+        try:
+            compose_text = self._cfg.compose_file.read_text(encoding="utf-8")
+            return f"{RUNNER_SERVICE}:" in compose_text
+        except Exception:
+            return False
 
     async def register_mcp(self) -> None:
         """Register gitea-mcp with Claude Code."""

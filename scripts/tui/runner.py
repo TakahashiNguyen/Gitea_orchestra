@@ -50,7 +50,10 @@ class RunnerManager:
         return health, ready
 
     def _probe(self, endpoint: str) -> bool:
-        """Probe one runner endpoint inside the container.
+        """Probe one runner endpoint.
+
+        First tries the host port directly (runner runs in-process on host),
+        then falls back to ``docker compose exec`` inside the container.
 
         Args:
             endpoint: Path after the host (e.g. "healthz").
@@ -58,6 +61,18 @@ class RunnerManager:
         Returns:
             True when curl exits 0.
         """
+        import urllib.request
+
+        # Try host port first (runner runs in-process on host, not in Docker)
+        try:
+            urllib.request.urlopen(
+                f"http://localhost:{RUNNER_PORT}/{endpoint}", timeout=3.0
+            )
+            return True
+        except Exception:
+            pass
+
+        # Fallback: docker compose exec inside container
         try:
             output = self._docker._compose.compose.execute(
                 self._service,
