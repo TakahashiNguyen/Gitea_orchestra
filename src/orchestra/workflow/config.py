@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
 from src.orchestra.agents.claude_sdk_agent_pool import ClaudeSDKAgentPool
-from src.orchestra.sandbox.gitea_workspace import GiteaWorkspace
+from src.orchestra.host_workspace.gitea_workspace import GiteaWorkspace
 from src.orchestra.state.new_models.state_manager import StateManager
 
 
