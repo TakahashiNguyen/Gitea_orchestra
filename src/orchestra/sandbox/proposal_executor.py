@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 logger = LoggingConfig.get_logger(__name__)
 
 
-class SandboxExecutor:
+class ProposalExecutor:
     """In-process executor for a selected solution proposal.
 
     The host runner does not use a git sandbox. ``execute`` builds an
@@ -29,7 +29,7 @@ class SandboxExecutor:
     """
 
     def __init__(self) -> None:
-        """Initialize the in-process sandbox executor."""
+        """Initialize the in-process proposal executor."""
         self._executions: list[dict[str, Any]] = []
 
     async def execute(

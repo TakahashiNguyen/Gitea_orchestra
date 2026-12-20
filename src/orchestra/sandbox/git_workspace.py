@@ -19,11 +19,11 @@ if TYPE_CHECKING:
 logger = LoggingConfig.get_logger(__name__)
 
 
-class GitManager:
+class GitWorkspace:
     """Manages git operations for a workflow using gitpython."""
 
     def __init__(self, repo_path: Path, owner: str, repo: str) -> None:
-        """Initialize git manager.
+        """Initialize git workspace manager.
 
         Args:
             repo_path: Path to the repository.

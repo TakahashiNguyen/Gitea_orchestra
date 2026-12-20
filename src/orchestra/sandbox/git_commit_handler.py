@@ -25,11 +25,11 @@ if TYPE_CHECKING:
 logger = LoggingConfig.get_logger(__name__)
 
 
-class GitOperationsHandler:
+class GitCommitHandler:
     """Handles Git operations for committing and pushing changes."""
 
     def __init__(self) -> None:
-        """Initialize the Git operations handler."""
+        """Initialize the Git commit handler."""
 
     async def push_changes_and_create_pr(
         self,

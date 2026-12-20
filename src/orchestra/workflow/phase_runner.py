@@ -60,7 +60,7 @@ class PhaseRunner:
         self.state_manager = config.state_manager
         self.mcp_client = config.mcp_client
         self.agent_pool = config.agent_pool
-        self.sandbox_manager = config.sandbox_manager
+        self.gitea_workspace = config.gitea_workspace
 
     def _save_state(self, state: WorkflowState) -> None:
         """Persist the current workflow state."""
@@ -84,7 +84,7 @@ class PhaseRunner:
         self._save_state(state)
 
         # Ensure the feature branch exists before writing architecture docs.
-        await self.sandbox_manager.setup()
+        await self.gitea_workspace.setup()
 
         context = {
             "issue_id": self.issue_id,
@@ -92,7 +92,7 @@ class PhaseRunner:
             "repo": self.repo,
             "phase": "architect",
             "action": "analyze",
-            "feature_branch": self.sandbox_manager.feature_branch,
+            "feature_branch": self.gitea_workspace.feature_branch,
         }
 
         agent = self.agent_pool.create_agent(AgentRole.ARCHITECT, mode="propose")
@@ -149,7 +149,7 @@ class PhaseRunner:
             "phase": "coder",
             "action": "implement",
             "architect_proposal": arch_proposal_data,
-            "feature_branch": self.sandbox_manager.feature_branch,
+            "feature_branch": self.gitea_workspace.feature_branch,
         }
 
         agent = self.agent_pool.create_agent(AgentRole.CODER, mode="apply")
@@ -176,12 +176,12 @@ class PhaseRunner:
 
         # Create PR from the feature branch to the default branch via MCP.
         pr_number: int | None = None
-        base_branch = await self.sandbox_manager._default_branch()
-        pr_number = await self.sandbox_manager.create_pull_request(
+        base_branch = await self.gitea_workspace._default_branch()
+        pr_number = await self.gitea_workspace.create_pull_request(
             title=f"feat: implement issue #{self.issue_id}",
             body=(
                 f"Implements issue #{self.issue_id} from Coder phase.\n\n"
-                f"Feature branch: `{self.sandbox_manager.feature_branch}`\n"
+                f"Feature branch: `{self.gitea_workspace.feature_branch}`\n"
                 f"Target: `{base_branch}`"
             ),
         )
@@ -191,7 +191,7 @@ class PhaseRunner:
             state.complete_phase(AgentRole.CODER)
         self._save_state(state)
 
-        guardrail_passed = await self.sandbox_manager.run_guardrails()
+        guardrail_passed = await self.gitea_workspace.run_guardrails()
         if not guardrail_passed:
             logger.warning("Coder guardrails failed", issue_id=self.issue_id)
 
@@ -223,7 +223,7 @@ class PhaseRunner:
             "phase": "reviewer",
             "action": "review",
             "pr_number": pr_number,
-            "feature_branch": self.sandbox_manager.feature_branch,
+            "feature_branch": self.gitea_workspace.feature_branch,
         }
 
         agent = self.agent_pool.create_agent(AgentRole.REVIEWER, mode="propose")
@@ -345,7 +345,7 @@ class PhaseRunner:
                 path="docs/architecture/overview.md",
                 content=self._architect_overview(proposal),
                 message=f"docs(arch): Add architecture overview for issue #{self.issue_id}",
-                branch_name=self.sandbox_manager.feature_branch,
+                branch_name=self.gitea_workspace.feature_branch,
             )
         )
         for i, adr in enumerate(proposal.decisions):
@@ -362,7 +362,7 @@ class PhaseRunner:
                         f"**Date:** {adr.created_at.isoformat()}\n"
                     ),
                     message=f"docs(arch): Add ADR {i + 1} for issue #{self.issue_id}",
-                    branch_name=self.sandbox_manager.feature_branch,
+                    branch_name=self.gitea_workspace.feature_branch,
                 )
             )
         await self.mcp_client.create_or_update_file(
@@ -372,7 +372,7 @@ class PhaseRunner:
                 path="docs/usecase/use-case.md",
                 content=self._usecase_spec(self.issue_id, proposal),
                 message=f"docs(usecase): Add use case spec for issue #{self.issue_id}",
-                branch_name=self.sandbox_manager.feature_branch,
+                branch_name=self.gitea_workspace.feature_branch,
             )
         )
 
@@ -441,7 +441,7 @@ class PhaseRunner:
                 "phase": "coder",
                 "action": "fix",
                 "pr_number": pr_number,
-                "feature_branch": self.sandbox_manager.feature_branch,
+                "feature_branch": self.gitea_workspace.feature_branch,
                 "review_findings": [f.model_dump() for f in proposal.findings],
             }
             agent = self.agent_pool.create_agent(
@@ -460,7 +460,7 @@ class PhaseRunner:
                 "phase": "reviewer",
                 "action": "review",
                 "pr_number": pr_number,
-                "feature_branch": self.sandbox_manager.feature_branch,
+                "feature_branch": self.gitea_workspace.feature_branch,
             }
             agent = self.agent_pool.create_agent(AgentRole.REVIEWER, mode="propose")
             result = await agent.run(context)

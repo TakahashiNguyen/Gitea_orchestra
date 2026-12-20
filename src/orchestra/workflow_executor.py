@@ -9,7 +9,7 @@ from __future__ import annotations
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
 from src.observability.logging import LoggingConfig
 from src.orchestra.agents.claude_sdk_agent_pool import ClaudeSDKAgentPool
-from src.orchestra.sandbox.sandbox_manager import SandboxManager
+from src.orchestra.sandbox.gitea_workspace import GiteaWorkspace
 from src.orchestra.state.new_models.state_manager import StateManager
 from src.orchestra.state.new_models.workflow_state import (
     AgentRole,
@@ -39,7 +39,7 @@ class WorkflowExecutor:
         self.state_manager = StateManager()
         self.mcp_client = GiteaMCPClient()
         self.agent_pool = ClaudeSDKAgentPool(issue_id, self.mcp_client)
-        self.sandbox_manager = SandboxManager(self.mcp_client, owner, repo, issue_id)
+        self.gitea_workspace = GiteaWorkspace(self.mcp_client, owner, repo, issue_id)
         self._phase_runner = PhaseRunner(
             _PhaseRunnerConfig(
                 issue_id=issue_id,
@@ -48,7 +48,7 @@ class WorkflowExecutor:
                 state_manager=self.state_manager,
                 mcp_client=self.mcp_client,
                 agent_pool=self.agent_pool,
-                sandbox_manager=self.sandbox_manager,
+                gitea_workspace=self.gitea_workspace,
             )
         )
 
@@ -154,7 +154,7 @@ class WorkflowExecutor:
             body=(
                 "✅ **Orchestra Workflow Complete**\n\n"
                 f"All phases passed for issue #{self.issue_id}.\n"
-                f"The feature branch `{self.sandbox_manager.feature_branch}` is ready.\n"
+                f"The feature branch `{self.gitea_workspace.feature_branch}` is ready.\n"
                 "Please create a PR from the feature branch to `main` to merge."
             ),
         )

@@ -21,7 +21,7 @@ from src.orchestra.agents.reviewer import ReviewerAgent
 from src.orchestra.agents.security import SecurityAgent
 from src.orchestra.agents.team_lead import TeamLeadAgent
 from src.orchestra.proposer import SolutionProposer
-from src.orchestra.sandbox.main_executor import SandboxExecutor
+from src.orchestra.sandbox.proposal_executor import ProposalExecutor
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.serialization import MinimalOrchestraState
@@ -78,7 +78,7 @@ class MultiAgentSupervisor:
             AgentRole.TEAM_LEAD: TeamLeadAgent(),
         }
         self.proposer = SolutionProposer()
-        self.executor = SandboxExecutor()
+        self.executor = ProposalExecutor()
         self.gitea_client = GiteaClient()
         self._graph = self._build_graph()
 

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from src.gitea_orchestra.mcp_client import GiteaMCPClient
 from src.orchestra.agents.claude_sdk_agent_pool import ClaudeSDKAgentPool
-from src.orchestra.sandbox.sandbox_manager import SandboxManager
+from src.orchestra.sandbox.gitea_workspace import GiteaWorkspace
 from src.orchestra.state.new_models.state_manager import StateManager
 
 
@@ -18,4 +18,4 @@ class _PhaseRunnerConfig:
     state_manager: StateManager
     mcp_client: GiteaMCPClient
     agent_pool: ClaudeSDKAgentPool
-    sandbox_manager: SandboxManager
+    gitea_workspace: GiteaWorkspace

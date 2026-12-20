@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 logger = LoggingConfig.get_logger(__name__)
 
 
-class SandboxManager:
-    """Manages sandbox workspace for a workflow using MCP only."""
+class GiteaWorkspace:
+    """Manages Gitea feature-branch workspace for a workflow using MCP only."""
 
     def __init__(
         self,
@@ -32,7 +32,7 @@ class SandboxManager:
         repo: str,
         issue_id: int | None = None,
     ) -> None:
-        """Initialize sandbox manager.
+        """Initialize Gitea workspace manager.
 
         Args:
             mcp: Connected Gitea MCP client.

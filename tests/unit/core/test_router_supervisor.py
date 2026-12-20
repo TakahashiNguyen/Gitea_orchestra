@@ -40,7 +40,7 @@ def supervisor() -> MultiAgentSupervisor:
     """Create a supervisor with patched heavy components."""
     with (
         patch("src.orchestra.router.supervisor.SolutionProposer", MagicMock()),
-        patch("src.orchestra.router.supervisor.SandboxExecutor", MagicMock()),
+        patch("src.orchestra.router.supervisor.ProposalExecutor", MagicMock()),
         patch("src.orchestra.router.supervisor.GiteaClient", MagicMock()),
         patch.object(MultiAgentSupervisor, "_build_graph", return_value=MagicMock()),
     ):
@@ -99,7 +99,7 @@ class TestSupervisorInit:
         """All six roles map to agent instances."""
         with (
             patch("src.orchestra.router.supervisor.SolutionProposer", MagicMock()),
-            patch("src.orchestra.router.supervisor.SandboxExecutor", MagicMock()),
+            patch("src.orchestra.router.supervisor.ProposalExecutor", MagicMock()),
             patch("src.orchestra.router.supervisor.GiteaClient", MagicMock()),
             patch.object(MultiAgentSupervisor, "_build_graph", return_value=MagicMock()),
         ):
