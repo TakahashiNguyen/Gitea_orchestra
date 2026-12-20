@@ -20,11 +20,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import Final
 
+import docker
+from docker.errors import DockerException
 from playwright.async_api import APIRequestContext, Page, async_playwright
 
 # Configuration from environment (matches CI e2e-tests job)
@@ -45,27 +46,31 @@ def _get_e2e_project_name() -> str | None:
 
 
 def _get_compose_port(service: str, container_port: int) -> int | None:
-    """Get the host port mapped to a container port for a service."""
-    project_name = _get_e2e_project_name()
-    cmd = ["docker", "compose", "port", service, str(container_port)]
-    if project_name:
-        cmd = ["docker", "compose", "-p", project_name, "port", service, str(container_port)]
-    result = subprocess.run(
-        cmd,
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=_PROJECT_ROOT,
-    )
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    # Output format: "0.0.0.0:32917"
+    """Get the host port mapped to a container port for a service via docker-py."""
+    project_name = _get_e2e_project_name() or _PROJECT_ROOT.name.lower()
     try:
-        host_port = int(result.stdout.strip().split(":")[-1])
-    except (ValueError, IndexError):
+        client = docker.from_env()
+    except DockerException:
         return None
-    else:
-        return host_port
+    try:
+        containers = client.containers.list(
+            filters={"label": f"com.docker.compose.project={project_name}"}
+        )
+    except DockerException:
+        return None
+    finally:
+        client.close()
+    for container in containers:
+        if container.labels.get("com.docker.compose.service") != service:
+            continue
+        ports = (container.attrs.get("NetworkSettings") or {}).get("Ports") or {}
+        bindings = ports.get(f"{container_port}/tcp") or []
+        if bindings:
+            try:
+                return int(bindings[0]["HostPort"])
+            except (KeyError, TypeError, ValueError):
+                return None
+    return None
 
 
 def _resolve_gitea_url() -> str:
@@ -140,7 +145,7 @@ async def _create_access_token(api: APIRequestContext) -> str:
     if resp.status >= _HTTP_BAD_REQUEST:
         raise GiteaBootstrapError(resp.status, await resp.text())
     token_payload = await resp.json()
-    token_sha1 = token_payload.get("sha1", "")
+    token_sha1 = str(token_payload.get("sha1", "") or "")
     if token_sha1:
         # Let CI hand the real token to the runner (see ci.yml restart step);
         # written unmasked because the runner needs it as a compose env var.

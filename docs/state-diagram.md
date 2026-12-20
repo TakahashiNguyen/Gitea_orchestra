@@ -1,10 +1,10 @@
 # Orchestra State Machine - Multi-Role Agent Workflow
 
-```mermaid
-stateDiagram-v2
+```plantuml
+@startuml
     [*] --> ISSUE_CREATED: /orchestra command comment
 
-    %% --- INITIALIZATION ---
+' --- INITIALIZATION ---
     ISSUE_CREATED --> IDEMPOTENCY_CHECK: key = hash(issue_id + comment_id + command)
     IDEMPOTENCY_CHECK --> DUPLICATE_DETECTED: already processed
     IDEMPOTENCY_CHECK --> ACQUIRE_LOCK: new
@@ -16,7 +16,7 @@ stateDiagram-v2
 
     INIT_STATE --> ARCHITECT_PROPOSE: create .agent-workflow issue_id dir
 
-    %% --- ARCHITECT PHASE ---
+' --- ARCHITECT PHASE ---
     state ARCHITECT_PROPOSE {
         [*] --> ARCH_READ: read issue, repo context
         ARCH_READ --> ARCH_ANALYZE
@@ -31,7 +31,7 @@ stateDiagram-v2
     ARCH_HUMAN_REVIEW --> ARCHITECT_DONE: user approves via comment
     ARCH_HUMAN_REVIEW --> ARCHITECT_PROPOSE: changes requested
 
-    %% --- CODER PHASE ---
+' --- CODER PHASE ---
     ARCHITECT_DONE --> CODER_PROPOSE
     state CODER_PROPOSE {
         [*] --> CODER_PLAN: read architect proposal
@@ -48,7 +48,7 @@ stateDiagram-v2
     CODE_HUMAN_REVIEW --> REVIEWER_PROPOSE: user approves via comment
     CODE_HUMAN_REVIEW --> CODER_PROPOSE: changes requested
 
-    %% --- REVIEWER PHASE (autonomous, direct feedback loop, no human gate) ---
+' --- REVIEWER PHASE (autonomous, direct feedback loop, no human gate) ---
     REVIEWER_PROPOSE --> REVIEW_PASSED: no blocking findings
     REVIEWER_PROPOSE --> CODER_FIX: findings, direct handoff, NO human gate
     state CODER_FIX {
@@ -63,7 +63,7 @@ stateDiagram-v2
 
     REVIEW_PASSED --> DEVOPS_PROPOSE
 
-    %% --- DEVOPS PHASE ---
+' --- DEVOPS PHASE ---
     state DEVOPS_PROPOSE {
         [*] --> DEVOPS_ANALYZE: deployment needs
         DEVOPS_ANALYZE --> DEVOPS_CI: generate or update CI pipeline
@@ -77,7 +77,7 @@ stateDiagram-v2
     DEVOPS_HUMAN_REVIEW --> SECURITY_PROPOSE: user approves via comment
     DEVOPS_HUMAN_REVIEW --> DEVOPS_PROPOSE: changes requested
 
-    %% --- SECURITY PHASE (autonomous, direct feedback loops, no human gate) ---
+' --- SECURITY PHASE (autonomous, direct feedback loops, no human gate) ---
     SECURITY_PROPOSE --> SECURITY_PASSED: no critical findings
     SECURITY_PROPOSE --> SEC_FEEDBACK: findings, direct handoff, NO human gate
     state SEC_FEEDBACK {
@@ -92,7 +92,7 @@ stateDiagram-v2
     PING_USER_SEC --> SECURITY_PROPOSE: user replies with instruction
     PING_USER_SEC --> [*]: user accepts residual risk
 
-    %% --- RELEASE GATE (user only) ---
+' --- RELEASE GATE (user only) ---
     SECURITY_PASSED --> READY_TO_MERGE: all guardrails passed
     READY_TO_MERGE --> WAIT_USER_MERGE: bot comments PR link, release gate = user merges develop to main
     WAIT_USER_MERGE --> USER_MERGED: user merges develop to main
@@ -101,30 +101,30 @@ stateDiagram-v2
     CLEANUP_SANDBOX --> CLEANUP_LOCKS: release locks, archive state
     CLEANUP_LOCKS --> [*]
 
-    %% --- FAILURE PATHS ---
+' --- FAILURE PATHS ---
     FAILURE --> ROLLBACK_STATE: rollback .agent-workflow state
     ROLLBACK_STATE --> NOTIFY_USER: comment error on issue
     NOTIFY_USER --> [*]
 
-    %% Styling
-    classDef waiting fill:#e8f5e9,stroke:#2e7d32;
-    classDef running fill:#fff3e0,stroke:#ef6c00;
-    classDef human fill:#e3f2fd,stroke:#1565c0;
-    classDef guard fill:#fce4ec,stroke:#c2185b;
-    classDef success fill:#c8e6c9,stroke:#2e7d32;
-    classDef fail fill:#ffcdd2,stroke:#c62828;
-    classDef nohuman fill:#e8eaf6,stroke:#3f51b5;
-    classDef loopcap fill:#fff9c4,stroke:#f9a825;
+' Styling
+' style stripped: classDef waiting fill:#e8f5e9,stroke:#2e7d32;
+' style stripped: classDef running fill:#fff3e0,stroke:#ef6c00;
+' style stripped: classDef human fill:#e3f2fd,stroke:#1565c0;
+' style stripped: classDef guard fill:#fce4ec,stroke:#c2185b;
+' style stripped: classDef success fill:#c8e6c9,stroke:#2e7d32;
+' style stripped: classDef fail fill:#ffcdd2,stroke:#c62828;
+' style stripped: classDef nohuman fill:#e8eaf6,stroke:#3f51b5;
+' style stripped: classDef loopcap fill:#fff9c4,stroke:#f9a825;
 
-    class ISSUE_CREATED,IDEMPOTENCY_CHECK,ACQUIRE_LOCK,INIT_STATE waiting;
-    class ARCHITECT_PROPOSE,CODER_PROPOSE,REVIEWER_PROPOSE,DEVOPS_PROPOSE,SECURITY_PROPOSE running;
-    class ARCH_HUMAN_REVIEW,CODE_HUMAN_REVIEW,DEVOPS_HUMAN_REVIEW human;
-    class GUARDRAIL_ARCH,GUARDRAIL_CODE,GUARDRAIL_DEVOPS guard;
-    class ARCHITECT_DONE,REVIEW_PASSED,SECURITY_PASSED,READY_TO_MERGE,USER_MERGED,CLEANUP_SANDBOX,CLEANUP_LOCKS success;
-    class DUPLICATE_DETECTED,LOCK_FAILED,FAILURE,ROLLBACK_STATE,NOTIFY_USER fail;
-    class CODER_FIX,SEC_FEEDBACK,SEC_TO_ARCH,SEC_TO_CODER,SEC_TO_DEVOPS nohuman;
-    class LOOP_BUDGET_REVIEW,LOOP_BUDGET_SEC,PING_USER_REVIEW,PING_USER_SEC loopcap;
-```
+' style stripped: class ISSUE_CREATED,IDEMPOTENCY_CHECK,ACQUIRE_LOCK,INIT_STATE waiting;
+' style stripped: class ARCHITECT_PROPOSE,CODER_PROPOSE,REVIEWER_PROPOSE,DEVOPS_PROPOSE,SECURITY_PROPOSE running;
+' style stripped: class ARCH_HUMAN_REVIEW,CODE_HUMAN_REVIEW,DEVOPS_HUMAN_REVIEW human;
+' style stripped: class GUARDRAIL_ARCH,GUARDRAIL_CODE,GUARDRAIL_DEVOPS guard;
+' style stripped: class ARCHITECT_DONE,REVIEW_PASSED,SECURITY_PASSED,READY_TO_MERGE,USER_MERGED,CLEANUP_SANDBOX,CLEANUP_LOCKS success;
+' style stripped: class DUPLICATE_DETECTED,LOCK_FAILED,FAILURE,ROLLBACK_STATE,NOTIFY_USER fail;
+' style stripped: class CODER_FIX,SEC_FEEDBACK,SEC_TO_ARCH,SEC_TO_CODER,SEC_TO_DEVOPS nohuman;
+' style stripped: class LOOP_BUDGET_REVIEW,LOOP_BUDGET_SEC,PING_USER_REVIEW,PING_USER_SEC loopcap;
+@enduml```
 
 ---
 

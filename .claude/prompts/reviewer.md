@@ -35,6 +35,7 @@ Return **JSON** matching the `ReviewerProposal` schema:
       "severity": "critical|high|medium|low|info",
       "file": "src/module/file.py",
       "line": 42,
+      "target": "architect|coder|devops",
       "message": "Description of the issue",
       "suggestion": "How to fix it",
       "rule_id": "optional-rule-identifier"
@@ -52,6 +53,7 @@ Return **JSON** matching the `ReviewerProposal` schema:
 - Distinguish critical vs minor issues
 - Focus on: correctness, security, performance, maintainability, standards
 - If `approved: true`, no findings should be critical/high
+- Output findings as structured JSON with `target` field (architect/coder/devops) for routing
 
 ## Direct Interaction Protocol
 After posting review, you will be invoked again with Coder's fixes.

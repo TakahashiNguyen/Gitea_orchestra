@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow (Happy Path - Clean)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant WF as WorkflowExecutor
     participant SEC as Security Agent
     participant MCP as MCP Client
@@ -37,14 +37,14 @@ sequenceDiagram
     SEC-->>WF: SecurityProposal(clean=true)
     WF->>SM: state=COMPLETED
     WF->>GH: comment "All guardrails passed. Ready to merge develop -> main"
-```
+@enduml```
 
 ---
 
 ## 3. Feedback Loop Flow (Findings Exist)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant WF as WorkflowExecutor
     participant SEC as Security Agent
     participant ARC as Architect Agent
@@ -85,7 +85,7 @@ sequenceDiagram
     else clean
         WF->>SM: state=COMPLETED
     end
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

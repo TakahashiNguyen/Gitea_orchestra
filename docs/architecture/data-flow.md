@@ -2,28 +2,27 @@
 
 ## DFD Level 0 (Context Diagram)
 
-```mermaid
-flowchart LR
-    USER[User] -->|1. /orchestra command| SYSTEM[Gitea Orchestra]
-    GITEA[Gitea Server] -->|2. Webhook (issue_comment)| SYSTEM
-    SYSTEM -->|3. MCP Tools (read/write)| GITEA
-    SYSTEM -.->|4. Sandbox exec| SAND[gVisor Sandbox]
-    SAND -.->|5. Git push| GITEA
-    SYSTEM -->|6. State file I/O| FS[(.agent-workflow/)]
-    SYSTEM -.->|7. Lock acquire/release| LOCKS[(Lock files)]
-    SYSTEM -->|8. Logs/Metrics/Traces| OBS[(Observability)]
-
-    classDef user fill:#e8eaf6,stroke:#3f51b5;
-    classDef sys fill:#c8e6c9,stroke:#2e7d32;
-    classDef ext fill:#fff3e0,stroke:#ef6c00;
-    classDef store fill:#e8f5e9,stroke:#2e7d32;
-
-    class USER user;
-    class SYSTEM sys;
-    class GITEA ext;
-    class SAND ext;
-    class FS,LOCKS,OBS store;
-```
+```plantuml
+@startuml
+left to right direction
+USER[User] --> SYSTEM[Gitea Orchestra] : 1. /orchestra command
+GITEA[Gitea Server] --> SYSTEM : 2. Webhook (issue_comment)
+SYSTEM --> GITEA : 3. MCP Tools (read/write)
+SYSTEM ..> SAND[gVisor Sandbox] : 4. Sandbox exec
+SAND ..> GITEA : 5. Git push
+SYSTEM --> FS[(.agent-workflow/)] : 6. State file I/O
+SYSTEM ..> LOCKS[(Lock files)] : 7. Lock acquire/release
+SYSTEM --> OBS[(Observability)] : 8. Logs/Metrics/Traces
+' style stripped: classDef user fill:#e8eaf6,stroke:#3f51b5;
+' style stripped: classDef sys fill:#c8e6c9,stroke:#2e7d32;
+' style stripped: classDef ext fill:#fff3e0,stroke:#ef6c00;
+' style stripped: classDef store fill:#e8f5e9,stroke:#2e7d32;
+' style stripped: class USER user;
+' style stripped: class SYSTEM sys;
+' style stripped: class GITEA ext;
+' style stripped: class SAND ext;
+' style stripped: class FS,LOCKS,OBS store;
+@enduml```
 
 **External Entities**: User, Gitea Server
 **Data Stores**: `.agent-workflow/` (state), Lock files, Observability
@@ -33,85 +32,79 @@ flowchart LR
 
 ## DFD Level 1 (Process Decomposition)
 
-```mermaid
-flowchart TB
-    subgraph EXT [External Entities]
-        USER[User]
-        GITEA[Gitea Server]
-    end
-
-    subgraph SYS [Gitea Orchestra System]
-        P1[1.0 Webhook\nHandler]
-        P2[2.0 Command\nParser]
-        P3[3.0 Lock &\nIdempotency]
-        P4[4.0 State\nManager]
-        P5[5.0 Role\nOrchestrator]
-        
-        subgraph ROLES [Role Agents]
-            P5A[5.1 Architect]
-            P5B[5.2 Coder]
-            P5C[5.3 Reviewer]
-            P5D[5.4 DevOps]
-            P5E[5.5 Security]
-        end
-        
-        P6[6.0 MCP\nClient]
-        P7[7.0 Sandbox\nExecutor]
-    end
-
-    subgraph STORES [Data Stores]
-        D1[(D1: .agent-workflow/\nworkflow state)]
-        D2[(D2: Lock files)]
-        D3[(D3: Sandbox workspaces)]
-        D4[(D4: Observability)]
-    end
-
-    %% Data flows
-    USER -->|command| GITEA
-    GITEA -->|webhook payload| P1
-    P1 -->|validated payload| P2
-    P2 -->|parsed command| P3
-    P3 -->|lock acquired| P4
-    P3 -.->|idempotency key| P4
-    P4 -->|initial state| P5
-    P5 -->|phase plan| P5A
-    P5A -->|proposal| P4
-    P5A -->|MCP read/write| P6
-    P5 -->|handoff| P5B
-    P5B -->|sandbox setup| P7
-    P5B -->|MCP write| P6
-    P5B -.->|push code| GITEA
-    P5 -.->|handoff| P5C
-    P5C -->|MCP read| P6
-    P5C -->|MCP write review| P6
-    P5C -.->|direct loop| P5B
-    P5 -.->|handoff| P5D
-    P5D -->|MCP write| P6
-    P5D -.->|push CI/K8s| GITEA
-    P5 -.->|handoff| P5E
-    P5E -->|MCP read| P6
-    P5E -->|MCP write review| P6
-    P5E -.->|direct loop| P5A
-    P5E -.->|direct loop| P5B
-    P5E -.->|direct loop| P5D
-    P5 -->|complete| P4
-    P4 -->|final state| D1
-    P3 -->|lock acquire/release| D2
-    P7 -->|workspace I/O| D3
-    P1 -.->|logs| D4
-    P5 -.->|metrics| D4
-    P6 -.->|traces| D4
-
-    classDef proc fill:#e3f2fd,stroke:#1565c0;
-    classDef role fill:#fff3e0,stroke:#ef6c00;
-    classDef store fill:#e8f5e9,stroke:#2e7d32;
-    classDef ext fill:#e8eaf6,stroke:#3f51b5;
-
-    class P1,P2,P3,P4,P5,P6,P7 proc;
-    class P5A,P5B,P5C,P5D,P5E role;
-    class D1,D2,D3,D4 store;
-    class USER,GITEA ext;
-```
+```plantuml
+@startuml
+' direction: flowchart TB
+package "External Entities" as EXT {
+rectangle "User" as USER
+rectangle "Gitea Server" as GITEA
+}
+package "Gitea Orchestra System" as SYS {
+rectangle "1.0 Webhook Handler" as P1
+rectangle "2.0 Command Parser" as P2
+rectangle "3.0 Lock & Idempotency" as P3
+rectangle "4.0 State Manager" as P4
+rectangle "5.0 Role Orchestrator" as P5
+package "Role Agents" as ROLES {
+rectangle "5.1 Architect" as P5A
+rectangle "5.2 Coder" as P5B
+rectangle "5.3 Reviewer" as P5C
+rectangle "5.4 DevOps" as P5D
+rectangle "5.5 Security" as P5E
+}
+rectangle "6.0 MCP Client" as P6
+rectangle "7.0 Sandbox Executor" as P7
+}
+package "Data Stores" as STORES {
+database "D1: .agent-workflow/ workflow state" as D1
+database "D2: Lock files" as D2
+database "D3: Sandbox workspaces" as D3
+database "D4: Observability" as D4
+}
+' Data flows
+USER --> GITEA : command
+GITEA --> P1 : webhook payload
+P1 --> P2 : validated payload
+P2 --> P3 : parsed command
+P3 --> P4 : lock acquired
+P3 ..> P4 : idempotency key
+P4 --> P5 : initial state
+P5 --> P5A : phase plan
+P5A --> P4 : proposal
+P5A --> P6 : MCP read/write
+P5 --> P5B : handoff
+P5B --> P7 : sandbox setup
+P5B --> P6 : MCP write
+P5B ..> GITEA : push code
+P5 ..> P5C : handoff
+P5C --> P6 : MCP read
+P5C --> P6 : MCP write review
+P5C ..> P5B : direct loop
+P5 ..> P5D : handoff
+P5D --> P6 : MCP write
+P5D ..> GITEA : push CI/K8s
+P5 ..> P5E : handoff
+P5E --> P6 : MCP read
+P5E --> P6 : MCP write review
+P5E ..> P5A : direct loop
+P5E ..> P5B : direct loop
+P5E ..> P5D : direct loop
+P5 --> P4 : complete
+P4 --> D1 : final state
+P3 --> D2 : lock acquire/release
+P7 --> D3 : workspace I/O
+P1 ..> D4 : logs
+P5 ..> D4 : metrics
+P6 ..> D4 : traces
+' style stripped: classDef proc fill:#e3f2fd,stroke:#1565c0;
+' style stripped: classDef role fill:#fff3e0,stroke:#ef6c00;
+' style stripped: classDef store fill:#e8f5e9,stroke:#2e7d32;
+' style stripped: classDef ext fill:#e8eaf6,stroke:#3f51b5;
+' style stripped: class P1,P2,P3,P4,P5,P6,P7 proc;
+' style stripped: class P5A,P5B,P5C,P5D,P5E role;
+' style stripped: class D1,D2,D3,D4 store;
+' style stripped: class USER,GITEA ext;
+@enduml```
 
 ### Process Descriptions
 

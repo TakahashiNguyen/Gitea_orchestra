@@ -27,8 +27,6 @@ from src.orchestra.state.agent_output import AgentOutput
 if TYPE_CHECKING:
     from src.orchestra.state.agent_role import AgentRole
     from src.orchestra.state.orchestra_state import OrchestraState
-    from src.skills.loader import SkillLoader
-    from src.webhook.models.types import AnyPayload
 
 logger = get_logger(__name__)
 settings = get_settings()
@@ -51,7 +49,7 @@ class BaseAgent(ABC):
     def __init__(
         self,
         role: AgentRole,
-        skill_loader: SkillLoader,
+        skill_loader: Any = None,  # noqa: ANN401
         model: str | None = None,
         temperature: float | None = None,
     ) -> None:
@@ -123,13 +121,17 @@ class BaseAgent(ABC):
         """
         pass
 
-    def load_skills(self, trigger: str | None, payload: AnyPayload) -> None:
+    def load_skills(self, trigger: str | None, payload: Any) -> None:  # noqa: ANN401
         """Load relevant skills for the current task.
 
         Args:
             trigger: Trigger keyword.
             payload: Task payload.
         """
+        if self.skill_loader is None:
+            self._loaded_skills = []
+            self._skill_context = ""
+            return
         self._loaded_skills = self.skill_loader.get_skills_for_agent(
             self.role.value,
             self.skill_categories,

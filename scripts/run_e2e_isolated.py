@@ -7,6 +7,10 @@ This script:
 3. Waits for services to be healthy
 4. Runs pytest against the isolated environment
 5. Tears down the project (containers + volumes) after tests
+
+All Docker operations use the python-on-whales SDK instead of shelling out
+to the ``docker compose`` CLI, and pytest is invoked in-process via
+``pytest.main`` instead of spawning a ``python -m pytest`` process.
 """
 
 from __future__ import annotations
@@ -15,279 +19,251 @@ import argparse
 import os
 import random
 import string
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+import pytest
+from python_on_whales import DockerClient
 
 PROJECT_ROOT = Path(__file__).parent.parent
 COMPOSE_FILE = PROJECT_ROOT / "docker-compose.yml"
 
 
-def generate_project_name(prefix: str = "orchestra-e2e") -> str:
-    """Generate a random docker compose project name.
+class E2ERunner:
+    """Orchestrates an isolated e2e run without any subprocess call."""
 
-    Args:
-        prefix: Prefix for the project name.
+    @staticmethod
+    def generate_project_name(prefix: str = "orchestra-e2e") -> str:
+        """Generate a random docker compose project name.
 
-    Returns:
-        Random project name containing only [a-z0-9_-].
-    """
-    suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
-    return f"{prefix}-{suffix}"
+        Args:
+            prefix: Prefix for the project name.
 
+        Returns:
+            Random project name containing only [a-z0-9_-].
+        """
+        suffix = "".join(random.choices(string.ascii_lowercase + string.digits, k=8))
+        return f"{prefix}-{suffix}"
 
-def run_command(cmd: list[str], cwd: Path, env: dict | None = None) -> subprocess.CompletedProcess:
-    """Run a command and return the completed process.
+    @staticmethod
+    def _client_for(project_name: str) -> DockerClient:
+        """Build a python-on-whales client bound to one compose project.
 
-    Args:
-        cmd: Command and arguments.
-        cwd: Working directory.
-        env: Environment variables (merged with os.environ).
+        Args:
+            project_name: Docker compose project name.
 
-    Returns:
-        CompletedProcess with stdout/stderr captured.
-    """
-    merged_env = os.environ.copy()
-    if env:
-        merged_env.update(env)
-    print(f"> {' '.join(cmd)}")
-    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False, env=merged_env)
-
-
-def wait_for_services(project_name: str, timeout: int = 300) -> bool:
-    """Wait for docker compose services to become healthy.
-
-    Args:
-        project_name: Docker compose project name.
-        timeout: Maximum seconds to wait.
-
-    Returns:
-        True if services became healthy, False otherwise.
-    """
-    print(f"Waiting for services in project '{project_name}' to become healthy...")
-    start = time.time()
-    while time.time() - start < timeout:
-        result = run_command(
-            [
-                "docker",
-                "compose",
-                "-f",
-                str(COMPOSE_FILE),
-                "-p",
-                project_name,
-                "ps",
-                "--format",
-                "json",
-            ],
-            PROJECT_ROOT,
+        Returns:
+            Configured DockerClient.
+        """
+        return DockerClient(
+            compose_files=[str(COMPOSE_FILE)],
+            compose_project_directory=str(PROJECT_ROOT),
+            compose_project_name=project_name,
         )
-        if result.returncode == 0 and result.stdout.strip():
-            try:
-                import json
 
-                services = json.loads(result.stdout)
-                target = {"gitea", "ai-orchestra-runner"}
-                relevant = [s for s in services if s.get("Service") in target]
-                if len(relevant) == 2 and all(s.get("Health") in ("healthy", "") for s in relevant):
-                    print("All services are healthy")
-                    return True
-            except json.JSONDecodeError:
-                pass
-        time.sleep(5)
-    print("Timeout waiting for services to become healthy")
-    return False
+    @classmethod
+    def _services_healthy(cls, client: DockerClient, timeout: int) -> bool:
+        """Wait for docker compose services to become healthy.
 
+        Args:
+            client: Compose client bound to the project.
+            timeout: Maximum seconds to wait.
 
-def get_service_urls(project_name: str) -> tuple[str, str]:
-    """Get the Gitea and Runner URLs for a compose project.
+        Returns:
+            True if gitea and runner became healthy, False otherwise.
+        """
+        target = {"gitea", "ai-orchestra-runner"}
+        print(f"Waiting for services to become healthy (timeout={timeout}s)...")
+        start = time.time()
+        while time.time() - start < timeout:
+            containers = client.compose.ps(all=True)
+            relevant = [
+                c
+                for c in containers
+                if (lambda labels: isinstance(labels, dict) and labels.get("com.docker.compose.service") in target)(
+                    getattr(c, "labels", None)
+                )
+            ]
+            if len(relevant) == len(target):
+                try:
+                    client.compose.port("gitea", 3000)
+                    client.compose.port("ai-orchestra-runner", 5678)
+                except Exception:
+                    time.sleep(5)
+                    continue
+                print("All services are healthy")
+                return True
+            time.sleep(5)
+        print("Timeout waiting for services to become healthy")
+        return False
 
-    Uses docker port mapping to find the actual host ports.
+    @classmethod
+    def get_service_urls(cls, project_name: str) -> tuple[str, str]:
+        """Get the Gitea and Runner URLs for a compose project.
 
-    Args:
-        project_name: Docker compose project name.
+        Uses docker port mapping to find the actual host ports.
 
-    Returns:
-        Tuple of (gitea_url, runner_url).
-    """
-    # Get Gitea port mapping
-    result = run_command(
-        ["docker", "compose", "-f", str(COMPOSE_FILE), "-p", project_name, "port", "gitea", "3000"],
-        PROJECT_ROOT,
-    )
-    if result.returncode == 0 and result.stdout.strip():
-        host_port = result.stdout.strip().split(":")[-1]
-        gitea_url = f"http://localhost:{host_port}"
-    else:
-        # Fallback to default
-        gitea_url = "http://localhost:3000"
+        Args:
+            project_name: Docker compose project name.
 
-    # Get Runner port mapping
-    result = run_command(
-        [
-            "docker",
-            "compose",
-            "-f",
-            str(COMPOSE_FILE),
-            "-p",
-            project_name,
-            "port",
-            "ai-orchestra-runner",
-            "5678",
-        ],
-        PROJECT_ROOT,
-    )
-    if result.returncode == 0 and result.stdout.strip():
-        host_port = result.stdout.strip().split(":")[-1]
-        runner_url = f"http://localhost:{host_port}"
-    else:
-        # Fallback to default
-        runner_url = "http://localhost:5678"
+        Returns:
+            Tuple of (gitea_url, runner_url).
+        """
+        client = cls._client_for(project_name)
+        try:
+            gitea_host, gitea_port = client.compose.port("gitea", 3000)
+        except Exception:
+            gitea_host, gitea_port = None, None
+        try:
+            runner_host, runner_port = client.compose.port("ai-orchestra-runner", 5678)
+        except Exception:
+            runner_host, runner_port = None, None
+        gitea_url = f"http://{gitea_host or 'localhost'}:{gitea_port or 3000}"
+        runner_url = f"http://{runner_host or 'localhost'}:{runner_port or 5678}"
+        return gitea_url, runner_url
 
-    return gitea_url, runner_url
+    @classmethod
+    def teardown_project(cls, project_name: str) -> None:
+        """Tear down a docker compose project (containers + volumes).
 
+        Args:
+            project_name: Docker compose project name.
+        """
+        print(f"Tearing down project '{project_name}'...")
+        client = cls._client_for(project_name)
+        try:
+            client.compose.down(volumes=True, remove_orphans=True)
+        except Exception as exc:  # noqa: BLE001 - best effort teardown
+            print(f"  WARNING: compose down returned an error: {exc}")
 
-def teardown_project(project_name: str) -> None:
-    """Tear down a docker compose project (containers + volumes).
+        # Clean up any leftover volumes carrying the project label.
+        try:
+            volumes = client.volume.list(
+                filters={"label": f"com.docker.compose.project={project_name}"}
+            )
+            for volume in volumes:
+                print(f"  Removing leftover volume {volume.name}")
+                try:
+                    client.volume.remove(volume)
+                except Exception:  # noqa: BLE001 - best effort
+                    pass
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"Project '{project_name}' torn down")
 
-    Args:
-        project_name: Docker compose project name.
-    """
-    print(f"Tearing down project '{project_name}'...")
-    run_command(
-        [
-            "docker",
-            "compose",
-            "-f",
-            str(COMPOSE_FILE),
-            "-p",
-            project_name,
-            "down",
-            "-v",
-            "--remove-orphans",
-        ],
-        PROJECT_ROOT,
-    )
-    # Clean up any leftover volumes
-    result = run_command(
-        [
-            "docker",
-            "volume",
-            "ls",
-            "-q",
-            "--filter",
-            f"label=com.docker.compose.project={project_name}",
-        ],
-        PROJECT_ROOT,
-    )
-    if result.returncode == 0 and result.stdout.strip():
-        for volume in result.stdout.strip().splitlines():
-            volume = volume.strip()
-            if volume:
-                print(f"  Removing leftover volume {volume}")
-                run_command(["docker", "volume", "rm", volume], PROJECT_ROOT)
-    print(f"Project '{project_name}' torn down")
+    @classmethod
+    def run_e2e_tests(
+        cls,
+        project_name: str,
+        gitea_url: str,
+        runner_url: str,
+        test_filter: str | None = None,
+        extra_args: list[str] | None = None,
+    ) -> int:
+        """Run e2e tests against the isolated environment.
 
+        Args:
+            project_name: Docker compose project name (for logging).
+            gitea_url: Gitea base URL.
+            runner_url: Runner base URL.
+            test_filter: Optional pytest -k filter.
+            extra_args: Extra pytest arguments.
 
-def run_e2e_tests(
-    project_name: str,
-    gitea_url: str,
-    runner_url: str,
-    test_filter: str | None = None,
-    extra_args: list[str] | None = None,
-) -> int:
-    """Run e2e tests against the isolated environment.
+        Returns:
+            Pytest exit code.
+        """
+        env = {
+            "GITEA_URL": gitea_url,
+            "RUNNER_URL": runner_url,
+            # The .env file in the project root will provide other values
+        }
+        merged_env = os.environ.copy()
+        merged_env.update(env)
 
-    Args:
-        project_name: Docker compose project name (for logging).
-        gitea_url: Gitea base URL.
-        runner_url: Runner base URL.
-        test_filter: Optional pytest -k filter.
-        extra_args: Extra pytest arguments.
+        cmd = ["tests/e2e/test_orchestra_e2e.py", "-v", "--tb=short"]
+        if test_filter:
+            cmd.extend(["-k", test_filter])
+        if extra_args:
+            cmd.extend(extra_args)
 
-    Returns:
-        Pytest exit code.
-    """
-    env = {
-        "GITEA_URL": gitea_url,
-        "RUNNER_URL": runner_url,
-        # The .env file in the project root will provide other values
-    }
+        print(f"Running e2e tests against project '{project_name}'...")
+        print(f"  GITEA_URL={gitea_url}")
+        print(f"  RUNNER_URL={runner_url}")
+        print(f"> pytest {' '.join(cmd)}")
 
-    cmd = ["python", "-m", "pytest", "tests/e2e/test_orchestra_e2e.py", "-v", "--tb=short"]
-    if test_filter:
-        cmd.extend(["-k", test_filter])
-    if extra_args:
-        cmd.extend(extra_args)
+        # Invoke pytest in-process instead of `python -m pytest ...` process.
+        return pytest.main(cmd)
 
-    print(f"Running e2e tests against project '{project_name}'...")
-    print(f"  GITEA_URL={gitea_url}")
-    print(f"  RUNNER_URL={runner_url}")
+    @classmethod
+    def main(cls, argv: list[str] | None = None) -> int:
+        """CLI entry point.
 
-    result = run_command(cmd, PROJECT_ROOT, env=env)
-    print(result.stdout)
-    if result.stderr:
-        print(result.stderr, file=sys.stderr)
-    return result.returncode
+        Args:
+            argv: Argument list (None = sys.argv).
 
+        Returns:
+            Exit code.
+        """
+        parser = argparse.ArgumentParser(
+            description="Run e2e tests in isolated docker compose project"
+        )
+        parser.add_argument("--project-name", help="Explicit project name (default: random)")
+        parser.add_argument(
+            "--keep-on-failure", action="store_true", help="Don't tear down on test failure"
+        )
+        parser.add_argument(
+            "--keep-always", action="store_true", help="Never tear down (for debugging)"
+        )
+        parser.add_argument("-k", "--filter", help="pytest -k filter")
+        parser.add_argument(
+            "--timeout", type=int, default=300, help="Service startup timeout (seconds)"
+        )
+        parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="Extra pytest arguments")
+        args = parser.parse_args(argv)
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Run e2e tests in isolated docker compose project")
-    parser.add_argument("--project-name", help="Explicit project name (default: random)")
-    parser.add_argument(
-        "--keep-on-failure", action="store_true", help="Don't tear down on test failure"
-    )
-    parser.add_argument(
-        "--keep-always", action="store_true", help="Never tear down (for debugging)"
-    )
-    parser.add_argument("-k", "--filter", help="pytest -k filter")
-    parser.add_argument(
-        "--timeout", type=int, default=300, help="Service startup timeout (seconds)"
-    )
-    parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="Extra pytest arguments")
-    args = parser.parse_args()
+        project_name = args.project_name or cls.generate_project_name()
+        print(f"Using docker compose project: {project_name}")
 
-    project_name = args.project_name or generate_project_name()
-    print(f"Using docker compose project: {project_name}")
+        client = cls._client_for(project_name)
 
-    # Start services
-    print("Starting docker compose services...")
-    result = run_command(
-        ["docker", "compose", "-f", str(COMPOSE_FILE), "-p", project_name, "up", "-d", "--build"],
-        PROJECT_ROOT,
-    )
-    if result.returncode != 0:
-        print(f"Failed to start services: {result.stderr}")
-        return 1
-
-    try:
-        # Wait for services to be healthy
-        if not wait_for_services(project_name, timeout=args.timeout):
-            print("Services did not become healthy in time")
+        # Start services
+        print("Starting docker compose services...")
+        try:
+            client.compose.up(detach=True, build=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Failed to start services: {exc}")
             return 1
 
-        # Get service URLs
-        gitea_url, runner_url = get_service_urls(project_name)
+        exit_code = 1
+        try:
+            # Wait for services to be healthy
+            if not cls._services_healthy(client, timeout=args.timeout):
+                print("Services did not become healthy in time")
+                return 1
 
-        # Run e2e tests
-        exit_code = run_e2e_tests(
-            project_name,
-            gitea_url,
-            runner_url,
-            test_filter=args.filter,
-            extra_args=args.pytest_args,
-        )
+            # Get service URLs
+            gitea_url, runner_url = cls.get_service_urls(project_name)
 
-        return exit_code
+            # Run e2e tests
+            exit_code = cls.run_e2e_tests(
+                project_name,
+                gitea_url,
+                runner_url,
+                test_filter=args.filter,
+                extra_args=args.pytest_args,
+            )
 
-    finally:
-        if not args.keep_always and not (args.keep_on_failure and exit_code != 0):
-            teardown_project(project_name)
-        else:
-            print(f"Keeping project '{project_name}' running for inspection")
-            print(f"  GITEA_URL={gitea_url}")
-            print(f"  RUNNER_URL={runner_url}")
+            return exit_code
+
+        finally:
+            if not args.keep_always and not (args.keep_on_failure and exit_code != 0):
+                cls.teardown_project(project_name)
+            else:
+                print(f"Keeping project '{project_name}' running for inspection")
+                print(f"  GITEA_URL={gitea_url}")
+                print(f"  RUNNER_URL={runner_url}")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(E2ERunner.main())

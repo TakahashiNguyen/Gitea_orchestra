@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow (Happy Path)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant WF as WorkflowExecutor
     participant COD as Coder Agent
     participant SBX as SandboxExecutor
@@ -46,7 +46,7 @@ sequenceDiagram
     COD-->>WF: CoderProposal
     WF->>SM: update state (status=AWAITING_APPROVAL)
     WF->>GH: comment "Code ready. Approve: /orchestra coder approve"
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

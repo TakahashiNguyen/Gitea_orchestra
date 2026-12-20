@@ -19,13 +19,15 @@ RUN pip install --no-cache-dir --user .
 # Runtime stage
 FROM python:3.13-slim
 
-# Install runtime dependencies including gVisor (runsc) and Node.js (for Claude Code CLI)
+# Install runtime dependencies including gVisor (runsc), socat (for MCP network connection), and Node.js (for Claude Code CLI)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     curl \
     ca-certificates \
     gnupg \
     lsb-release \
+    socat \
+    python3-pytest \
     && curl -fsSL https://gvisor.dev/archive.key | gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
     | tee /etc/apt/sources.list.d/gvisor.list > /dev/null \
@@ -43,8 +45,10 @@ RUN npm install -g @anthropic-ai/claude-code
 # Configure runsc
 RUN runsc install
 
-# Create non-root user
-RUN groupadd -r -g 1000 appuser && useradd -r -u 1000 -g appuser -m -d /home/appuser -s /bin/bash appuser
+# Create non-root user and add to docker group (GID 999 from host)
+RUN groupadd -r -g 1000 appuser && useradd -r -u 1000 -g appuser -m -d /home/appuser -s /bin/bash appuser \
+    && groupadd -r -g 999 docker || true \
+    && usermod -aG docker appuser
 
 # Set up workspace directory
 RUN mkdir -p /workspace && chown -R appuser:appuser /workspace

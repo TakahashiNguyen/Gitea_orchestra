@@ -33,7 +33,7 @@ class GiteaOrchestrator:
         """
         self.owner = owner
         self.repo = repo
-        self.mcp_client = mcp_client or GiteaMCPClient()
+        self.mcp_client: GiteaMCPClient = mcp_client or GiteaMCPClient()
         self.agent: GiteaOrchestraAgent | None = None
         self._running = False
         self._task: asyncio.Task[None] | None = None
@@ -74,11 +74,12 @@ class GiteaOrchestrator:
             return
 
         # List open issues
+        assert self.mcp_client is not None
         result = await self.mcp_client.list_issues(
             owner=self.owner,
             repo=self.repo,
             state="open",
-            limit=50,
+            per_page=50,
         )
 
         if not result.success:
@@ -151,29 +152,27 @@ class GiteaOrchestrator:
             # This would require additional MCP tool
             pass
 
+    @staticmethod
+    async def run_orchestrator(owner: str, repo: str) -> None:
+        """Run the orchestrator with graceful shutdown."""
+        loop = asyncio.get_event_loop()
+        _shutdown_task: asyncio.Task[None] | None = None
 
-async def run_orchestrator(owner: str, repo: str) -> None:
-    """Run the orchestrator with graceful shutdown."""
-    orchestrator = GiteaOrchestrator(owner, repo)
+        def signal_handler() -> None:
+            nonlocal _shutdown_task
+            _shutdown_task = asyncio.create_task(GiteaOrchestrator(owner, repo).stop())
 
-    # Set up signal handlers
-    loop = asyncio.get_event_loop()
-    _shutdown_task: asyncio.Task[None] | None = None
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with contextlib.suppress(NotImplementedError):
+                loop.add_signal_handler(sig, signal_handler)
 
-    def signal_handler() -> None:
-        nonlocal _shutdown_task
-        _shutdown_task = asyncio.create_task(orchestrator.stop())
-
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        with contextlib.suppress(NotImplementedError):
-            loop.add_signal_handler(sig, signal_handler)
-
-    try:
-        await orchestrator.start()
-    except asyncio.CancelledError:
-        pass
-    finally:
-        await orchestrator.stop()
+        orchestrator = GiteaOrchestrator(owner, repo)
+        try:
+            await orchestrator.start()
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await orchestrator.stop()
 
 
 if __name__ == "__main__":
@@ -187,4 +186,4 @@ if __name__ == "__main__":
     owner = sys.argv[1]
     repo = sys.argv[2]
 
-    asyncio.run(run_orchestrator(owner, repo))
+    asyncio.run(GiteaOrchestrator.run_orchestrator(owner, repo))

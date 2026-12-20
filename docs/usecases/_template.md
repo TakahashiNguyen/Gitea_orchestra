@@ -23,13 +23,13 @@
 
 ## 2. Basic Flow (Happy Path)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant <Actor>
     participant <System>
     <Actor>->>+<System>: <action>
     <System->>-<Actor>: <result>
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

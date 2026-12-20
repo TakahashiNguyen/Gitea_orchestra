@@ -21,8 +21,8 @@
 
 ## 2. Basic Flow (Happy Path - No Findings)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant WF as WorkflowExecutor
     participant REV as Reviewer Agent
     participant MCP as MCP Client
@@ -37,14 +37,14 @@ sequenceDiagram
     REV-->>WF: ReviewerProposal(approved=true)
     WF->>SM: state=IN_PROGRESS, current_role=devops
     WF->>WF: advance to DevOps
-```
+@enduml```
 
 ---
 
 ## 3. Feedback Loop Flow (Findings Exist)
 
-```mermaid
-sequenceDiagram
+```plantuml
+@startuml
     participant WF as WorkflowExecutor
     participant REV as Reviewer Agent
     participant COD as Coder Agent
@@ -75,7 +75,7 @@ sequenceDiagram
     else clean
         WF->>SM: current_role=devops
     end
-```
+@enduml```
 
 | Step | Actor | Action | System Response |
 |------|-------|--------|-----------------|

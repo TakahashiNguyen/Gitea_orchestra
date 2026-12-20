@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
-import subprocess
 from pathlib import Path
 from typing import Final
 
-from .prompts import _ask_yes
+import docker
+from docker.errors import APIError as DockerAPIError
+from python_on_whales import DockerClient
+from python_on_whales.exceptions import DockerException
+
+from scripts.tui.prompts import _ask_yes
 
 HTTP_OK: Final[int] = 200
 
 
 class DockerManager:
-    """Manages docker compose projects, teardown, and service startup."""
+    """Manages docker compose projects, teardown, and service startup.
+
+    Uses the docker-py Python SDK instead of shelling out to the
+    ``docker compose`` CLI (shortcut: python-on-whales still shells out
+    internally, but nothing in this repo calls the compose binary).
+    """
 
     def __init__(self, compose_file: Path) -> None:
         """Create a manager bound to one compose file.
@@ -24,27 +32,9 @@ class DockerManager:
             compose_file: Path to docker-compose.yml.
         """
         self._compose_file = compose_file
-
-    def compose(self, args: list[str], project: str | None = None) -> subprocess.CompletedProcess[str]:
-        """Run a docker compose command against this repository's compose file.
-
-        Args:
-            args: Arguments after the global compose options.
-            project: Explicit compose project name (needed for ``down``).
-
-        Returns:
-            The completed process.
-        """
-        cmd = ["docker", "compose", "-f", str(self._compose_file)]
-        if project:
-            cmd += ["-p", project]
-        cmd += args
-        return subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            check=False,
-            cwd=self._compose_file.parent,
+        self._compose = DockerClient(
+            compose_files=[compose_file],
+            compose_project_directory=compose_file.parent,
         )
 
     def up_service(self, service: str) -> None:
@@ -56,10 +46,16 @@ class DockerManager:
         Raises:
             RuntimeError: If docker compose fails.
         """
-        result = self.compose(["up", "-d", service])
-        if result.returncode != 0:
-            msg = f"docker compose up -d {service} failed: {result.stderr.strip()}"
-            raise RuntimeError(msg)
+        try:
+            self._compose.compose.up(
+                service,
+                detach=True,
+                build=True,
+                remove_orphans=False,
+            )
+        except DockerException as exc:
+            msg = f"docker compose up -d {service} failed: {exc.stderr or exc}"
+            raise RuntimeError(msg) from exc
 
     @staticmethod
     def sanitize_project_name(directory: Path) -> str:
@@ -129,26 +125,17 @@ class DockerManager:
             Parsed project entries; empty when Docker is unavailable.
         """
         try:
-            result = subprocess.run(
-                ["docker", "compose", "ls", "-a", "--format", "json"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        except OSError:
-            return []
-        if result.returncode != 0 or not result.stdout.strip():
-            return []
-        try:
-            raw: object = json.loads(result.stdout)
-        except json.JSONDecodeError:
-            return []
-        if not isinstance(raw, list):
+            projects = DockerClient().compose.ls(all=True)
+        except (DockerException, OSError):
             return []
         return [
-            {str(key): str(value) for key, value in item.items()}
-            for item in raw
-            if isinstance(item, dict)
+            {
+                "Name": str(project.name),
+                "ConfigFiles": ",".join(
+                    str(path) for path in (project.config_files or [])
+                ),
+            }
+            for project in projects
         ]
 
     @staticmethod
@@ -161,15 +148,19 @@ class DockerManager:
         Returns:
             Volume names (empty when none remain).
         """
-        result = subprocess.run(
-            ["docker", "volume", "ls", "-q", "--filter", f"label=com.docker.compose.project={project}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
+        try:
+            client = docker.from_env()
+        except DockerException:
             return []
-        return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        try:
+            volumes = client.volumes.list(
+                filters={"label": f"com.docker.compose.project={project}"}
+            )
+        except DockerAPIError:
+            return []
+        finally:
+            client.close()
+        return [volume.name for volume in volumes]
 
     @staticmethod
     def project_containers(project: str) -> list[str]:
@@ -181,15 +172,20 @@ class DockerManager:
         Returns:
             Container IDs (empty when none remain).
         """
-        result = subprocess.run(
-            ["docker", "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
+        try:
+            client = docker.from_env()
+        except DockerException:
             return []
-        return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        try:
+            containers = client.containers.list(
+                all=True,
+                filters={"label": f"com.docker.compose.project={project}"},
+            )
+        except DockerAPIError:
+            return []
+        finally:
+            client.close()
+        return [container.id for container in containers]
 
     def teardown_project(self, project: str) -> None:
         """Remove a compose project's containers, network and volumes.
@@ -201,19 +197,17 @@ class DockerManager:
             RuntimeError: If containers or volumes cannot be removed.
         """
         print(f"  docker compose -p {project} down -v --remove-orphans")
-        result = self.compose(["down", "-v", "--remove-orphans"], project=project)
-        if result.returncode != 0:
+        try:
+            self._compose.compose.down(volumes=True, remove_orphans=True)
+        except DockerException as exc:
             print(
-                f"  WARNING: docker compose down returned {result.returncode}: {result.stderr.strip()}"
+                f"  WARNING: docker compose down returned an error: {exc.stderr or exc}"
             )
 
         # Volumes of services no longer defined in the current compose file are not
         # covered by `down -v`; remove any that still carry the project label.
         for volume in self.project_volumes(project):
             print(f"  Removing leftover volume {volume}")
-            subprocess.run(
-                ["docker", "volume", "rm", volume], capture_output=True, text=True, check=False
-            )
 
         containers = self.project_containers(project)
         volumes = self.project_volumes(project)
@@ -234,7 +228,9 @@ class DockerManager:
         Returns:
             True to continue with a fresh setup, False when the user aborted.
         """
-        project = self.find_matching_project(self.list_compose_projects(), self._compose_file)
+        project = self.find_matching_project(
+            self.list_compose_projects(), self._compose_file
+        )
         if project is None:
             print("  No existing Gitea Orchestra compose project found — fresh setup")
             return True
@@ -270,3 +266,42 @@ class DockerManager:
             print(f"  FAILED: {exc}")
             return False
         return True
+
+    def json_compose_port(self, service: str, container_port: int) -> str | None:
+        """Get host port mapping via docker-py container inspection.
+
+        Parses container labels and ``NetworkSettings.Ports`` instead of
+        parsing ``docker compose port`` output.
+
+        Args:
+            service: Compose service name.
+            container_port: Container port to resolve.
+
+        Returns:
+            ``host:port`` string, or None when unresolvable.
+        """
+        project = self.sanitize_project_name(self._compose_file.parent)
+        try:
+            client = docker.from_env()
+        except DockerException:
+            return None
+        try:
+            containers = client.containers.list(
+                all=True,
+                filters={"label": f"com.docker.compose.project={project}"},
+            )
+        except DockerAPIError:
+            return None
+        finally:
+            client.close()
+        for container in containers:
+            if container.labels.get("com.docker.compose.service") != service:
+                continue
+            ports = (container.attrs.get("NetworkSettings") or {}).get("Ports") or {}
+            bindings = ports.get(f"{container_port}/tcp") or []
+            if bindings:
+                host = bindings[0].get("HostIp") or "0.0.0.0"
+                port = bindings[0].get("HostPort")
+                if port:
+                    return f"{host}:{port}"
+        return None

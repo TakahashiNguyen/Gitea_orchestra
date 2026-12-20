@@ -20,13 +20,12 @@ from src.orchestra.agents.devops import DevOpsAgent
 from src.orchestra.agents.reviewer import ReviewerAgent
 from src.orchestra.agents.security import SecurityAgent
 from src.orchestra.agents.team_lead import TeamLeadAgent
+from src.orchestra.host_workspace.proposal_executor import ProposalExecutor
 from src.orchestra.proposer import SolutionProposer
-from src.orchestra.sandbox.main_executor import SandboxExecutor
 from src.orchestra.state.agent_role import AgentRole
 from src.orchestra.state.orchestra_state import OrchestraState
 from src.orchestra.state.serialization import MinimalOrchestraState
 from src.orchestra.state.thinking_log_entry import ThinkingLogEntry
-from src.skills.loader import SkillLoader
 from src.webhook.models.payloads.issue_comment_payload import IssueCommentPayload
 from src.webhook.models.payloads.issues_payload import IssuesPayload
 from src.webhook.models.payloads.pull_request_comment_payload import PullRequestCommentPayload
@@ -70,17 +69,16 @@ class MultiAgentSupervisor:
 
     def __init__(self) -> None:
         """Initialize the multi-agent supervisor with all components."""
-        self.skill_loader = SkillLoader()
         self.agents: dict[AgentRole, Any] = {
-            AgentRole.ARCHITECT: ArchitectAgent(self.skill_loader),
-            AgentRole.CODER: CoderAgent(self.skill_loader),
-            AgentRole.REVIEWER: ReviewerAgent(self.skill_loader),
-            AgentRole.SECURITY: SecurityAgent(self.skill_loader),
-            AgentRole.DEVOPS: DevOpsAgent(self.skill_loader),
-            AgentRole.TEAM_LEAD: TeamLeadAgent(self.skill_loader),
+            AgentRole.ARCHITECT: ArchitectAgent(),
+            AgentRole.CODER: CoderAgent(),
+            AgentRole.REVIEWER: ReviewerAgent(),
+            AgentRole.SECURITY: SecurityAgent(),
+            AgentRole.DEVOPS: DevOpsAgent(),
+            AgentRole.TEAM_LEAD: TeamLeadAgent(),
         }
         self.proposer = SolutionProposer()
-        self.executor = SandboxExecutor()
+        self.executor = ProposalExecutor()
         self.gitea_client = GiteaClient()
         self._graph = self._build_graph()
 
