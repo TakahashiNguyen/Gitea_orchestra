@@ -145,7 +145,7 @@ async def _create_access_token(api: APIRequestContext) -> str:
     if resp.status >= _HTTP_BAD_REQUEST:
         raise GiteaBootstrapError(resp.status, await resp.text())
     token_payload = await resp.json()
-    token_sha1 = token_payload.get("sha1", "")
+    token_sha1 = str(token_payload.get("sha1", "") or "")
     if token_sha1:
         # Let CI hand the real token to the runner (see ci.yml restart step);
         # written unmasked because the runner needs it as a compose env var.
