@@ -48,7 +48,9 @@ class GiteaWorkspace:
     @property
     def feature_branch(self) -> str:
         """Feature branch name derived from the issue id."""
-        return f"feature/issue-{self.issue_id}" if self.issue_id is not None else "feature/orchestra"
+        if self.issue_id is not None:
+            return f"feature/issue-{self.issue_id}"
+        return "feature/orchestra"
 
     async def setup(self) -> None:
         """Ensure the feature branch exists in the repository (no clone).

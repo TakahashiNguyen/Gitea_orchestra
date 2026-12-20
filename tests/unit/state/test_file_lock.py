@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from src.orchestra.state.new_models.state_manager import FileLock, StateManager
+from src.orchestra.state.new_models.file_lock import FileLock
+from src.orchestra.state.new_models.state_manager import StateManager
 from src.orchestra.state.new_models.workflow_state import AgentRole
 
 if TYPE_CHECKING:
@@ -89,29 +90,31 @@ class TestFileLock:
     # StateManager lock tests with proper timeout
     def test_state_manager_acquire_lock_short_timeout(self, state_manager: StateManager) -> None:
         """Test StateManager acquire_lock with short timeout."""
-        lock = state_manager.acquire_lock(1, AgentRole.CODER, timeout=1.0)
+        lock = state_manager.acquire_lock(
+            "gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=1.0
+        )
         assert lock is not None
 
         state_manager.release_lock(lock)
 
     def test_state_manager_is_locked(self, state_manager: StateManager) -> None:
         """Test StateManager is_locked check."""
-        assert not state_manager.is_locked(1, AgentRole.CODER)
+        assert not state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
 
-        lock = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock is not None
-        assert state_manager.is_locked(1, AgentRole.CODER)
+        assert state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
 
         state_manager.release_lock(lock)
-        assert not state_manager.is_locked(1, AgentRole.CODER)
+        assert not state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
 
     def test_state_manager_acquire_lock_timeout(self, state_manager: StateManager) -> None:
         """Test StateManager acquire_lock returns None when locked."""
-        lock1 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock1 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock1 is not None
 
         # Second acquire should timeout quickly
-        lock2 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=0.5)
+        lock2 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=0.5)
         assert lock2 is None
 
         state_manager.release_lock(lock1)
@@ -119,12 +122,12 @@ class TestFileLock:
     def test_lock_file_path_structure(self, state_manager: StateManager) -> None:
         """Test that lock files are created in correct directory structure."""
         issue_id = 456
-        lock_path = state_manager._lock_file(issue_id, AgentRole.CODER)
+        lock_path = state_manager._lock_file("gitea_admin", "web-shop-demo", issue_id, AgentRole.CODER)
 
         # Before acquire
         assert not lock_path.exists()
 
-        lock = state_manager.acquire_lock(issue_id, AgentRole.CODER, timeout=5.0)
+        lock = state_manager.acquire_lock("gitea_admin", "web-shop-demo", issue_id, AgentRole.CODER, timeout=5.0)
         assert lock is not None
 
         # After acquire
@@ -137,65 +140,65 @@ class TestFileLock:
     # Race condition tests
     def test_concurrent_acquire_same_role_only_one_wins(self, state_manager: StateManager) -> None:
         """Test that only one holder wins when multiple try to acquire simultaneously."""
-        lock1 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock1 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock1 is not None
 
-        lock2 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=0.5)
+        lock2 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=0.5)
         assert lock2 is None
 
         state_manager.release_lock(lock1)
 
     def test_acquire_release_cycle(self, state_manager: StateManager) -> None:
         """Test that lock can be acquired, released, and acquired again."""
-        lock1 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock1 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock1 is not None
 
         state_manager.release_lock(lock1)
-        assert not state_manager.is_locked(1, AgentRole.CODER)
+        assert not state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
 
-        lock2 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock2 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock2 is not None
 
         state_manager.release_lock(lock2)
 
     def test_different_roles_independent_locks(self, state_manager: StateManager) -> None:
         """Test that locks for different roles are independent."""
-        lock1 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
-        lock2 = state_manager.acquire_lock(1, AgentRole.REVIEWER, timeout=5.0)
+        lock1 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
+        lock2 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.REVIEWER, timeout=5.0)
 
         assert lock1 is not None
         assert lock2 is not None
 
-        assert state_manager.is_locked(1, AgentRole.CODER)
-        assert state_manager.is_locked(1, AgentRole.REVIEWER)
+        assert state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
+        assert state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.REVIEWER)
 
         state_manager.release_lock(lock1)
         state_manager.release_lock(lock2)
 
-        assert not state_manager.is_locked(1, AgentRole.CODER)
-        assert not state_manager.is_locked(1, AgentRole.REVIEWER)
+        assert not state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
+        assert not state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.REVIEWER)
 
     def test_lock_state_after_release(self, state_manager: StateManager) -> None:
         """Test that lock state is cleaned up after release."""
-        lock = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock is not None
 
-        assert state_manager.is_locked(1, AgentRole.CODER)
+        assert state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
 
         state_manager.release_lock(lock)
 
-        assert not state_manager.is_locked(1, AgentRole.CODER)
+        assert not state_manager.is_locked("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
         # Lock file should be removed after release
-        lock_path = state_manager._lock_file(1, AgentRole.CODER)
+        lock_path = state_manager._lock_file("gitea_admin", "web-shop-demo", 1, AgentRole.CODER)
         assert not lock_path.exists()
 
     # Idempotency tests
     def test_same_issue_different_roles(self, state_manager: StateManager) -> None:
         """Test that same issue can be locked by different roles sequentially."""
-        lock1 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock1 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock1 is not None
 
-        lock2 = state_manager.acquire_lock(1, AgentRole.REVIEWER, timeout=5.0)
+        lock2 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.REVIEWER, timeout=5.0)
         assert lock2 is not None
 
         state_manager.release_lock(lock1)
@@ -203,15 +206,15 @@ class TestFileLock:
 
     def test_lock_prevents_duplicate_processing(self, state_manager: StateManager) -> None:
         """Test that lock prevents duplicate webhook processing for same issue."""
-        lock1 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock1 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock1 is not None
 
-        lock2 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=0.5)
+        lock2 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=0.5)
         assert lock2 is None
 
         state_manager.release_lock(lock1)
 
-        lock3 = state_manager.acquire_lock(1, AgentRole.CODER, timeout=5.0)
+        lock3 = state_manager.acquire_lock("gitea_admin", "web-shop-demo", 1, AgentRole.CODER, timeout=5.0)
         assert lock3 is not None
 
         state_manager.release_lock(lock3)

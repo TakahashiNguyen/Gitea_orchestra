@@ -81,11 +81,7 @@ class MCPParams:
         @property
         def pr_number(self) -> int:
             """Resolve the PR number from pull_number or the deprecated number."""
-            return (
-                self.pull_number
-                if self.pull_number is not None
-                else (self.number or 0)
-            )
+            return self.pull_number if self.pull_number is not None else (self.number or 0)
 
     @dataclass
     class CreatePullRequestReviewParams:
@@ -112,11 +108,7 @@ class MCPParams:
         @property
         def pr_number(self) -> int:
             """Resolve the PR number from pull_number or the deprecated number."""
-            return (
-                self.pull_number
-                if self.pull_number is not None
-                else (self.number or 0)
-            )
+            return self.pull_number if self.pull_number is not None else (self.number or 0)
 
     @dataclass
     class CreateOrUpdateFileParams:

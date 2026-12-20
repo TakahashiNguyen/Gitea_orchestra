@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.gitea_orchestra.models import AgentAction, AgentState, Issue, IssueState, MCPToolResult
-from src.gitea_orchestra.orchestrator import GiteaOrchestrator, run_orchestrator
+from src.gitea_orchestra.orchestrator import GiteaOrchestrator
 
 SECOND_CALL = 2
 
@@ -577,7 +577,7 @@ class TestRunOrchestrator:
             with patch("asyncio.get_event_loop") as mock_loop:
                 mock_loop.return_value.add_signal_handler = MagicMock()
 
-                await run_orchestrator("owner", "repo")
+                await GiteaOrchestrator.run_orchestrator("owner", "repo")
 
                 mock_orch.start.assert_called_once()
                 mock_orch.stop.assert_called_once()
@@ -594,7 +594,7 @@ class TestRunOrchestrator:
             with patch("asyncio.get_event_loop") as mock_loop:
                 mock_loop.return_value.add_signal_handler = MagicMock()
 
-                await run_orchestrator("owner", "repo")
+                await GiteaOrchestrator.run_orchestrator("owner", "repo")
 
                 mock_orch.stop.assert_called_once()
 
@@ -611,6 +611,6 @@ class TestRunOrchestrator:
                 mock_loop.return_value.add_signal_handler = MagicMock()
 
                 with contextlib.suppress(Exception):
-                    await run_orchestrator("owner", "repo")
+                    await GiteaOrchestrator.run_orchestrator("owner", "repo")
 
                 mock_orch.stop.assert_called_once()

@@ -211,11 +211,12 @@ Write documentation to docs/architecture/ and docs/usecase/ via MCP tools.
 Create a design PR if needed.
 """,
             AgentRole.CODER: f"""
-Read the architect proposal and create an implementation plan.
-Implement code changes on feature branch feature/issue-{self.issue_id} in repo {self.owner}/{self.repo}.
-Write files via MCP create_or_update_file on the feature branch.
-Create feature branch and PR to main via MCP pull_request_write.
-Output JSON with: implementation_plan, file_list, test_strategy.
+            Read the architect proposal and create an implementation plan.
+            Implement code changes on feature branch
+            feature/issue-{self.issue_id} in repo {self.owner}/{self.repo}.
+            Write files via MCP create_or_update_file on the feature branch.
+            Create feature branch and PR to main via MCP pull_request_write.
+            Output JSON with: implementation_plan, file_list, test_strategy.
 """,
             AgentRole.REVIEWER: """
 Fetch the PR diff and perform code review.

@@ -11,8 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 from src.config import settings
 from src.gitea_orchestra.mcp_params import MCPParams
-
-CreateOrUpdateFileParams = MCPParams.CreateOrUpdateFileParams
 from src.observability.logging import LoggingConfig
 from src.orchestra.state.new_models.workflow_state import (
     AgentRole,
@@ -27,6 +25,8 @@ from src.orchestra.state.new_models.workflow_state import (
     WorkflowState,
     WorkflowStatus,
 )
+
+CreateOrUpdateFileParams = MCPParams.CreateOrUpdateFileParams
 
 if TYPE_CHECKING:
     from src.orchestra.workflow.config import _PhaseRunnerConfig
@@ -64,7 +64,7 @@ class PhaseRunner:
 
     def _save_state(self, state: WorkflowState) -> None:
         """Persist the current workflow state."""
-        self.state_manager.update_state(self.issue_id, state)
+        self.state_manager.update_state(self.owner, self.repo, self.issue_id, state)
 
     def _write_proposal(
         self,
@@ -76,7 +76,7 @@ class PhaseRunner:
         | SecurityProposal,
     ) -> None:
         """Write a phase proposal to persistent storage."""
-        self.state_manager._write_proposal(self.issue_id, role, proposal)
+        self.state_manager._write_proposal(self.owner, self.repo, self.issue_id, role, proposal)
 
     async def run_architect(self, state: WorkflowState) -> bool:
         """Run Architect phase: analyze issue and produce architecture proposal."""
@@ -137,7 +137,9 @@ class PhaseRunner:
         state.start_phase(AgentRole.CODER)
         self._save_state(state)
 
-        arch_proposal_data = self.state_manager.read_proposal(self.issue_id, AgentRole.ARCHITECT)
+        arch_proposal_data = self.state_manager.read_proposal(
+            self.owner, self.repo, self.issue_id, AgentRole.ARCHITECT
+        )
         if not arch_proposal_data:
             logger.error("No architect proposal found", issue_id=self.issue_id)
             return False

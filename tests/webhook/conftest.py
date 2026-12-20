@@ -29,7 +29,8 @@ os.environ.pop("GITEA_TOKEN", None)
 # Must come after env setup for settings validation
 from fastapi import FastAPI
 
-from src.webhook.webhook import claude_hook_router, webhook_router
+from src.webhook.claude_hook import claude_hook_router
+from src.webhook.webhook import webhook_router
 
 
 def webhook_headers(

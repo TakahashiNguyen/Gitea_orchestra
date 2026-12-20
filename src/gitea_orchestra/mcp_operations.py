@@ -59,7 +59,7 @@ class GiteaMCPOperations:
         return self._all_tools
 
     @staticmethod
-    def tool_call_result(result: Any) -> str:
+    def tool_call_result(result: object) -> str:
         """Extract a JSON string from an MCP tool call result.
 
         The MCP ``CallToolResult.content`` is a list of ``TextContent`` blocks
@@ -75,56 +75,54 @@ class GiteaMCPOperations:
         return "ok"
 
     async def _call_tool(self, tool_name: str, arguments: dict[str, object]) -> MCPToolResult:
-        """Call an MCP tool by name. Returns MCPToolResult with success/data/error.
-
-        Searches both filtered and all tools so that apply-mode tools are
-        reachable even when not in the filtered set.
-        """
-        if not self._mcp_client:
-            return MCPToolResult(success=False, error="MCP client not connected")
-
-        try:
-            tool = None
-            for t in list(self._all_tools) + list(self._tools):
-                if hasattr(t, "name") and t.name == tool_name:
-                    tool = t
-                    break
-
-            if not tool:
-                return MCPToolResult(success=False, error=f"Tool {tool_name} not found")
-        except Exception as e:
-            return MCPToolResult(success=False, error=str(e))
-
-        try:
-            result = await tool.call(arguments)
-            # Parse JSON response properly
-            if hasattr(result, "content") and result.content:
-                # Handle list of TextContent blocks
-                text_blocks = [block for block in result.content if hasattr(block, "text")]
-                if text_blocks:
-                    first_text = text_blocks[0].text
+        """Call an MCP tool by name. Returns MCPToolResult with success/data/error."""
+        result_value: Any = "error_mcp_not_connected"  # placeholder
+        if self._mcp_client:
+            tool = next(
+                (
+                    t
+                    for t in list(self._all_tools) + list(self._tools)
+                    if getattr(t, "name", None) == tool_name
+                ),
+                None,
+            )
+            if tool is not None:
+                try:
+                    result_value = await tool.call(arguments)
+                except Exception:
+                    result_value = "tool_call_failed"
+        # Now parse result_value
+        if isinstance(result_value, str) and result_value.startswith("error_"):
+            return MCPToolResult(success=False, error=result_value.replace("error_", "", 1))
+        if hasattr(result_value, "content") and result_value.content:
+            for block in result_value.content:
+                if hasattr(block, "text"):
+                    text = block.text
                     try:
-                        parsed_data = json.loads(first_text)
-                        if isinstance(parsed_data, dict):
-                            return MCPToolResult(success=True, data=parsed_data)
-                        elif isinstance(parsed_data, list) and parsed_data:
-                            # For list responses, take first item
-                            first_item = parsed_data[0]
-                            if isinstance(first_item, dict):
-                                return MCPToolResult(success=True, data=first_item)
+                        parsed = json.loads(text)
+                        if isinstance(parsed, dict):
+                            return MCPToolResult(success=True, data=parsed)
+                        if isinstance(parsed, list) and parsed and isinstance(parsed[0], dict):
+                            return MCPToolResult(success=True, data=parsed[0])
                     except Exception:
                         pass
-                    # Non-JSON text content
-                    return MCPToolResult(success=True, data=result)
-            elif isinstance(result, dict):
-                return MCPToolResult(success=True, data=result)
-            else:
-                return MCPToolResult(success=True, data=result)
-        except Exception as e:
-            return MCPToolResult(success=False, error=str(e))
-        return MCPToolResult(success=False, error="Unexpected tool call result")
+                    return MCPToolResult(success=True, data=text)
+        if isinstance(result_value, dict):
+            return MCPToolResult(success=True, data=result_value)
+        return MCPToolResult(success=True, data=result_value)
 
-    # Issue operations
+    async def get_issue(self, owner: str, repo: str, number: int) -> MCPToolResult:
+        """Get a single issue by number."""
+        return await self._call_tool(
+            "issue_read",
+            {
+                "method": "get",
+                "owner": owner,
+                "repo": repo,
+                "issue_number": number,
+            },
+        )
+
     async def list_issues(
         self,
         owner: str,
@@ -142,18 +140,6 @@ class GiteaMCPOperations:
                 "state": state,
                 "page": page,
                 "per_page": per_page,
-            },
-        )
-
-    async def get_issue(self, owner: str, repo: str, number: int) -> MCPToolResult:
-        """Get a single issue by number."""
-        return await self._call_tool(
-            "issue_read",
-            {
-                "method": "get",
-                "owner": owner,
-                "repo": repo,
-                "issue_number": number,
             },
         )
 
@@ -224,9 +210,7 @@ class GiteaMCPOperations:
             },
         )
 
-    async def create_pull_request(
-        self, params: MCPParams.CreatePullRequestParams
-    ) -> MCPToolResult:
+    async def create_pull_request(self, params: MCPParams.CreatePullRequestParams) -> MCPToolResult:
         """Create a new pull request."""
         return await self._call_tool(
             "pull_request_write",
@@ -242,9 +226,7 @@ class GiteaMCPOperations:
             },
         )
 
-    async def update_pull_request(
-        self, params: MCPParams.UpdatePullRequestParams
-    ) -> MCPToolResult:
+    async def update_pull_request(self, params: MCPParams.UpdatePullRequestParams) -> MCPToolResult:
         """Update a pull request (merge, close, reopen)."""
         pr_number = params.pr_number
         args: dict[str, Any] = {

@@ -11,9 +11,9 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from src.observability.logging import LoggingConfig
+from src.orchestra.state.execution_result import ExecutionResult
 
 if TYPE_CHECKING:
-    from src.orchestra.state.execution_result import ExecutionResult
     from src.orchestra.state.orchestra_state import OrchestraState
     from src.orchestra.state.solution_proposal import SolutionProposal
 
@@ -34,10 +34,10 @@ class ProposalExecutor:
 
     async def execute(
         self,
-        proposal: "SolutionProposal",
-        state: "OrchestraState",
+        proposal: SolutionProposal,
+        state: OrchestraState,
         dry_run: bool = False,
-    ) -> "ExecutionResult":
+    ) -> ExecutionResult:
         """Execute a proposal (in-process, no sandbox/subprocess).
 
         Args:
@@ -71,8 +71,6 @@ class ProposalExecutor:
             execution_time_seconds=round(time.time() - start, 3),
         )
 
-        from src.orchestra.state.execution_result import ExecutionResult
-
         return ExecutionResult(
             success=True,
             output=summary,
@@ -84,16 +82,16 @@ class ProposalExecutor:
 
     async def dry_run_proposal(
         self,
-        proposal: "SolutionProposal",
-        state: "OrchestraState",
-    ) -> "ExecutionResult":
+        proposal: SolutionProposal,
+        state: OrchestraState,
+    ) -> ExecutionResult:
         """Convenience method for dry-run execution."""
         return await self.execute(proposal, state, dry_run=True)
 
     async def execute_proposal(
         self,
-        proposal: "SolutionProposal",
-        state: "OrchestraState",
-    ) -> "ExecutionResult":
+        proposal: SolutionProposal,
+        state: OrchestraState,
+    ) -> ExecutionResult:
         """Convenience method for production execution."""
         return await self.execute(proposal, state, dry_run=False)

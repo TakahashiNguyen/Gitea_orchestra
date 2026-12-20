@@ -202,7 +202,7 @@ class GiteaRepository:
             if commit_sha:
                 payload["new_commit_id"] = commit_sha
 
-            url = f"{self._base_url}/api/v1/repos/{owner}/{repo}/branch_protections/{branch}"
+            url = f"{self._base_url}/api/v1/repos/{owner}/{repo}/branches/{branch}/protection"
             resp = await client.put(url, headers={"Authorization": auth}, json=payload)
             text = resp.text
             if resp.status_code >= HTTP_BAD_REQUEST:

@@ -7,13 +7,15 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Any, AsyncGenerator
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 from anthropic import AsyncAnthropic
 from anthropic.lib.tools.mcp import async_mcp_tool
-from mcp.client.streamable_http import streamable_http_client
-
 from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 
 from src.config import settings
 from src.gitea_orchestra.mcp_operations import GiteaMCPOperations
@@ -60,22 +62,22 @@ class GiteaMCPClient(GiteaMCPOperations):
             return
 
         server_url = self._get_gitea_mcp_params()
-        async with streamable_http_client(server_url) as (read, write):
-            async with ClientSession(read, write) as mcp_client:
-                await mcp_client.initialize()
-                self._mcp_client = mcp_client
+        async with (
+            streamable_http_client(server_url) as (read, write),
+            ClientSession(read, write) as mcp_client,
+        ):
+            await mcp_client.initialize()
+            self._mcp_client = mcp_client
 
-                try:
-                    tools_result = await mcp_client.list_tools()
-                    self._all_tools = [
-                        async_mcp_tool(tool, mcp_client) for tool in tools_result.tools
-                    ]
-                    self._tools = self._all_tools
-                    yield self
-                finally:
-                    self._mcp_client = None
-                    self._tools = []
-                    self._all_tools = []
+            try:
+                tools_result = await mcp_client.list_tools()
+                self._all_tools = [async_mcp_tool(tool, mcp_client) for tool in tools_result.tools]
+                self._tools = self._all_tools
+                yield self
+            finally:
+                self._mcp_client = None
+                self._tools = []
+                self._all_tools = []
 
     def parse_issue(self, data: dict[str, Any]) -> Issue:
         """Parse issue data from Gitea API response into Issue model.

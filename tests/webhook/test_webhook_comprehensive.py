@@ -270,7 +270,10 @@ class TestWebhookComprehensive:
         }
         # First call - idempotency check returns False (not duplicate)
         with (
-            patch("src.webhook.webhook.StateManager.check_idempotency", return_value=False),
+            patch(
+                "src.webhook.webhook_processor.StateManager.check_idempotency",
+                return_value=False,
+            ),
             patch(
                 "src.webhook.webhook.WebhookHandler._process_webhook_background",
                 new_callable=AsyncMock,
@@ -282,7 +285,10 @@ class TestWebhookComprehensive:
 
         # Second call - idempotency check returns True (duplicate)
         with (
-            patch("src.webhook.webhook.StateManager.check_idempotency", return_value=True),
+            patch(
+                "src.webhook.webhook_processor.StateManager.check_idempotency",
+                return_value=True,
+            ),
             patch(
                 "src.webhook.webhook.WebhookHandler._process_webhook_background",
                 new_callable=AsyncMock,
@@ -295,9 +301,11 @@ class TestWebhookComprehensive:
     @pytest.mark.asyncio
     async def test_idempotency_key_format(self) -> None:
         """Idempotency key is sha256(issue:comment:command)[:32]."""
-        from src.webhook.webhook import WebhookHandler  # noqa: PLC0415
+        from src.webhook.webhook_processor import WebhookProcessor  # noqa: PLC0415
 
-        key = WebhookHandler.generate_idempotency_key(1, 2, "/orchestra coder implement")
+        key = WebhookProcessor.generate_idempotency_key(
+            1, 2, "/orchestra coder implement"
+        )
         expected = hashlib.sha256(b"1:2:/orchestra coder implement").hexdigest()[
             :IDEMPOTENCY_KEY_LEN
         ]

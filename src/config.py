@@ -199,8 +199,9 @@ class Settings(BaseSettings):
     ]
     MCP_GITEA_SCOPES: Annotated[
         str,
-        Field(default="issue,pull_request,file,branch,repository",
-              description="gitea-mcp tool scopes"),
+        Field(
+            default="issue,pull_request,file,branch,repository", description="gitea-mcp tool scopes"
+        ),
     ]
     MCP_GITEA_URL: Annotated[
         str,

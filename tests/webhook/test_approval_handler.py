@@ -123,7 +123,7 @@ class TestApprovalHandler:
         mock_state_manager: MagicMock,
         mock_mcp_client: MagicMock,
         mock_workflow_executor: MagicMock,
-        context: WebhookContext,  # type: ignore[arg-type]
+        context: WebhookContext,
         approve_command: SlashCommand,
     ) -> None:
         """Test approve with correct role resumes workflow."""
@@ -141,7 +141,7 @@ class TestApprovalHandler:
 
         # Verify state was updated
         mock_state_manager.update_state.assert_called_once()
-        called_state: WorkflowState = mock_state_manager.update_state.call_args[0][1]
+        called_state: WorkflowState = mock_state_manager.update_state.call_args[0][3]
         assert called_state.status == WorkflowStatus.IN_PROGRESS
         # Verify phase was completed
         assert len(called_state.phase_history) > 0
@@ -169,7 +169,7 @@ class TestApprovalHandler:
         mock_state_manager: MagicMock,
         mock_mcp_client: MagicMock,
         mock_workflow_executor: MagicMock,
-        context: WebhookContext,  # type: ignore[arg-type]
+        context: WebhookContext,
         wrong_role_command: SlashCommand,
     ) -> None:
         """Test approve with wrong role posts warning comment."""
@@ -205,7 +205,7 @@ class TestApprovalHandler:
         mock_state_manager: MagicMock,
         mock_mcp_client: MagicMock,
         mock_workflow_executor: MagicMock,
-        context: WebhookContext,  # type: ignore[arg-type]
+        context: WebhookContext,
         reject_command: SlashCommand,
     ) -> None:
         """Test reject sets workflow to FAILED with reason from args."""
@@ -223,10 +223,10 @@ class TestApprovalHandler:
 
         # Verify state was updated to FAILED
         mock_state_manager.update_state.assert_called_once()
-        called_state: WorkflowState = mock_state_manager.update_state.call_args[0][1]
+        called_state: WorkflowState = mock_state_manager.update_state.call_args[0][3]
         assert called_state.status == WorkflowStatus.FAILED
         assert called_state.error is not None  # For type checking
-        assert "rejected by testuser" in called_state.error  # type: ignore[operator]
+        assert "rejected by testuser" in called_state.error
 
         # Verify rejection comment was posted with reason
         mock_mcp_client.comment_issue.assert_called_once()
@@ -242,7 +242,7 @@ class TestApprovalHandler:
         self,
         mock_state_manager: MagicMock,
         mock_mcp_client: MagicMock,
-        context: WebhookContext,  # type: ignore[arg-type]
+        context: WebhookContext,
         approve_command: SlashCommand,
     ) -> None:
         """Test no state returns error and does nothing."""
@@ -262,7 +262,7 @@ class TestApprovalHandler:
         self,
         mock_state_manager: MagicMock,
         mock_mcp_client: MagicMock,
-        context: WebhookContext,  # type: ignore[arg-type]
+        context: WebhookContext,
         approve_command: SlashCommand,
     ) -> None:
         """Test workflow not awaiting approval posts warning."""
@@ -294,7 +294,7 @@ class TestApprovalHandler:
         self,
         mock_state_manager: MagicMock,
         mock_mcp_client: MagicMock,
-        context: WebhookContext,  # type: ignore[arg-type]
+        context: WebhookContext,
     ) -> None:
         """Test reject without args uses default reason."""
         reject_no_args = SlashCommand(

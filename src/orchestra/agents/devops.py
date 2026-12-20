@@ -28,7 +28,7 @@ class DevOpsAgent(BaseAgent):
         skill_loader: Skill loader instance.
     """
 
-    def __init__(self, skill_loader: Any = None) -> None:
+    def __init__(self, skill_loader: Any = None) -> None:  # noqa: ANN401
         """Initialize the DevOps agent.
 
         Args:

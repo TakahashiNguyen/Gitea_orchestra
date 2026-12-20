@@ -17,7 +17,7 @@ from src.orchestra.workflow_executor import WorkflowExecutor
 if TYPE_CHECKING:
     from src.orchestra.state.new_models.slash_command import SlashCommand
     from src.orchestra.state.new_models.workflow_state import WorkflowState
-    from src.webhook.webhook import WebhookContext
+    from src.webhook.webhook_context import WebhookContext
 
 logger = get_logger(__name__)
 
@@ -60,7 +60,9 @@ class ApprovalHandler:
         )
 
         # Get current state
-        state = self._state_manager.get_state(context.issue_number)
+        state = self._state_manager.get_state(
+            context.owner, context.repo, context.issue_number
+        )
         if not state:
             # no workflow state
             logger.error(
@@ -128,7 +130,9 @@ class ApprovalHandler:
         state.complete_phase(trigger_command.role)
         # Set status to IN_PROGRESS so workflow executor can continue
         state.status = WorkflowStatus.IN_PROGRESS
-        self._state_manager.update_state(context.issue_number, state)
+        self._state_manager.update_state(
+            context.owner, context.repo, context.issue_number, state
+        )
 
         await self._comment_on_issue(
             context.owner,
@@ -167,7 +171,9 @@ class ApprovalHandler:
         """
         state.status = WorkflowStatus.FAILED
         state.error = f"Phase {trigger_command.role.value} rejected by {context.comment_author}"
-        self._state_manager.update_state(context.issue_number, state)
+        self._state_manager.update_state(
+            context.owner, context.repo, context.issue_number, state
+        )
 
         await self._comment_on_issue(
             context.owner,

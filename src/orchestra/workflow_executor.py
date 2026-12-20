@@ -62,7 +62,7 @@ class WorkflowExecutor:
 
         async with self.mcp_client.connect():
             # Get current state
-            state = self.state_manager.get_state(self.issue_id)
+            state = self.state_manager.get_state(self.owner, self.repo, self.issue_id)
             if not state:
                 logger.error("No workflow state found", issue_id=self.issue_id)
                 return False
@@ -103,7 +103,7 @@ class WorkflowExecutor:
             }
             for role in role_order:
                 # Refresh state to catch a human approval gate set by the previous phase
-                refreshed = self.state_manager.get_state(self.issue_id)
+                refreshed = self.state_manager.get_state(self.owner, self.repo, self.issue_id)
                 if refreshed is None:
                     logger.error("Workflow state lost", issue_id=self.issue_id)
                     return False
@@ -125,7 +125,7 @@ class WorkflowExecutor:
                     success = False
                     break
             if success:
-                final_state = self.state_manager.get_state(self.issue_id)
+                final_state = self.state_manager.get_state(self.owner, self.repo, self.issue_id)
                 if final_state is not None:
                     await self._complete_workflow(final_state)
 
@@ -133,7 +133,7 @@ class WorkflowExecutor:
             logger.exception("Workflow execution failed", issue_id=self.issue_id, error=str(e))
             state.status = WorkflowStatus.FAILED
             state.error = str(e)
-            self.state_manager.update_state(self.issue_id, state)
+            self.state_manager.update_state(self.owner, self.repo, self.issue_id, state)
             success = False
 
         return success
@@ -144,7 +144,7 @@ class WorkflowExecutor:
 
         state.status = WorkflowStatus.COMPLETED
         state.current_role = None
-        self.state_manager.update_state(self.issue_id, state)
+        self.state_manager.update_state(self.owner, self.repo, self.issue_id, state)
 
         # Post final comment via MCP
         await self.mcp_client.comment_issue(

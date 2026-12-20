@@ -1,11 +1,11 @@
 """Tests for the Claude hook server (src/webhook/claude_hook.py)."""
 
-from __future__ import annotations
-
 import json
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from httpx import AsyncClient
 
 from src.orchestra.models.claude_code import ClaudeSDKError
 
@@ -19,7 +19,10 @@ class TestClaudeHook:
 
     @pytest.mark.asyncio
     async def test_simulate_round_trip(
-        self, async_client: object, sample_issue_payload: dict, webhook_headers: object
+        self,
+        async_client: AsyncClient,
+        sample_issue_payload: dict[str, Any],
+        webhook_headers: Any,
     ) -> None:
         """A signed Gitea event is forwarded to the CLI and its reply is returned."""
         headers = webhook_headers(sample_issue_payload)
@@ -27,7 +30,7 @@ class TestClaudeHook:
         body = json.dumps(sample_issue_payload).encode()
 
         with patch(
-            "src.webhook.webhook.run_claude_cli",
+            "src.webhook.claude_hook.run_claude_cli",
             new_callable=AsyncMock,
             return_value="proposal A",
         ) as mock_cli:
@@ -42,13 +45,15 @@ class TestClaudeHook:
         assert data["ai_response"] == "proposal A"
         mock_cli.assert_awaited_once()
         # Check that the issue title and body reached the CLI
-        called_with = mock_cli.await_args.args[0]
+        call = mock_cli.await_args
+        assert call is not None
+        called_with = call.args[0]
         assert "Test Issue" in called_with
         assert "Test issue body" in called_with
 
     @pytest.mark.asyncio
     async def test_simulate_issue_comment(
-        self, async_client: object, webhook_headers: object
+        self, async_client: AsyncClient, webhook_headers: Any
     ) -> None:
         """Comment payloads are reduced to the comment body for the CLI."""
         payload = {
@@ -162,7 +167,7 @@ class TestClaudeHook:
         body = json.dumps(payload).encode()
 
         with patch(
-            "src.webhook.webhook.run_claude_cli",
+            "src.webhook.claude_hook.run_claude_cli",
             new_callable=AsyncMock,
             return_value="fix: the off-by-one",
         ) as mock_cli:
@@ -172,11 +177,16 @@ class TestClaudeHook:
 
         assert response.status_code == HTTP_OK
         assert response.json()["ai_response"] == "fix: the off-by-one"
-        assert "Explain this bug" in mock_cli.await_args.args[0]
+        call = mock_cli.await_args
+        assert call is not None
+        assert "Explain this bug" in call.args[0]
 
     @pytest.mark.asyncio
     async def test_simulate_cli_failure(
-        self, async_client: object, sample_issue_payload: dict, webhook_headers: object
+        self,
+        async_client: AsyncClient,
+        sample_issue_payload: dict[str, Any],
+        webhook_headers: Any,
     ) -> None:
         """CLI failures surface as 502, not 500."""
         headers = webhook_headers(sample_issue_payload)
@@ -184,7 +194,7 @@ class TestClaudeHook:
         body = json.dumps(sample_issue_payload).encode()
 
         with patch(
-            "src.orchestra.models.claude_code.run_claude_cli",
+            "src.webhook.claude_hook.run_claude_cli",
             new_callable=AsyncMock,
             side_effect=ClaudeSDKError("Claude Code CLI not found on PATH"),
         ):
@@ -197,7 +207,9 @@ class TestClaudeHook:
 
     @pytest.mark.asyncio
     async def test_simulate_invalid_signature(
-        self, async_client: object, sample_issue_payload: dict
+        self,
+        async_client: AsyncClient,
+        sample_issue_payload: dict[str, Any],
     ) -> None:
         """Unsigned or badly authenticated events are rejected before reaching the CLI."""
         headers = {
@@ -208,7 +220,7 @@ class TestClaudeHook:
         body = json.dumps(sample_issue_payload).encode()
 
         with patch(
-            "src.orchestra.models.claude_code.run_claude_cli", new_callable=AsyncMock
+            "src.webhook.claude_hook.run_claude_cli", new_callable=AsyncMock
         ) as mock_cli:
             response = await async_client.post(
                 "/claude-webhook/simulate", content=body, headers=headers
@@ -218,7 +230,7 @@ class TestClaudeHook:
         mock_cli.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test_reachability_endpoint(self, async_client: object) -> None:
+    async def test_reachability_endpoint(self, async_client: AsyncClient) -> None:
         """GET /test reports reachability and CLI presence without calling it."""
         response = await async_client.get("/claude-webhook/test")
         assert response.status_code == HTTP_OK

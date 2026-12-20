@@ -43,7 +43,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 # Local imports after sys.path modification (E402 is expected here)
 from scripts.tui.auth import GiteaAuth  # noqa: E402
-from scripts.tui.config import TuiConfig, collect_config, parse_args  # noqa: E402
+from scripts.tui.config import TuiConfig  # noqa: E402
+
+parse_args = TuiConfig.parse_args
+collect_config = TuiConfig.collect_config
 from scripts.tui.docker import DockerManager  # noqa: E402
 from scripts.tui.env import EnvManager  # noqa: E402
 from scripts.tui.repository import GiteaRepository  # noqa: E402
